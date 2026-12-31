@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { release } = require('node:os');
 const { dirname, join } = require('node:path');
-const { buildConfiguration } = require('../unix/build-config');
+const unix = require('../unix/build-config');
 
 const { symlinks, versionedLibraries } = require('../shared/apple-libraries');
 
@@ -41,12 +41,12 @@ const iosProfiles = {
 };
 const iosSDKs = Object.keys(iosProfiles);
 
-function iosBuildConfiguration(sdk, root) {
+function buildConfiguration(sdk, root) {
   if (process.platform !== 'darwin' || !iosSDKs.includes(sdk)) {
     throw new Error('An iOS build requires Xcode on macOS and an iphoneos or iphonesimulator SDK.');
   }
 
-  const config = buildConfiguration('default', root);
+  const config = unix.buildConfiguration('default', root);
   const { slice, platform, bundlePlatform, suffix, openssl } = iosProfiles[sdk];
   const deployment = '17.0';
   const target = 'arm64-apple-ios' + deployment + suffix;
@@ -170,4 +170,4 @@ function iosBuildConfiguration(sdk, root) {
   };
 }
 
-module.exports = { iosBuildConfiguration, iosSDKs };
+module.exports = { buildConfiguration, iosSDKs };

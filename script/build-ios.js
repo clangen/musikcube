@@ -5,7 +5,7 @@ const {
   copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
 } = require('node:fs');
 const { join } = require('node:path');
-const { iosBuildConfiguration, iosSDKs } = require('./ios/build-config');
+const { buildConfiguration, iosSDKs } = require('./ios/build-config');
 const { relinkLibrary } = require('./shared/apple-libraries');
 const { prepare } = require('./ios/build-vendor-libraries');
 
@@ -170,7 +170,7 @@ function main() {
     throw new Error('Usage: node script/build-ios.js [--verbose] [--skip-vendor]');
   }
 
-  const profiles = iosSDKs.map(sdk => iosBuildConfiguration(sdk, root));
+  const profiles = iosSDKs.map(sdk => buildConfiguration(sdk, root));
   mkdirSync(root, { recursive: true });
   const output = join(root, 'sdk');
   const temporary = mkdtempSync(join(root, 'package-'));

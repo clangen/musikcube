@@ -4,8 +4,8 @@ const {
 } = require('node:fs');
 const { dirname, join } = require('node:path');
 const { prepareForRelocation } = require('../shared/apple-libraries');
-const { takeOption } = require('../unix/build-config');
-const { iosBuildConfiguration, iosSDKs } = require('./build-config');
+const { takeOption } = require('../shared/cli');
+const { buildConfiguration, iosSDKs } = require('./build-config');
 const { cacheKey, digestFiles, filesIn, iosProfile } = require('../ci/vendor-cache-key');
 
 const source = require('../shared/root');
@@ -103,7 +103,7 @@ function main(argv) {
   }
 
   for (const sdk of selected ? [selected] : iosSDKs) {
-    prepare(iosBuildConfiguration(sdk, root));
+    prepare(buildConfiguration(sdk, root));
   }
 }
 

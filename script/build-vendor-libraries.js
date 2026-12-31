@@ -19,7 +19,7 @@ async function main(args) {
     } else if (args.includes('--help') || args.includes('-h')) {
       console.log('Choose --macos (default) or --ios. Use --ios --help for iOS options.');
     } else if (process.stdin.isTTY) {
-      const { ask } = require('./unix/build-config');
+      const { ask } = require('./shared/cli');
       target = (await ask('Target (macOS or iOS) [macOS]: ', 'macos')).toLowerCase();
     }
     if (target === 'ios') {

@@ -2,11 +2,12 @@ const { readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { createInterface } = require('node:readline');
 const root = require('./shared/root');
-const host = process.platform === 'win32' ? require('./build-windows') : require('./unix/build');
+const host = require('./shared/build-config');
+const { build } = host.name === 'windows' ? require('./build-windows') : require('./unix/build');
 const lastBuild = join(root, 'build-last.json');
 const apps = [...Object.keys(host.apps), 'all'];
 const configurations = ['release', 'debug'];
-const modes = host.modes ?? [];
+const modes = host.modes;
 
 function loadSettings() {
   try {
@@ -76,7 +77,7 @@ async function main(args) {
   }
 
   console.log('Building ' + [settings.app, settings.mode, settings.configuration].filter(Boolean).join(' '));
-  await host.build(settings);
+  await build(settings);
 }
 
 main(process.argv.slice(2)).catch(error => {

@@ -14,7 +14,8 @@ const milkdropFiles = [
 ];
 
 const root = require('../shared/root');
-const build = join(root, 'build', 'windows-x64');
+const { buildConfiguration } = require('./build-config');
+const { directory: build, preset } = buildConfiguration('release');
 const source = join(root, 'bin', 'release');
 
 function zip(stage, name) {
@@ -34,7 +35,7 @@ exports.build = function buildArchive({ version, clean = false, 'with-milkdrop':
   if (clean) {
     run(process.execPath, ['script/clean.js']);
   }
-  run('cmake', ['--build', '--preset', 'windows-release', '--parallel']);
+  run('cmake', ['--build', '--preset', preset, '--parallel']);
   if (withMilkdrop) {
     run('MSBuild.exe', [milkdropSolution, ...(clean ? ['/t:Rebuild'] : []), '/restore', '/p:RestorePackagesConfig=true', '/m', '/nologo',
       '/verbosity:minimal', '/p:Configuration=Release', '/p:Platform=x64', '/p:PlatformToolset=v145']);

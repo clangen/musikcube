@@ -1,6 +1,6 @@
 const { cpSync, mkdirSync, readFileSync, readdirSync, rmSync } = require('node:fs');
 const { join } = require('node:path');
-const platform = process.platform === 'darwin' ? require('../macos/runtime') : require('../linux/runtime');
+const { runtimeTools: platform } = require('../shared/build-config');
 
 function auditRuntime(runtime, { audit, env }, run, files) {
   console.log('Scanning standalone dependencies in ' + runtime);

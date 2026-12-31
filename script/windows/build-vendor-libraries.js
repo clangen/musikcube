@@ -1,86 +1,26 @@
 const run = require('../shared/run');
 const {
   copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync,
-  readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync,
+  readdirSync, realpathSync, renameSync, rmSync, unlinkSync,
 } = require('node:fs');
 const { delimiter, dirname, extname, join, resolve } = require('node:path');
 const { parseArgs } = require('node:util');
 const retryDownload = require('../shared/retry-download');
-const { source } = require('../vendor-packages/sources');
+const { vendor, work, ffmpegOptions, vendorConfiguration } = require('./build-config');
 const createBuild = require('../vendor-packages/windows/build');
 
 const root = require('../shared/root');
 const support = join(root, 'script/vendor-packages/windows');
-const vendor = join(root, 'vendor');
-const work = join(vendor, '.build');
-const portableMsysRoot = join(work, source('msys2').directory, 'msys64');
-
-const ffmpegOptions = [
-  ...require('../vendor-packages/shared/ffmpeg-options'),
-  '--disable-static',
-  '--disable-pthreads',
-  '--enable-decoder=pcm_zork',
-];
-
 const sharedLibraries = {
   curl: [['libcurl', 'libcurl', 'libcurl_imp', 'curl']],
   openssl: [['openssl', 'libssl', 'ssl'], ['openssl', 'libcrypto', 'crypto']],
 };
-
-function runBatch(command, options) {
-  // Use a fixed command line. The path to the batch file is supplied as cwd.
-  return run(process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', command], {
-    ...options, windowsVerbatimArguments: true,
-  });
-}
-
-function findVisualStudio() {
-  const vswhere = join(process.env['ProgramFiles(x86)'], 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
-
-  const root = run(vswhere, [
-    '-latest', '-products', '*', '-requires',
-    'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath',
-  ], { capture: true }).trim();
-
-  if (!root) throw new Error('Visual Studio x64 C++ Build Tools are required.');
-
-  const auxiliary = join(root, 'VC', 'Auxiliary', 'Build');
-  const version = readFileSync(join(auxiliary, 'Microsoft.VCToolsVersion.default.txt'), 'utf8').trim();
-  const native = join(root, 'VC', 'Tools', 'MSVC', version, 'bin', 'Hostx64', 'x64');
-  const cmake = join(root, 'Common7', 'IDE', 'CommonExtensions', 'Microsoft', 'CMake', 'CMake', 'bin');
-
-  const ninja = join(cmake, '..', '..', 'Ninja');
-  return { version, auxiliary, native, cmake, ninja, dumpbin: join(native, 'dumpbin.exe') };
-}
-
-function loadMsvcEnvironment(tools) {
-  const output = runBatch('call vcvars64.bat >nul && set', { cwd: tools.auxiliary, capture: true });
-
-  const entries = output.split(/\r?\n/).flatMap(line => {
-    const separator = line.indexOf('=');
-    return separator > 0 ? [[line.slice(0, separator).toUpperCase(), line.slice(separator + 1)]] : [];
-  });
-
-  const env = Object.fromEntries(entries);
-  env.PATH = [tools.cmake, tools.ninja, env.PATH].join(delimiter);
-  delete env.CMAKE_TOOLCHAIN_FILE;
-  delete env.CMAKE_PREFIX_PATH;
-  return env;
-}
 
 function download(url, path) {
   retryDownload(() => run(join(process.env.SystemRoot, 'System32', 'curl.exe'), [
     '--fail', '--silent', '--show-error', '--location', '--output', path, url,
   ]));
 }
-
-const ffmpegTools = {
-  make: 'usr/bin/make.exe',
-  pkgconf: 'usr/bin/pkg-config.exe',
-  diffutils: 'usr/bin/diff.exe',
-  nasm: 'usr/bin/nasm.exe',
-};
-const yasmPackage = 'mingw-w64-ucrt-x86_64-yasm';
 
 function missingMsysTools(root, packages) {
   return ['usr/bin/bash.exe', ...Object.values(packages)]
@@ -279,58 +219,40 @@ function main(args) {
 
   if (process.platform !== 'win32') throw new Error('This entry point builds Windows vendor libraries.');
 
-  const library = values.library.toLowerCase();
-  if (!['all', 'static', 'ffmpeg', 'curl', 'openssl', 'lame', 'libopenmpt'].includes(library)) {
-    throw new Error('Unknown library: ' + values.library);
-  }
-
-  /* Audit and preflight can exit before provisioning build tools. */
-  const tools = findVisualStudio();
+  const { library, tools, env, needsFfmpeg, reuse, msys, yasm } = vendorConfiguration(values);
   if (values['audit-directory']) {
     auditImports(tools.dumpbin, resolve(values['audit-directory']));
     return;
   }
 
-  const needsFfmpeg = library === 'all' || library === 'ffmpeg';
-  const reuse = needsFfmpeg && values['ffmpeg-install'] ? resolve(values['ffmpeg-install']) : null;
-  const portable = !values['msys-root'];
-  const msys = portable ? portableMsysRoot : resolve(values['msys-root']);
-
-  /* mpg123 needs Yasm even when reusing FFmpeg. MSYS2 ships it in
-  the UCRT64 repository, outside the MSYS tools used by FFmpeg. */
-  const packages = needsFfmpeg && !reuse ? { ...ffmpegTools } : {};
-  if (library === 'all' || library === 'libopenmpt') {
-    packages[yasmPackage] = 'ucrt64/bin/yasm.exe';
-  }
-  const needsMsys = Object.keys(packages).length > 0;
-  const env = loadMsvcEnvironment(tools);
   if (values.preflight) {
     console.log('Visual Studio x64 tools: ' + tools.native);
     for (const command of ['git.exe', 'cmake.exe', 'ninja.exe']) {
       console.log(command + ' ' + run(command, ['--version'], { env, capture: true }).split(/\r?\n/)[0]);
     }
-    if (needsMsys) {
-      const missing = missingMsysTools(msys, packages);
-      if (missing.length && !portable) throw new Error('Missing MSYS2 tools: ' + missing.join(', '));
-      console.log((missing.length ? 'MSYS2 will be provisioned under ' : 'MSYS2 build tools: ') + msys);
+    if (msys) {
+      const missing = missingMsysTools(msys.root, msys.packages);
+      if (missing.length && !msys.portable) {
+        throw new Error('Missing MSYS2 tools: ' + missing.join(', '));
+      }
+      console.log((missing.length ? 'MSYS2 will be provisioned under ' : 'MSYS2 build tools: ') + msys.root);
     }
     return;
   }
 
   const omitDebugInfo = values['no-debug-info'];
-  const yasm = packages[yasmPackage] && join(msys, packages[yasmPackage]);
   const builder = createBuild({
     work, env, download, omitDebugInfo, verbose: values.verbose, version: tools.version, yasm,
   });
 
-  if (needsMsys) {
-    provisionMsys2(msys, portable, builder, packages);
+  if (msys) {
+    provisionMsys2(msys.root, msys.portable, builder, msys.packages);
   }
   if (yasm) {
     builder.execute('yasm-version', yasm, ['--version']);
   }
 
-  const ffmpeg = needsFfmpeg ? reuse ?? buildFfmpeg(builder, msys, tools, env) : null;
+  const ffmpeg = needsFfmpeg ? reuse ?? buildFfmpeg(builder, msys.root, tools, env) : null;
   const stage = stageBundle(builder, ffmpeg, library, tools.dumpbin);
   if (binariesIn(stage.dll).length) auditImports(tools.dumpbin, stage.dll);
   publishBundle(stage);
@@ -338,4 +260,4 @@ function main(args) {
   if (values['clean-work']) cleanWorkDirectory();
 }
 
-module.exports = { findVisualStudio, main };
+module.exports = { main };

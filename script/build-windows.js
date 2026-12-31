@@ -2,32 +2,20 @@ const { existsSync } = require('node:fs');
 const { join } = require('node:path');
 const root = require('./shared/root');
 const run = require('./shared/run');
-
-const apps = {
-  tui: ['musikcube', 'musikcube-cmd'],
-  winapi: ['musikcube-winapi'],
-  egui: ['musikcube-egui'],
-};
+const { buildConfiguration } = require('./windows/build-config');
 
 function build({ app, configuration }) {
-  const directory = join(root, 'build', 'windows-x64');
+  const { directory, preset, targets } = buildConfiguration(configuration, app);
   const hasSolution = ['musikcube.slnx', 'musikcube.sln'].some(name =>
     existsSync(join(directory, name)) && existsSync(join(root, name)));
   if (!hasSolution || !existsSync(join(directory, 'CMakeCache.txt'))) {
     run(process.execPath, ['script/windows/generate-solution.js']);
   }
 
-  run('cmake', [
-    '--build',
-    '--preset',
-    `windows-${configuration}`,
-    '--parallel',
-    '--target',
-    ...(app === 'all' ? Object.values(apps).flat() : apps[app]),
-  ]);
+  run('cmake', ['--build', '--preset', preset, '--parallel', '--target', ...targets]);
 }
 
-module.exports = { apps, build };
+module.exports = { build };
 
 if (require.main === module) {
   const configuration = process.argv[2] ?? 'release';

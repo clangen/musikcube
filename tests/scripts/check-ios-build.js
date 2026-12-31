@@ -5,7 +5,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const { join, resolve } = require('node:path');
 const { test } = require('node:test');
-const { iosBuildConfiguration, iosSDKs } = require('../../script/ios/build-config');
+const { buildConfiguration, iosSDKs } = require('../../script/ios/build-config');
 const vendorTools = require('../../script/vendor-packages/unix/build-tools');
 
 const repo = resolve(__dirname, '../..');
@@ -40,7 +40,7 @@ function fixture(t, prefix = 'test ios-') {
   copy('src/musikcore/api-impl/exports.txt');
 
   for (const platform of iosSDKs) {
-    const { slice } = iosBuildConfiguration(platform, root);
+    const { slice } = buildConfiguration(platform, root);
     copy(join(sdk, platform, 'vendor'));
     copyFrameworks(slice, join(root, sdk, platform, 'frameworks'));
   }
@@ -84,14 +84,14 @@ test('the local dependency cache uses the same keys as the CI entry point', () =
 
 test('the native framework signature covers its public headers and module map', () => {
   for (const platform of iosSDKs) {
-    const { slice } = iosBuildConfiguration(platform, repo);
+    const { slice } = buildConfiguration(platform, repo);
     execFileSync('codesign', ['--verify', join(artifacts, name + '.xcframework', slice, framework)]);
   }
 });
 
 test('both SDK slices share the same dynamic networking and codec libraries', () => {
   for (const platform of iosSDKs) {
-    const { slice } = iosBuildConfiguration(platform, repo);
+    const { slice } = buildConfiguration(platform, repo);
 
     function links(target, ...dependencies) {
       const binary = join(artifacts, target + '.xcframework', slice, target + '.framework', target);
@@ -132,7 +132,7 @@ test('an incremental package drops obsolete headers and rejects incomplete impor
   const result = build(root);
   assert.equal(result.status, 0, result.stderr);
 
-  const { slice } = iosBuildConfiguration('iphoneos', root);
+  const { slice } = buildConfiguration('iphoneos', root);
   const installed = join(root, sdk, 'sdk', name + '.xcframework', slice, framework, 'Headers');
   assert.ok(!fs.existsSync(join(installed, 'obsolete.h')));
 
@@ -175,7 +175,7 @@ test('a prepared prefix must contain the complete, unchanged dependency set', t 
 
 test('a changed source archive invalidates a warm cache without replacing good libraries', t => {
   const root = fixture(t);
-  const { recipes } = iosBuildConfiguration('iphoneos', root);
+  const { recipes } = buildConfiguration('iphoneos', root);
   const downloads = join(root, sdk, '.vendor-cache/downloads');
   fs.mkdirSync(downloads, { recursive: true });
 
@@ -213,7 +213,7 @@ test('dynamic plugin discovery and directory contract', { skip: !device }, t => 
   const root = fs.mkdtempSync(join(repo, 'build', 'test-ios-plugins-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  const config = iosBuildConfiguration('iphonesimulator', root);
+  const config = buildConfiguration('iphonesimulator', root);
   const directory = join(root, 'Frameworks');
   copyFrameworks(config.slice, directory, runtime);
 

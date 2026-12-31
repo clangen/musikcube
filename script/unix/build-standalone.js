@@ -3,7 +3,7 @@ const { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, symlinkSync, unl
 const { join, resolve } = require('node:path');
 const run = require('../shared/run');
 const { stageRuntime } = require('./runtime');
-const { buildArchiveConfiguration, configureRpiArchive, configureZigArchive } = require('./build-config');
+const { buildArchiveConfiguration } = require('../shared/build-config');
 
 const source = realpathSync(require('../shared/root'));
 const root = join(source, '..');
@@ -48,6 +48,7 @@ function buildApp(config, vendor, { clean, tests, type, targets }) {
     '-DBUILD_TESTING=' + (tests ? 'ON' : 'OFF'),
     '-DENABLE_PCH=true',
     ...config.packageCmake,
+    ...(config.appCmake ?? []),
   ];
   if (buildDirectory === source) {
     args.push('-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + join(source, 'bin'));
@@ -75,7 +76,7 @@ module.exports = async function buildStandalone({
   const config = buildArchiveConfiguration(root, compiler);
   const directory = join(source, 'build', 'standalone', config.variant);
   if (distribution) {
-    config.buildDirectory = config.rpi ? directory : source;
+    config.buildDirectory = config.separateBuild ? directory : source;
     config.runtime = join(config.buildDirectory, 'bin', 'release');
   } else {
     config.buildDirectory = join(directory, type.toLowerCase());
@@ -83,10 +84,10 @@ module.exports = async function buildStandalone({
     config.packageCmake = [];
   }
 
-  if (tests && (config.rpi || config.compiler === 'x86')) {
+  if (tests && config.crossCompile) {
     throw new Error('--tests requires a build executable on the host architecture.');
   }
-  if (sysroot && config.compiler !== 'zig') {
+  if (sysroot && !config.resolveSysroot) {
     throw new Error('--sysroot is supported for native Linux builds.');
   }
 
@@ -96,16 +97,9 @@ module.exports = async function buildStandalone({
   }
 
   /* verify the vendor build before changing the checkout's vendor link. */
-  if (config.rpi) {
-    await configureRpiArchive(config, { root, vendor });
-  } else if (config.compiler === 'zig') {
-    await configureZigArchive(config, { root, vendor, sysroot: sysroot && resolve(sysroot) });
-  }
+  await config.prepareArchive?.(config, { root, vendor, sysroot: sysroot && resolve(sysroot) });
   mkdirSync(config.env.TMPDIR, { recursive: true });
 
-  if (config.codesign) {
-    config.packageCmake.push('-DMUSIKCUBE_BUILD_NATIVE_APP=ON');
-  }
   if (config.buildDirectory === source) {
     linkVendor(vendor);
   }

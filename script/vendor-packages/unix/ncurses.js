@@ -21,7 +21,7 @@ const installTargets = ['install.libs', 'install.includes', 'install.data'];
 
 exports.build = function({ sources, config, run }) {
   console.log('Building ncurses and terminfo');
-  if (process.platform !== 'darwin') {
+  if (config.patchNcursesLinkerFlags) {
     /* drop GNU ld statistics and pass libc through the Zig driver. */
     const configure = join(sources.ncurses, 'configure');
     const script = readFileSync(configure, 'utf8').replace(/,-stats,-lc/g, ' -lc');

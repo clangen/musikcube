@@ -5,7 +5,7 @@ const { join, resolve } = require('node:path');
 const { parseArgs } = require('node:util');
 const archiveVersion = require('../../script/shared/archive-version');
 const run = require('../../script/shared/run');
-const { buildArchiveConfiguration } = require('../../script/unix/build-config');
+const { buildArchiveConfiguration } = require('../../script/macos/build-config');
 
 const root = resolve(__dirname, '../..');
 

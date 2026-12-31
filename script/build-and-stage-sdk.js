@@ -1,7 +1,7 @@
 /* Build and stage the SDK and its runtime plugins for the host platform. */
 const run = require('./shared/run');
 const buildOptions = require('./shared/build-options');
-const sdkBuildConfiguration = require('./shared/sdk-build-config');
+const { name: platform, sdkConfiguration } = require('./shared/build-config');
 const archiveVersion = require('./shared/archive-version');
 const { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
 const { dirname, join, resolve, relative, isAbsolute } = require('node:path');
@@ -10,7 +10,7 @@ const root = require('./shared/root');
 
 /* stage both components before changing any files in the caller's SDK. */
 async function buildSdk(build, stage, clean) {
-  const { runtime, env, cmake, targets, jobs, finish, log } = await sdkBuildConfiguration(build);
+  const { runtime, env, cmake, targets, jobs, finish, log } = await sdkConfiguration(build);
   const fd = log && openSync(log, 'w');
   if (log) {
     console.log('Build and audit log: ' + log);
@@ -48,7 +48,6 @@ async function main() {
   if (help) {
     return;
   }
-  const platform = { win32: 'windows', linux: 'linux', darwin: 'macos' }[process.platform];
   if (!platform) {
     throw new Error(`Unsupported platform: ${process.platform}`);
   }

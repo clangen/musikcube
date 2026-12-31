@@ -3,15 +3,7 @@ const { join } = require('node:path');
 const root = require('../shared/root');
 const run = require('../shared/run');
 
-const mac = process.platform === 'darwin';
-const linux = process.platform === 'linux';
-const apps = {
-  tui: 'musikcube',
-  ...(mac && { appkit: 'musikcube-appkit' }),
-  ...((mac || linux) && { egui: 'musikcube-egui' }),
-  daemon: 'musikcubed',
-};
-const modes = mac || (linux && process.arch === 'x64') ? ['regular', 'standalone'] : [];
+const { apps } = require('../shared/build-config');
 
 function build({ app, configuration, mode }) {
   const type = configuration === 'debug' ? 'Debug' : 'Release';
@@ -22,10 +14,10 @@ function build({ app, configuration, mode }) {
 
   const directory = join(root, 'build', configuration === 'debug' ? 'debug' : 'native');
   const options = ['-DCMAKE_BUILD_TYPE=' + type, '-DBUILD_STANDALONE=false', '-DBUILD_TESTING=OFF'];
-  if (mac && (app === 'all' || app === 'appkit')) {
+  if (apps.appkit && (app === 'all' || app === 'appkit')) {
     options.push('-DMUSIKCUBE_BUILD_NATIVE_APP=ON');
   }
-  if (app === 'egui' || (app === 'all' && apps.egui)) {
+  if (apps.egui && (app === 'all' || app === 'egui')) {
     options.push('-DMUSIKCUBE_BUILD_EGUI=ON');
   }
   run('cmake', ['-S', root, '-B', directory, ...options]);
@@ -37,4 +29,4 @@ function build({ app, configuration, mode }) {
   run('cmake', args);
 }
 
-module.exports = { apps, modes, build };
+module.exports = { build };

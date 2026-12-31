@@ -37,9 +37,17 @@ for (const [platform, compiler, host] of [
     fs.appendFileSync(join(cwd, 'script/vendor-packages', other, 'projectm.js'), '\n');
     assert.equal(key(), original);
 
+    const otherPlatform = platform === 'linux' ? 'macos' : 'linux';
+    fs.appendFileSync(join(cwd, 'script', otherPlatform, 'build-config.js'), '\n');
+    assert.equal(key(), original);
+
+    fs.appendFileSync(join(cwd, 'script', platform, 'build-config.js'), '\n');
+    const configured = key();
+    assert.notEqual(configured, original);
+
     fs.appendFileSync(join(cwd, 'script/vendor-packages/shared/projectm.js'), '\n');
     const shared = key();
-    assert.notEqual(shared, original);
+    assert.notEqual(shared, configured);
 
     const manifest = join(cwd, 'script/vendor-packages/manifest.json');
     const data = JSON.parse(fs.readFileSync(manifest, 'utf8'));

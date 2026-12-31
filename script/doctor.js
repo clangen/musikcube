@@ -54,7 +54,7 @@ function main(args) {
   check('Git', probe('git'));
 
   if (process.platform === 'win32') {
-    const { findVisualStudio } = require('./windows/build-vendor-libraries');
+    const { findVisualStudio } = require('./windows/build-config');
     let tools;
     try {
       tools = findVisualStudio();

@@ -14,6 +14,7 @@ test('Android builds stage only the APK selected by Gradle for the requested var
   const script = join(root, 'script/build-android.js');
   fs.mkdirSync(join(root, 'script/shared'), { recursive: true });
   fs.copyFileSync(join(repo, 'script/build-android.js'), script);
+  fs.cpSync(join(repo, 'script/android'), join(root, 'script/android'), { recursive: true });
   fs.copyFileSync(join(repo, 'script/shared/root.js'), join(root, 'script/shared/root.js'));
   fs.writeFileSync(join(root, 'script/shared/run.js'),
     'module.exports = (command, args, options) => console.log(options.cwd, args.at(-1));\n');

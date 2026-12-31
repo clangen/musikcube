@@ -1,5 +1,3 @@
-const mac = process.platform === 'darwin';
-
 exports.packages = require('../sources').packages('libopenmpt');
 
 const libopenmptConfigureOptions = [
@@ -48,7 +46,7 @@ exports.build = function({ sources, out, config, run }) {
   const prefix = '--prefix=' + out;
 
   console.log('Building libopenmpt');
-  if (mac) {
+  if (!config.openmpt) {
     run('./configure', [
       ...libopenmptConfigureOptions,
       ...config.configure,

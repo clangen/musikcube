@@ -27,8 +27,34 @@ Regular build instructions can be found on the [Github project page, here](https
 The [dependency manifest](../script/vendor-packages/manifest.json) supplies
 the archive versions and SHA-256 checksums shared with Windows and iOS,
 the sources staged by CMake, and the Linux linker packages for each target.
-Update source pins there. Keep configure and compiler options in the
-[Unix recipes](../script/vendor-packages/unix/).
+Update source pins there. Keep package-specific build steps and fixed
+configure arguments in the [Unix recipes](../script/vendor-packages/unix/).
+
+## Build profiles
+
+The [desktop selector](../script/shared/build-config.js) loads the host's
+profile. The app, vendor, SDK and distribution commands use it to select
+targets, compiler settings and packaging tools. The mobile commands load
+their target profiles directly, so an iOS build on a Mac uses the iOS SDK.
+
+| Profile | Where to change settings |
+| --- | --- |
+| [Linux](../script/linux/build-config.js) | Zig, Raspberry Pi and x86 toolchains, ABI checks and package architectures. [Vendor settings](../script/linux/vendor-config.js) configure each compiler's sysroot and dependency flags. |
+| [macOS](../script/macos/build-config.js) | System compiler, AppKit, Apple library names, signing and DMG packaging. |
+| [Windows](../script/windows/build-config.js) | Visual Studio discovery, CMake presets, app targets and MSYS2 tools. |
+| [iOS](../script/ios/build-config.js) | Xcode SDKs, deployment target, device and simulator slices. |
+| [Android](../script/android/build-config.js) | Gradle wrapper, build variant, SDK discovery and APK paths. |
+
+The [shared Unix settings](../script/unix/build-config.js) supply the build
+environment, parallelism, common vendor flags and desktop SDK staging.
+Keep target-specific choices in the profiles. For example, Linux selects
+the Wayland scanner and macOS selects the Cocoa patch. The projectM recipe
+applies those choices when building SDL.
+
+When adding a file that changes vendor output, include it in the relevant
+[CI cache inputs](../script/ci/vendor-cache-key.js). Runtime staging and
+package creation run after the vendor build. See [Runtime library paths](#runtime-library-paths)
+for the split between CMake and the platform scripts.
 
 ## Compiler requirements
 

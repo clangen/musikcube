@@ -5,9 +5,9 @@ const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { join, relative, resolve } = require('node:path');
 
 const root = require('../shared/root');
-const build = join(root, 'build', 'windows-x64');
+const { directory: build, preset } = require('./build-config');
 
-const result = spawnSync('cmake.exe', ['--preset', 'windows-x64-msvc', ...process.argv.slice(2)], {
+const result = spawnSync('cmake.exe', ['--preset', preset, ...process.argv.slice(2)], {
   cwd: root,
   stdio: 'inherit',
 });

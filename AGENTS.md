@@ -94,7 +94,7 @@
 
 ## Build scripts
 
-- Write new Unix build scripts in Node.js, reusing `script/unix/build-config.js` for compiler/target settings.
+- Write new Unix build scripts in Node.js. Put compiler and target settings in `script/<platform>/build-config.js`. Desktop commands select the host through `script/shared/build-config.js`. Keep common Unix defaults in `script/unix/build-config.js`.
 - Select a build profile at setup. Express platform, architecture and toolchain differences in configuration, including flags, dependencies, recipe choices and packaging. Shared build steps and recipes consume the selected configuration without branching on the platform.
 - Keep compiler flags/setup in compiler profiles and use existing vendor include/library directory lists in CMake targets.
 - Keep package-specific steps in `script/vendor-packages/`, with fixed configure/build arguments as named recipe constants.

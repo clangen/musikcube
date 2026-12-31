@@ -3,10 +3,16 @@ const { join } = require('node:path');
 const buildCmake = require('./build-with-cmake');
 const { patchFiles, stagePresets } = require('../shared/projectm');
 
-exports.packages = require('../sources').packages(
+const packages = require('../sources').packages(
   'projectm', 'projectm_eval', 'sdl', 'projectm_imgui', 'projectm_presets',
-  ...(process.platform === 'darwin' ? [] : ['projectm_wayland_scanner']),
 );
+
+module.exports = function projectm({ waylandScanner }) {
+  return {
+    packages: waylandScanner ? { ...packages, projectm_wayland_scanner: waylandScanner } : packages,
+    build,
+  };
+};
 
 /* keep the engine static inside the optional plugin/helper. playback does not
 need SDL audio, and the app supplies its own preset selection controls. */
@@ -52,7 +58,7 @@ const sdlOptions = [
   '-DSDL_WAYLAND_LIBDECOR=OFF',
 ];
 
-exports.build = function(context) {
+function build(context) {
   console.log('Building projectM');
 
   const { sources, out, config, run } = context;
@@ -86,7 +92,7 @@ exports.build = function(context) {
   const sdlSource = sources.sdl;
   /* Cocoa can stop delivering vsync when a Mac locks. keep the visualizer
   responsive to audio and shutdown while its display link is suspended. */
-  if (process.platform === 'darwin') {
+  if (config.patchCocoaSwap) {
     run('patch', ['--batch', '-p1', '-i', join(__dirname, 'patches/sdl2-2.32.10-cocoa-swap-timeout.patch')],
       { cwd: sdlSource, env: config.env });
   }
@@ -96,10 +102,10 @@ exports.build = function(context) {
   /* build the scanner for the host, matching the target Wayland headers.
   newer scanners emit wl_proxy_marshal_flags, unavailable in Wayland 1.18. */
   const scannerOptions = [];
-  if (process.platform !== 'darwin') {
+  if (config.waylandScanner) {
     const scannerSource = join(sources.projectm_wayland_scanner, 'src');
     const scanner = join(sdlBuild, 'wayland-scanner');
-    const { version } = exports.packages.projectm_wayland_scanner;
+    const { version } = config.waylandScanner;
     const [major, minor, micro] = version.split('.');
 
     writeFileSync(join(sdlBuild, 'wayland-version.h'), [
@@ -134,7 +140,7 @@ exports.build = function(context) {
 
   /* SDL can silently disable a backend when headers are missing. require both
   Linux window systems so the packaged visualizer works on either desktop. */
-  if (process.platform !== 'darwin') {
+  if (config.waylandScanner) {
     const sdlConfig = readFileSync(join(sdlBuild, 'SDL_config.h.intermediate'), 'utf8');
     if (!sdlConfig.includes('#define SDL_VIDEO_DRIVER_X11 1') ||
         !sdlConfig.includes('#define SDL_VIDEO_DRIVER_WAYLAND 1')) {
@@ -151,4 +157,4 @@ exports.build = function(context) {
   run('cmake', ['--install', sdlBuild, '--config', 'Release'], buildOptions);
 
   buildCmake(context, 'projectm', configureOptions);
-};
+}

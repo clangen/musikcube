@@ -11,6 +11,9 @@ node .\script\build-vendor-libraries.js
 ```
 
 Windows builds the vendor libraries from source with MSVC, CMake, Ninja and MSBuild.
+The [Windows build profile](../script/windows/build-config.js) defines the
+app targets, preset names, Visual Studio discovery and MSYS2 requirements.
+See [Build profiles](build-standalone-unix.md#build-profiles) for other platforms.
 The vendor script verifies downloaded archives against the
 [shared dependency manifest](../script/vendor-packages/manifest.json).
 It keeps the downloads, build directories, logs and portable tools under

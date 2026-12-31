@@ -14,7 +14,7 @@ const { readFileSync, readdirSync, lstatSync, readlinkSync } = require('node:fs'
 const { dirname, join, relative } = require('node:path');
 
 function unixProfile(source, compiler) {
-  const { buildConfiguration } = require('../unix/build-config');
+  const { buildConfiguration, name } = require('../shared/build-config');
   const root = dirname(source);
   const config = buildConfiguration(compiler, root);
   return {
@@ -22,11 +22,10 @@ function unixProfile(source, compiler) {
     inputFiles: [
       'script/build-vendor-libraries.js',
       'script/unix/build-vendor-libraries.js',
-      'script/linux/install-crosscompile-toolkits.js',
+      'script/shared/build-config.js',
+      'script/' + name + '/build-config.js',
       'script/unix/scan-standalone.js',
-      'script/linux/stage-zig-toolchain.js',
       'script/unix/build-config.js',
-      'script/linux/zig-shared-finalizers.c',
     ],
     inputDirectories: ['script/vendor-packages/shared', 'script/vendor-packages/unix'],
     outputRoot: join(root, 'vendor-' + config.variant),
@@ -48,11 +47,15 @@ function unixProfile(source, compiler) {
 }
 
 function linuxProfile(source, compiler) {
-  if (!['zig', 'rpi-armv6', 'rpi-armv8'].includes(compiler)) {
+  if (process.platform !== 'linux' || !['zig', 'rpi-armv6', 'rpi-armv8'].includes(compiler)) {
     throw new Error('Expected a Linux CI compiler (zig, rpi-armv6, or rpi-armv8).');
   }
   const profile = unixProfile(source, compiler);
   profile.inputFiles.push(
+    'script/linux/vendor-config.js',
+    'script/linux/install-crosscompile-toolkits.js',
+    'script/linux/stage-zig-toolchain.js',
+    'script/linux/zig-shared-finalizers.c',
     '.cmake/RaspberryPiToolchain.cmake',
     '.cmake/ZigLinuxToolchain.cmake',
   );
@@ -94,13 +97,14 @@ function windowsProfile(source, compiler, ...buildOptions) {
   if (process.platform !== 'win32' || process.arch !== 'x64' || compiler !== 'msvc') {
     throw new Error('The Windows profile requires x64 Windows and the msvc compiler.');
   }
-  const { findVisualStudio } = require('../windows/build-vendor-libraries');
+  const { findVisualStudio } = require('../windows/build-config');
   const { version } = findVisualStudio();
   return {
     keyParts: [process.env.ImageOS || process.platform, 'x64', 'msvc-' + version, ...buildOptions],
     inputFiles: [
       'script/build-vendor-libraries.js',
       'script/windows/build-vendor-libraries.js',
+      'script/windows/build-config.js',
     ],
     inputDirectories: ['script/vendor-packages/shared', 'script/vendor-packages/windows'],
     outputRoot: join(source, 'vendor'),
@@ -155,8 +159,8 @@ if (require.main === module) {
     ['macos', macosProfile],
     ['windows', windowsProfile],
     ['ios', (source, sdk) => {
-      const { iosBuildConfiguration } = require('../ios/build-config');
-      return iosProfile(source, iosBuildConfiguration(sdk, join(source, 'build', 'ios')));
+      const { buildConfiguration } = require('../ios/build-config');
+      return iosProfile(source, buildConfiguration(sdk, join(source, 'build', 'ios')));
     }],
   ]);
 

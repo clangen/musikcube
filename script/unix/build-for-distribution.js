@@ -1,13 +1,9 @@
 /* Build, audit, and package the standalone Unix application. */
 const run = require('../shared/run');
-const {
-  copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
-  realpathSync, renameSync, rmSync, writeFileSync,
-} = require('fs');
-const { join } = require('path');
-const archiveVersion = require('../shared/archive-version');
+const { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync } = require('node:fs');
+const { join } = require('node:path');
 const { auditRuntime } = require('./runtime');
-const { compilerNames } = require('./build-config');
+const { compilerNames, archiveCompiler, glibcVersion, packageArchive } = require('../shared/build-config');
 const buildStandalone = require('./build-standalone');
 const source = realpathSync(require('../shared/root'));
 
@@ -49,61 +45,9 @@ function stageArchive(config, output) {
   }
 }
 
-function packageAppKit(destination, runtime, config, version) {
-  const { env, osArch, buildDirectory } = config;
-  const app = join(destination, 'musikcube.app');
-  const contents = join(app, 'Contents');
-  const plist = join(contents, 'Info.plist');
-
-  /* install the player with bundle-relative library paths and add the terminal distribution. */
-  rmSync(app, { recursive: true, force: true });
-  run('cmake', ['--install', buildDirectory, '--config', 'Release', '--component', 'appkit', '--prefix', destination,
-    '--strip'], { env, capture: true });
-  cpSync(runtime, join(contents, 'Resources/musikcore'), { recursive: true, verbatimSymlinks: true });
-
-  /* archive labels may include a suffix. keep the bundle version numeric. */
-  const release = archiveVersion();
-  const commit = run('git', ['rev-parse', '--short=7', 'HEAD'], { capture: true }).trim();
-  run('plutil', ['-replace', 'MusikcubeCommit', '-string', commit, plist], { env });
-  for (const key of ['CFBundleVersion', 'CFBundleShortVersionString']) {
-    run('plutil', ['-replace', key, '-string', release, plist], { env });
-  }
-  for (const binary of ['musikcube', 'musikcube-launcher']) {
-    run('codesign', ['--force', '--sign=-', join(contents, 'MacOS', binary)], { env });
-  }
-  run('codesign', ['--force', '--sign=-', app], { env });
-  run('codesign', ['--verify', '--deep', '--strict', app], { env });
-  auditRuntime(app, config, run);
-  const image = join(destination, `musikcube-appkit_${version}_${osArch}.dmg`);
-  run(process.execPath, [join(__dirname, '../macos/create-appkit-dmg.js'), app, image], { env });
-}
-
-function createPackages(output, archive, { buildDirectory, env }) {
-  const staging = mkdtempSync(join(output, '.cpack-'));
-  try {
-    /* keep CPack from rebuilding and replacing the patched binaries. */
-    const config = readFileSync(join(buildDirectory, 'CPackConfig.cmake'), 'utf8');
-    const stagedConfig = join(staging, 'CPackConfig.cmake');
-    writeFileSync(stagedConfig, config.replace('Unix Makefiles', 'Ninja'));
-    run('cpack', ['--config', stagedConfig, '-B', staging,
-      '-D', 'CPACK_PRE_BUILD_SCRIPTS=' + join(source, '.cmake', 'StageStandalonePackage.cmake'),
-      '-D', 'MUSIKCUBE_STAGED_ARCHIVE=' + archive,
-      '-D', 'CPACK_RPM_SPEC_MORE_DEFINE=%global _tmppath ' + staging], { env });
-
-    const packages = readdirSync(staging).filter((file) => /\.(deb|rpm)$/.test(file));
-    for (const extension of ['.deb', '.rpm']) {
-      if (!packages.some((file) => file.endsWith(extension))) {
-        throw new Error(`CPack did not generate a ${extension} package.`);
-      }
-    }
-    for (const file of packages) renameSync(join(staging, file), join(output, file));
-  } finally {
-    rmSync(staging, { recursive: true, force: true });
-  }
-}
-
-exports.usage = '[--tests] [--compiler=<name>] [--sysroot <path>]\n' +
-  `Linux compiler profiles: ${compilerNames.join(', ')}. Default uses Zig on Linux and the system compiler on macOS.`;
+exports.usage = compilerNames ? '[--tests] [--compiler=<name>]' +
+  (glibcVersion ? ' [--sysroot <path>]' : '') + '\nCompiler profiles: ' +
+  compilerNames.join(', ') + '. Default: ' + archiveCompiler + '.' : '';
 exports.options = {
   compiler: { type: 'string' },
   sysroot: { type: 'string' },
@@ -111,6 +55,9 @@ exports.options = {
 };
 
 exports.build = async function build(options) {
+  if (!packageArchive) {
+    throw new Error('Standalone builds require Linux or macOS.');
+  }
   const { version, 'skip-archive': skipArchive } = options;
   const config = await buildStandalone({ ...options, distribution: true });
   if (skipArchive) {
@@ -126,7 +73,6 @@ exports.build = async function build(options) {
   auditRuntime(output, config, run);
 
   run('tar', ['-cjf', output + '.tar.bz2', '-C', destination, outName], { env: config.env });
-  const packageApp = config.generatePackages ? createPackages : packageAppKit;
-  packageApp(destination, output, config, version);
+  packageArchive(destination, output, config, version);
   console.log('Standalone archives written to ' + destination);
 };
