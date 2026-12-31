@@ -100,8 +100,16 @@ node script/build.js egui --standalone
 Regular builds use system dependencies. Linux x86-64 and macOS also offer
 standalone builds, which require the vendor libraries described below.
 Standalone builds stage files in `bin/standalone/release/` or
-`bin/standalone/debug/`. Use `node script/build-for-distribution.js` to
-create release packages.
+`bin/standalone/debug/`. Standalone Debug builds on macOS disable sanitizers
+because the runtime must work without Xcode's sanitizer libraries. Use a
+regular Debug build for sanitizer checks.
+
+Use `node script/build-for-distribution.js` to create release packages.
+Native distribution builds use a separate CMake tree in `build/distribution/`
+and stage their binaries in `build/distribution/bin/release/`. This keeps
+incremental builds from picking up another build's binaries or bundled
+libraries. The distribution and SDK commands pass the vendor directory
+directly to CMake and leave any checkout-local `vendor` link alone.
 
 ### Runtime library paths
 
@@ -126,7 +134,9 @@ can find musikcore one directory up and its bundled dependencies in
 | Bundled libraries in `lib/` | `.` | JavaScript during staging |
 
 The native targets use the same paths in the build tree and after
-`cmake --install`. Direct installs copy the binaries and any staged
+`cmake --install`. Regular macOS builds also retain external library
+directories for dependencies installed under custom prefixes.
+Direct installs copy the binaries and any staged
 libraries without running a separate patcher. AppKit's executable uses
 [bundle-relative paths](../src/musikcube/appkit/CMakeLists.txt) to reach
 the runtime inside `Contents/Resources/musikcore`. The [egui build](egui.md)
@@ -227,7 +237,9 @@ It's probably easiest to just install a `docker` image and use that, but an inst
 - `sudo apt dist-upgrade`
 - `sudo apt install build-essential g++ gcc git libasound2-dev libev-dev libncurses-dev libpulse-dev libsndio-dev libssl-dev libsystemd-dev portaudio19-dev rpm wget pkg-config zlib1g-dev libdbus-1-dev libudev-dev libglib2.0-dev patchelf libstdc++6-i386-cross`
 
-Install a Node.js runtime that runs on Buster, such as Node.js 16. The vendor script requires Node.js 14.14 or later.
+Use a current Node.js release where possible. On Buster, Node.js 16.20
+can run the vendor build. The scripts use the logical CPU count when
+Node.js lacks `os.availableParallelism()`.
 
 ### Compile from source:
 

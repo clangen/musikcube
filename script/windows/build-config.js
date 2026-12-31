@@ -36,7 +36,7 @@ function buildConfiguration(configuration, app = 'all') {
   return {
     directory,
     preset: buildPresets[configuration],
-    targets: app === 'all' ? Object.values(apps).flat() : apps[app],
+    targets: app === 'all' ? ['musikcube-apps'] : apps[app],
   };
 }
 

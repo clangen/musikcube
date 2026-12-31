@@ -82,17 +82,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           path: |
-            tests/bin/tui-*/waiting-*.txt
-            tests/bin/tui-*/failure.log
-            tests/bin/tui-*/failure/screen.txt
-            tests/bin/tui-*/failure/screen.svg
-            tests/bin/tui-*/failure/terminal.log
+            build/distribution/tests/bin/tui-*/waiting-*.txt
+            build/distribution/tests/bin/tui-*/failure.log
+            build/distribution/tests/bin/tui-*/failure/screen.txt
+            build/distribution/tests/bin/tui-*/failure/screen.svg
+            build/distribution/tests/bin/tui-*/failure/terminal.log
 
       - name: Install the SDK from the tested build
         if: matrix.target == 'x64'
         run: |
-          cmake --install . --prefix "$GITHUB_WORKSPACE/build/sdk" --component musikcoreSDK
-          cmake --install . --prefix "$GITHUB_WORKSPACE/build/sdk" --component musikcorePlugins
+          cmake --install build/distribution --prefix "$GITHUB_WORKSPACE/build/sdk" --component musikcoreSDK
+          cmake --install build/distribution --prefix "$GITHUB_WORKSPACE/build/sdk" --component musikcorePlugins
 
       - name: Check bindings against the Linux SDK
         if: matrix.target == 'x64'

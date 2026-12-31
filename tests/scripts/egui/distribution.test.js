@@ -152,6 +152,12 @@ test('the default build uses the shared runtime and keeps SDK packaging explicit
   assert.equal(parseOptions([], {}).configuration, 'Release');
   const archive = parseOptions(['--package-only', '--zig', '--output', 'dist'], {});
   assert.equal(archive.packageOnly, true);
+  const root = path.resolve(__dirname, '../../..');
+  assert.equal(archive.playerDirectory, path.join(root, 'build/distribution/bin/release'));
+  assert.equal(
+    parseOptions(['--package-only'], {}).playerDirectory,
+    path.join(root, 'bin/release'),
+  );
   assert.equal(archive.local, false);
   assert.throws(() => parseOptions(['--package-only', '--debug'], {}), /--debug/);
   assert.throws(

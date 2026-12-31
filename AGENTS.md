@@ -56,7 +56,8 @@
 ### JavaScript
 
 - Format JavaScript in `script/` and `tests/` with the root `.prettierrc`. Add blank lines by hand before formatting. Prettier preserves them.
-- Leave one blank line after the imports, between functions and class methods, and between distinct steps within a function. Keep related declarations and short guard clauses together.
+- Leave one blank line after the imports, between functions and class methods, and between distinct steps within a function. Keep related declarations together.
+- Always leave one blank line between consecutive independent `if` statements, including guard clauses. Keep `else if` and `else` attached to the preceding block.
 - Separate multiline control flow from surrounding statements with one blank line. Keep `else`, `catch` and `finally` attached to their blocks. Leave a blank line before a final `return` after several statements.
 
 ## Implementation

@@ -22,6 +22,13 @@ if(runtime_plugins)
     BUILD_WITH_INSTALL_RPATH YES INSTALL_RPATH "${plugin_paths}")
 endif()
 
+# regular macOS builds use external @rpath dependencies directly. retain
+# their library directories without embedding the build tree in our binaries.
+if(APPLE AND NOT BUILD_STANDALONE)
+  set_target_properties(musikcube musikcubed musikcore ${runtime_plugins} PROPERTIES
+    INSTALL_RPATH_USE_LINK_PATH YES)
+endif()
+
 # the ELF test fixtures also load from the staged runtime.
 if(NOT APPLE)
   set(CMAKE_INSTALL_RPATH "${runtime_paths}")

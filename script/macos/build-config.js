@@ -14,6 +14,7 @@ function buildConfiguration(compiler, root) {
   if (compiler !== 'default') {
     throw new Error('macOS builds use --compiler=default.');
   }
+
   return unix.buildConfiguration(compiler, root);
 }
 
@@ -28,6 +29,7 @@ function vendorConfiguration(config, { out, pkgConfig }) {
 
 function buildArchiveConfiguration(root, compiler = 'default') {
   const config = buildConfiguration(compiler, root);
+
   return {
     ...config,
     osArch: 'macos_' + config.arch,
@@ -36,13 +38,15 @@ function buildArchiveConfiguration(root, compiler = 'default') {
     stripArguments: ['-x'],
     codesign: true,
     packageCmake: [],
-    appCmake: ['-DMUSIKCUBE_BUILD_NATIVE_APP=ON'],
+    /* standalone runtimes must run without Xcode's sanitizer dylibs. */
+    appCmake: ['-DMUSIKCUBE_BUILD_NATIVE_APP=ON', '-DMUSIKCUBE_SANITIZERS=none'],
   };
 }
 
 async function sdkConfiguration(build) {
   const profile = await unix.sdkConfiguration(build, buildArchiveConfiguration);
   profile.log = join(build, 'sdk-stage.log');
+
   return profile;
 }
 

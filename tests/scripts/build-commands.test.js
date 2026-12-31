@@ -102,6 +102,28 @@ test('build remembers complete host settings and only replaces them after a vali
   }
   const all = build(['--configure'], '\n\n\n');
   assert.match(all, /Building all .*release/);
+
+  if (windows) {
+    assert.match(all, /--target musikcube-apps\s/);
+
+    const directory = join(root, 'build/windows-x64');
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(join(directory, 'CMakeCache.txt'), '');
+    fs.writeFileSync(join(directory, 'musikcube-apps.vcxproj'), '');
+
+    for (const folder of [root, directory]) {
+      fs.writeFileSync(
+        join(folder, 'musikcube.slnx'),
+        '<Project Path="musikcube-winapi.vcxproj" />',
+      );
+    }
+
+    const missing = spawnSync(process.execPath, [script, 'egui'], { encoding: 'utf8' });
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /Rust and Cargo/);
+    assert.match(build(['all']), /--target musikcube-apps\s/);
+  }
+
   assert.match(build(), /Building all .*release/);
   const selected = windows ? 'winapi' : 'daemon';
   assert.match(build([selected]), windows ? /--target musikcube-winapi/ : /--target musikcubed/);

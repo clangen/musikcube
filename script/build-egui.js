@@ -54,6 +54,7 @@ function localBuild(root, plan, configuration = 'Release') {
   if (!hasRuntime(runtime, plan)) {
     throw new Error(`Build musikcube first. Expected ${plan.library} and plugins/ in ${runtime}`);
   }
+
   if (plan.name !== 'windows') {
     return { runtime, link: runtime };
   }
@@ -169,6 +170,7 @@ function parseOptions(args, env = process.env) {
       options.packageOnly = true;
       continue;
     }
+
     if (option === '--zig' || option === '--stage-only' || option === '--stage-bin') {
       if (option === '--zig') options.zig = true;
       else if (option === '--stage-only') options.stageOnly = true;
@@ -185,6 +187,7 @@ function parseOptions(args, env = process.env) {
         'Usage: node script/build-egui.js --debug | [--package-only] [--sdk PREFIX] [--output DIRECTORY] [--stage-only [--stage-bin]] [--zig] [--max-glibc VERSION]',
       );
     }
+
     if (option === '--max-glibc') {
       const { versionPattern } = require('./linux/audit-egui');
       if (!versionPattern.test(value))
@@ -194,12 +197,20 @@ function parseOptions(args, env = process.env) {
       options[option.slice(2)] = path.resolve(value);
     }
   }
+
   if (options.stageBin && !options.stageOnly) {
     throw new Error('--stage-bin requires --stage-only');
   }
+
   if (options.stageBin && options.packageOnly) {
     throw new Error('--stage-bin would overwrite the --package-only input in bin/release.');
   }
+
+  if (options.packageOnly) {
+    const build = options.zig ? path.join(workspace, 'build/distribution') : workspace;
+    options.playerDirectory = playerDirectory(build);
+  }
+
   return options;
 }
 
@@ -209,6 +220,7 @@ async function main(args) {
   if (options.maxGlibc && process.platform !== 'linux') {
     throw new Error('--max-glibc is available on Linux');
   }
+
   if (options.zig && (process.platform !== 'linux' || process.arch !== 'x64')) {
     throw new Error('--zig requires Linux x86-64');
   }
@@ -217,6 +229,7 @@ async function main(args) {
   if (!fs.existsSync(path.join(options.sdk, 'include', 'musikcore', 'musikcore.h'))) {
     throw new Error(`SDK public headers are missing: ${options.sdk}`);
   }
+
   if (
     !local &&
     !options.packageOnly &&
@@ -299,6 +312,7 @@ async function main(args) {
   if (path.dirname(stage) !== stageRoot) {
     throw new Error(`Invalid package directory: ${stage}`);
   }
+
   if (options.zig) {
     options.maxGlibc ??= require('./linux/stage-zig-toolchain').glibcVersion;
   }
@@ -307,7 +321,7 @@ async function main(args) {
     keep all stripping, loader changes and signing confined to the staged copy. */
   let source;
   if (options.packageOnly) {
-    source = path.join(playerDirectory(workspace), plan.executable);
+    source = path.join(options.playerDirectory, plan.executable);
     if (!fs.statSync(source, { throwIfNoEntry: false })?.isFile()) {
       throw new Error(`Missing ${source}. Build the musikcube-egui Release target first.`);
     }
@@ -343,6 +357,7 @@ async function main(args) {
       throw new Error('Cargo did not report the egui executable.');
     }
   }
+
   if (local) {
     const executable = path.join(runtime, plan.executable);
     fs.copyFileSync(source, executable);

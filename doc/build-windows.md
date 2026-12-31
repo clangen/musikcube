@@ -39,8 +39,9 @@ Pass `--clean-work` to remove `vendor/.build/` after the script publishes the he
 
 Run `node .\script\build.js` to choose `tui` (GDI and console), `winapi`,
 `egui`, or `all`, then choose Release or Debug. Press Enter at both prompts
-to build all four executables in Release. The script generates the Visual
-Studio solution when needed and skips test executables.
+to build every configured player in Release. The `musikcube-apps` target
+skips test executables and excludes optional players that CMake disabled.
+The script generates the Visual Studio solution when needed.
 
 The script saves your choices in the checkout's ignored `build-last.json`.
 Run it again to repeat the build, or pass `--configure` to choose again.
@@ -64,10 +65,10 @@ cmake --build --preset windows-release
 cmake --build --preset windows-debug
 ```
 
-After building the vendor libraries and setting up Rust for egui, use this
-shortcut to build all four apps and their dependencies incrementally, skipping
-test executables. It runs the solution generator automatically if the CMake
-cache or either copy of the Visual Studio solution is missing.
+After building the vendor libraries, use this shortcut to build the same
+configured apps and their dependencies incrementally. It runs the solution
+generator automatically if the CMake cache, the `musikcube-apps` project
+or either copy of the Visual Studio solution is missing.
 Omit the argument or pass `release` for `bin\release`. Pass `debug` for `bin\debug`.
 
 ```powershell

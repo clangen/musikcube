@@ -87,7 +87,6 @@ function buildArchiveConfiguration(root, compiler = 'default') {
     extension: '.so',
     strip: 'strip',
     stripArguments: [],
-    separateBuild: Boolean(config.rpi),
     crossCompile: Boolean(config.rpi) || compiler === 'x86',
     packageCmake: [],
   });
@@ -283,19 +282,8 @@ async function configureZigArchive(config, { root, vendor, sysroot }) {
   );
 }
 
-async function prepareSdk(config, { root, vendor }) {
-  /* avoid linking the SDK against a different vendor tree from the app. */
-  const link = join(repo, 'vendor');
-  if (!existsSync(vendor) || !existsSync(link) || realpathSync(link) !== realpathSync(vendor)) {
-    throw new Error(
-      `The musikcube vendor link must point to ${vendor}. Build the Zig vendors first.`,
-    );
-  }
-  await configureZigArchive(config, { root, vendor });
-}
-
 function sdkConfiguration(build) {
-  return unix.sdkConfiguration(build, buildArchiveConfiguration, prepareSdk);
+  return unix.sdkConfiguration(build, buildArchiveConfiguration);
 }
 
 module.exports = {

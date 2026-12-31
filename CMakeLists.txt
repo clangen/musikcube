@@ -129,6 +129,17 @@ else()
 endif()
 
 add_subdirectory(src/musikcube/egui)
+
+if(WIN32)
+  # incremental app builds exclude tests and only request configured players.
+  add_custom_target(musikcube-apps)
+  foreach(player musikcube musikcube-cmd musikcube-winapi musikcube-egui)
+    if(TARGET ${player})
+      add_dependencies(musikcube-apps ${player})
+    endif()
+  endforeach()
+endif()
+
 if(TARGET musikcubed)
   foreach(frontend musikcube-appkit musikcube-egui)
     if(TARGET ${frontend})

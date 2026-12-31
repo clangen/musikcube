@@ -79,17 +79,17 @@ jobs:
         with:
           name: macos-test-diagnostics
           path: |
-            Testing/Temporary/LastTest.log
-            tests/bin/tui-*/waiting-*.txt
-            tests/bin/tui-*/failure.log
-            tests/bin/tui-*/failure/screen.txt
-            tests/bin/tui-*/failure/screen.svg
-            tests/bin/tui-*/failure/terminal.log
-            tests/**/bin/tui-*/failure/transport.sample.txt
-            tests/**/library-fixtures/**/log.txt
-            tests/**/isolated/**/log.txt
-            tests/**/isolated/**/coreaudio-output.sample.txt
-            tests/**/isolated/**/uri-player.sample.txt
+            build/distribution/Testing/Temporary/LastTest.log
+            build/distribution/tests/bin/tui-*/waiting-*.txt
+            build/distribution/tests/bin/tui-*/failure.log
+            build/distribution/tests/bin/tui-*/failure/screen.txt
+            build/distribution/tests/bin/tui-*/failure/screen.svg
+            build/distribution/tests/bin/tui-*/failure/terminal.log
+            build/distribution/tests/**/bin/tui-*/failure/transport.sample.txt
+            build/distribution/tests/**/library-fixtures/**/log.txt
+            build/distribution/tests/**/isolated/**/log.txt
+            build/distribution/tests/**/isolated/**/coreaudio-output.sample.txt
+            build/distribution/tests/**/isolated/**/uri-player.sample.txt
           if-no-files-found: ignore
           retention-days: 7
 

@@ -1,12 +1,19 @@
 const { mkdirSync } = require('node:fs');
-const { availableParallelism, machine } = require('node:os');
+const { execFileSync } = require('node:child_process');
+const { availableParallelism, cpus, machine } = require('node:os');
 const { dirname, join } = require('node:path');
 const source = require('../shared/root');
 
+/* Node 16 lacks availableParallelism and older releases also lack machine. */
+function parallelism() {
+  return availableParallelism?.() ?? (cpus().length || 1);
+}
+
 function buildConfiguration(compiler, root) {
-  const arch = machine();
-  const jobs = '-j' + availableParallelism();
+  const arch = machine?.() ?? execFileSync('uname', ['-m'], { encoding: 'utf8' }).trim();
+  const jobs = '-j' + parallelism();
   const env = { ...process.env, TMPDIR: join(root, '.vendor-cache', 'tmp') };
+
   return { compiler, arch, env, jobs, marker: '', variant: arch, audit: [], cmake: [] };
 }
 
@@ -31,7 +38,7 @@ function configureVendors(config, out, pkgConfig) {
   });
 }
 
-async function sdkConfiguration(build, buildArchiveConfiguration, prepareSdk) {
+async function sdkConfiguration(build, buildArchiveConfiguration) {
   const { stageRuntime } = require('./runtime');
   const root = dirname(source);
   const config = buildArchiveConfiguration(root);
@@ -41,12 +48,13 @@ async function sdkConfiguration(build, buildArchiveConfiguration, prepareSdk) {
   cmake.push('-DCMAKE_BUILD_TYPE=Release', '-DBUILD_STANDALONE=true');
 
   const vendor = join(root, 'vendor-' + config.variant);
-  await prepareSdk?.(config, { root, vendor });
+  await config.prepareArchive?.(config, { root, vendor });
   cmake.push('-DMUSIKCUBE_VENDOR_ROOT=' + vendor);
   profile.finish = run => stageRuntime({ ...config, buildDirectory: build, runtime, vendor }, run);
 
   mkdirSync(env.TMPDIR, { recursive: true });
+
   return profile;
 }
 
-module.exports = { buildConfiguration, configureVendors, sdkConfiguration };
+module.exports = { parallelism, buildConfiguration, configureVendors, sdkConfiguration };

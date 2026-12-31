@@ -1,13 +1,5 @@
 /* share the toolchain and runtime staging between local builds and distribution. */
-const {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-} = require('node:fs');
+const { existsSync, mkdirSync, realpathSync, rmSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const run = require('../shared/run');
 const { stageRuntime } = require('./runtime');
@@ -16,43 +8,12 @@ const { buildArchiveConfiguration } = require('../shared/build-config');
 const source = realpathSync(require('../shared/root'));
 const root = join(source, '..');
 
-function linkVendor(vendor) {
-  const link = join(source, 'vendor');
-  try {
-    if (!lstatSync(link).isSymbolicLink()) {
-      throw new Error(
-        'Expected vendor to be a symlink. Move the existing path aside before packaging.',
-      );
-    }
-    unlinkSync(link);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  symlinkSync(vendor, link);
-}
-
 function buildApp(config, vendor, { clean, tests, type, targets }) {
   const { env, buildDirectory } = config;
+
   if (clean) {
     console.log('Cleaning the application build');
-    if (buildDirectory === source) {
-      /* leave the other configurations intact. */
-      for (const entry of [
-        'musikcube',
-        'musikcubed',
-        'musikcube-egui',
-        'libmusikcore' + config.extension,
-        'lib',
-        'plugins',
-        'locales',
-        'themes',
-        'share/terminfo',
-      ]) {
-        rmSync(join(config.runtime, entry), { recursive: true, force: true });
-      }
-    } else {
-      rmSync(buildDirectory, { recursive: true, force: true });
-    }
+    rmSync(buildDirectory, { recursive: true, force: true });
   } else {
     console.log('Reusing the application build');
   }
@@ -68,30 +29,28 @@ function buildApp(config, vendor, { clean, tests, type, targets }) {
     '-DENABLE_PCH=true',
     ...config.packageCmake,
     ...(config.appCmake ?? []),
+    '-DMUSIKCUBE_VENDOR_ROOT=' + vendor,
+    '-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + config.runtime,
   ];
-  if (buildDirectory === source) {
-    args.push('-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + join(source, 'bin'));
-  } else {
-    args.push(
-      '-DMUSIKCUBE_VENDOR_ROOT=' + vendor,
-      '-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + config.runtime,
-    );
-  }
+
   execute('cmake', [...args, '-S', source, '-B', buildDirectory]);
   const build = ['--build', buildDirectory, '--config', type, '--parallel', config.jobs.slice(2)];
+
   if (targets.length) {
     build.push('--target', ...targets);
   }
-  execute('cmake', clean ? [...build, '--clean-first'] : build);
+
+  execute('cmake', build);
 
   config.files = stageRuntime({ ...config, vendor, type, targets }, execute);
+
   if (tests) {
     execute('cmake', [...build, '--target', 'musikcube_tests']);
     execute('ctest', [
       '--test-dir',
       buildDirectory,
       '-C',
-      'Release',
+      type,
       '--no-tests=error',
       process.env.GITHUB_ACTIONS === 'true' ? '--verbose' : '--output-on-failure',
     ]);
@@ -109,8 +68,9 @@ module.exports = async function buildStandalone({
 }) {
   const config = buildArchiveConfiguration(root, compiler);
   const directory = join(source, 'build', 'standalone', config.variant);
+
   if (distribution) {
-    config.buildDirectory = config.separateBuild ? directory : source;
+    config.buildDirectory = config.crossCompile ? directory : join(source, 'build', 'distribution');
     config.runtime = join(config.buildDirectory, 'bin', 'release');
   } else {
     config.buildDirectory = join(directory, type.toLowerCase());
@@ -121,6 +81,7 @@ module.exports = async function buildStandalone({
   if (tests && config.crossCompile) {
     throw new Error('--tests requires a build executable on the host architecture.');
   }
+
   if (sysroot && !config.resolveSysroot) {
     throw new Error('--sysroot is supported for native Linux builds.');
   }
@@ -132,13 +93,10 @@ module.exports = async function buildStandalone({
     );
   }
 
-  /* verify the vendor build before changing the checkout's vendor link. */
   await config.prepareArchive?.(config, { root, vendor, sysroot: sysroot && resolve(sysroot) });
   mkdirSync(config.env.TMPDIR, { recursive: true });
 
-  if (config.buildDirectory === source) {
-    linkVendor(vendor);
-  }
   buildApp(config, vendor, { clean, tests, type, targets });
+
   return config;
 };

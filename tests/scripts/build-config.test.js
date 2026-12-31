@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const { join } = require('node:path');
 const test = require('node:test');
 
@@ -19,6 +20,8 @@ test('desktop commands use the host profile and expose its supported apps', () =
   assert.deepEqual(Object.keys(windows.apps), ['tui', 'winapi', 'egui']);
   assert.deepEqual(Object.keys(linux.apps), ['tui', 'egui', 'daemon']);
   assert.deepEqual(Object.keys(macos.apps), ['tui', 'appkit', 'egui', 'daemon']);
+  assert.deepEqual(windows.buildConfiguration('release').targets, ['musikcube-apps']);
+  assert.deepEqual(windows.buildConfiguration('debug', 'egui').targets, ['musikcube-egui']);
   assert.deepEqual(windows.sdkConfiguration(root).cmake, ['--preset', windows.preset]);
 });
 
@@ -52,6 +55,7 @@ test('standalone builds select the native macOS compiler and the Linux Zig basel
   assert.equal(apple.extension, '.dylib');
   assert.deepEqual(apple.stripArguments, ['-x']);
   assert.equal(apple.codesign, true);
+  assert.ok(apple.appCmake.includes('-DMUSIKCUBE_SANITIZERS=none'));
 
   if (process.arch === 'x64') {
     const zig = linux.buildArchiveConfiguration(root);
@@ -98,4 +102,23 @@ test('Pi compiler profiles keep their vendor, FFmpeg and package targets aligned
       config.configureProjectm(config).cmake.includes('-DMUSIKCUBE_XTOOLS_FILE=toolchain.cmake'),
     );
   }
+});
+
+test('Unix vendor profiles can size builds on Node 16 without availableParallelism', () => {
+  const jobs = execFileSync(
+    process.execPath,
+    [
+      '-e',
+      `
+      const os = require('node:os');
+      os.availableParallelism = undefined;
+      os.cpus = () => [{}, {}];
+      const { buildConfiguration } = require('./script/unix/build-config');
+      console.log(buildConfiguration('default', 'build').jobs);
+    `,
+    ],
+    { cwd: join(__dirname, '../..'), encoding: 'utf8' },
+  );
+
+  assert.equal(jobs.trim(), '-j2');
 });

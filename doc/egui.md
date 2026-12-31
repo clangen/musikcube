@@ -233,8 +233,9 @@ node script/build-egui.js --sdk build/sdk
 
 To package an existing CMake Release build, use `--package-only` with the
 SDK from the same build. This takes the executable from `bin/release/` and
-applies packaging changes to a copy. Linux x86-64 CI combines it with `--zig`
-to check the glibc ceiling without linking the player again.
+applies packaging changes to a copy. With `--package-only --zig`, Linux
+x86-64 CI takes the player from `build/distribution/bin/release/` and
+checks the glibc ceiling without linking the player again.
 
 By default the script builds a release frontend with Cargo symbol stripping, stages it
 under `build/package-stage/`, and archives it under `build/dist/`. Use `--sdk PREFIX` to select
