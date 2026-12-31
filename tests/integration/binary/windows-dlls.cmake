@@ -12,7 +12,7 @@ add_dependencies(musikcube_integration_tests musikcube musikcube-cmd)
 
 # run the same x64 and static CRT check used for the packaged vendor binaries.
 add_test(NAME musikcube.integration.windows_static_runtime COMMAND "${MUSIKCORE_TEST_NODE}"
-  "${PROJECT_SOURCE_DIR}/script/build-vendor-libraries-windows.js"
+  "${PROJECT_SOURCE_DIR}/script/build-vendor-libraries.js"
   --audit-directory "$<TARGET_FILE_DIR:musikcube>")
 set_tests_properties(musikcube.integration.windows_static_runtime PROPERTIES
   LABELS "integration;musikcube;packaging;contract")

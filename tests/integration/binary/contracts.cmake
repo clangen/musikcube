@@ -31,8 +31,8 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux
     AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
   add_test(NAME musikcube.integration.packaging.standalone_elf
     COMMAND "${MUSIKCORE_TEST_NODE}" "${PROJECT_SOURCE_DIR}/tests/scripts/check-standalone-elf.js"
-    "${CMAKE_C_COMPILER}" "${PROJECT_SOURCE_DIR}/script/scan-standalone.js"
-    "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures" "${PROJECT_SOURCE_DIR}/script/patch-rpath.sh")
+    "${CMAKE_C_COMPILER}" "${PROJECT_SOURCE_DIR}/script/unix/scan-standalone.js"
+    "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures" "${PROJECT_SOURCE_DIR}/script/linux/patch-rpath.sh")
   set_tests_properties(musikcube.integration.packaging.standalone_elf PROPERTIES
     LABELS "integration;musikcube;packaging;contract" TIMEOUT 20)
 endif()

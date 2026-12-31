@@ -3,7 +3,7 @@ const { execFileSync } = require('node:child_process');
 const { copyFileSync, mkdirSync, mkdtempSync, rmSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { test } = require('node:test');
-const { relinkLibraries, symlinks } = require('../../script/relink-dynamic-libraries');
+const { relinkLibraries, symlinks } = require('../../script/unix/relink-dynamic-libraries');
 const { source } = require('../../script/vendor-packages/sources');
 
 test('macOS staging uses the full release versions installed by GME and TagLib', () => {

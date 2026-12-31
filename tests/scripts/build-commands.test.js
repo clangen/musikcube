@@ -1,0 +1,115 @@
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const { join, resolve } = require('node:path');
+const test = require('node:test');
+
+const repo = resolve(__dirname, '../..');
+
+test('build remembers complete host settings and only replaces them after a valid selection', t => {
+  fs.mkdirSync(join(repo, 'build'), { recursive: true });
+  const root = fs.mkdtempSync(join(repo, 'build', 'app build '));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+  fs.cpSync(join(repo, 'script'), join(root, 'script'), { recursive: true });
+  const settings = join(root, 'build-last.json');
+  const script = join(root, 'script/build.js');
+  const windows = process.platform === 'win32';
+  const standalone = process.platform === 'darwin' || (process.platform === 'linux' && process.arch === 'x64');
+  const answers = standalone ? 'tui\nregular\ndebug\n' : 'tui\ndebug\n';
+
+  /* record commands without generating a solution or compiling the players. */
+  fs.writeFileSync(join(root, 'script/shared/run.js'),
+    'module.exports = (command, args) => console.log(command, ...args);\n');
+  function build(args = [], input = '', status = 0) {
+    const result = spawnSync(process.execPath, [script, ...args], { input, encoding: 'utf8' });
+    assert.equal(result.status, status, result.stderr);
+    return result.stdout;
+  }
+
+  assert.match(build(['--help']), /--configure/);
+  assert.ok(!fs.existsSync(settings));
+  const first = build([], answers);
+  assert.match(first, /App \(/);
+  assert.match(first, windows ? /--target musikcube musikcube-cmd/ : /--target musikcube\s/);
+  assert.match(first, windows ? /windows-debug/ : /--config Debug/);
+  const saved = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  assert.deepEqual(saved, {
+    platform: process.platform, app: 'tui', configuration: 'debug', ...(standalone && { mode: 'regular' }),
+  });
+  assert.doesNotMatch(build(), /App \(/);
+  build(['--configure'], 'all\n', 1);
+  build(['ios'], '', 1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(settings, 'utf8')), saved);
+
+  for (const invalid of ['{', '{}', JSON.stringify({ ...saved, platform: 'other' }),
+    JSON.stringify({ ...saved, app: 'ios' }), JSON.stringify({ ...saved, configuration: null })]) {
+    fs.writeFileSync(settings, invalid);
+    assert.match(build([], answers), /App \(/);
+  }
+  const all = build(['--configure'], '\n\n\n');
+  assert.match(all, /Building all .*release/);
+  assert.match(build(), /Building all .*release/);
+  const selected = windows ? 'winapi' : 'daemon';
+  assert.match(build([selected]), windows ? /--target musikcube-winapi/ : /--target musikcubed/);
+  assert.equal(JSON.parse(fs.readFileSync(settings, 'utf8')).app, selected);
+
+  if (standalone) {
+    fs.writeFileSync(join(root, 'script/unix/build-standalone.js'),
+      'module.exports = ({ type, targets }) => console.log(type, ...targets);\n');
+    fs.writeFileSync(settings, JSON.stringify({ ...saved, mode: undefined }));
+    assert.match(build([], 'egui\nstandalone\ndebug\n'), /Build mode \(/);
+    assert.match(build(), /Debug musikcube-egui/);
+    assert.match(build(['daemon', '--standalone']), /Release musikcubed/);
+    build(['all', '--regular', '--standalone'], '', 1);
+  } else {
+    build(['all', '--standalone'], '', 1);
+  }
+});
+
+test('clean affects the checkout containing the command and rejects extra arguments', t => {
+  fs.mkdirSync(join(repo, 'build'), { recursive: true });
+  const root = fs.mkdtempSync(join(repo, 'build', 'clean test '));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+  const checkout = join(root, 'checkout');
+  fs.cpSync(join(repo, 'script'), join(checkout, 'script'), { recursive: true });
+  const outputs = ['bin/release', 'bin/debug', 'build/third-party'];
+  for (const path of outputs) {
+    fs.mkdirSync(join(checkout, path), { recursive: true });
+  }
+  fs.mkdirSync(join(root, 'bin/release'), { recursive: true });
+  fs.mkdirSync(join(checkout, 'vendor'));
+
+  function clean(...args) {
+    return spawnSync(process.execPath, [join(checkout, 'script/clean.js'), ...args],
+      { cwd: root, encoding: 'utf8' });
+  }
+  assert.equal(clean('--invalid').status, 1);
+  assert.equal(clean('--help').status, 0);
+  for (const path of outputs) {
+    assert.ok(fs.existsSync(join(checkout, path)));
+  }
+  const result = clean();
+  assert.equal(result.status, 0, result.stderr);
+  for (const path of outputs) {
+    assert.ok(!fs.existsSync(join(checkout, path)));
+  }
+  assert.ok(fs.existsSync(join(root, 'bin/release')));
+  assert.ok(fs.existsSync(join(checkout, 'vendor')));
+});
+
+test('Apple vendor targets accept one selection and forward SDK options', () => {
+  function vendor(...args) {
+    return spawnSync(process.execPath, [join(repo, 'script/build-vendor-libraries.js'), ...args],
+      { encoding: 'utf8' });
+  }
+  assert.match(vendor('--macos', '--ios').stderr, /Choose one/);
+  if (process.platform === 'darwin') {
+    assert.match(vendor('--help').stdout, /--macos.*--ios/);
+    assert.match(vendor('--macos', '--help').stdout, /--compiler/);
+    assert.match(vendor('--ios', '--help').stdout, /--sdk/);
+    assert.match(vendor('--ios', '--sdk', 'invalid').stderr, /iphoneos or iphonesimulator/);
+  } else {
+    assert.match(vendor('--ios').stderr, /requires a Mac/);
+    assert.match(vendor('--macos').stderr, /requires a Mac/);
+  }
+});

@@ -5,14 +5,14 @@ const { join, matchesGlob, resolve } = require('node:path');
 const test = require('node:test');
 
 const root = resolve(__dirname, '../..');
-const version = require('../../script/archive-version')();
+const version = require('../../script/shared/archive-version')();
 const commit = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 
 function checkDownloads(t, platform, directory, names) {
   fs.mkdirSync(join(root, 'build'), { recursive: true });
   const cwd = fs.mkdtempSync(join(root, 'build/test-ci-artifacts-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
-  for (const file of ['script/stamp-ci-artifacts.js', 'script/archive-version.js', 'src/musikcore/common/version.h']) {
+  for (const file of ['script/ci/stamp-artifacts.js', 'script/shared/archive-version.js', 'script/shared/root.js', 'src/musikcore/common/version.h']) {
     fs.cpSync(join(root, file), join(cwd, file));
   }
   const output = join(cwd, directory);
@@ -21,7 +21,7 @@ function checkDownloads(t, platform, directory, names) {
     fs.writeFileSync(join(output, input + extension), input);
   }
   for (let pass = 0; pass < 2; ++pass) {
-    execFileSync(process.execPath, ['script/stamp-ci-artifacts.js', platform], { cwd });
+    execFileSync(process.execPath, ['script/ci/stamp-artifacts.js', platform], { cwd });
   }
 
   const files = fs.readdirSync(output);

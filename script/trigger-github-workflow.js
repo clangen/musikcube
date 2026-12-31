@@ -4,9 +4,9 @@ const { readdirSync } = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { createInterface } = require('node:readline');
+const root = require('./shared/root');
 
 async function main() {
-    const root = path.resolve(__dirname, '..');
     const workflows = readdirSync(path.join(root, '.github', 'workflows'), { withFileTypes: true })
         .filter(entry => entry.isFile() && /\.ya?ml$/i.test(entry.name))
         .map(entry => entry.name)

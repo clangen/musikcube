@@ -1,13 +1,12 @@
 const { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const buildCmake = require('./build-with-cmake');
-const sanitizePresets = require('./sanitize-projectm-presets');
+const { patchFiles, stagePresets } = require('../shared/projectm');
 
 exports.packages = require('../sources').packages(
   'projectm', 'projectm_eval', 'sdl', 'projectm_imgui', 'projectm_presets',
   ...(process.platform === 'darwin' ? [] : ['projectm_wayland_scanner']),
 );
-const presetsRevision = exports.packages.projectm_presets.version;
 
 /* keep the engine static inside the optional plugin/helper. playback does not
 need SDL audio, and the app supplies its own preset selection controls. */
@@ -19,20 +18,6 @@ const configureOptions = [
   '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
   '-DOPENGL_GL_PREFERENCE=LEGACY',
 ];
-
-/* these patches come from https://github.com/johnneerdael/ProjectM-Android.
-apply them to fresh vendor sources in this order: transition/shader state, float
-parsing, translation cache, shapes. 0003 omits a change already present in
-projectM 4.1.8. */
-const patches = [
-  'projectm-4.1.8-0002-render-target-resize-program-cache-shader-state.patch',
-  'projectm-4.1.8-0003-hlslparser-classic-locale.patch',
-  'projectm-4.1.8-0005-cache-translated-preset-shaders.patch',
-  'projectm-4.1.8-custom-shapes.patch',
-  'projectm-4.1.8-animate-outgoing-snapshot.patch',
-];
-
-exports.patches = patches;
 
 /* compile Dear ImGui with the plugin so its C++ ABI stays inside that binary. */
 const imguiFiles = [
@@ -75,8 +60,8 @@ exports.build = function(context) {
 
   /* fail here if a new projectM version no longer accepts a patch, rather than
   silently shipping a build with only some of the intended changes. */
-  for (const patch of patches) {
-    run('patch', ['--batch', '-p1', '-i', join(__dirname, 'patches', patch)], {
+  for (const patch of patchFiles) {
+    run('patch', ['--batch', '-p1', '-i', patch], {
       cwd: sources.projectm,
       env: config.env,
     });
@@ -89,10 +74,7 @@ exports.build = function(context) {
 
   const presets = join(out, 'share/projectM');
   rmSync(presets, { recursive: true, force: true });
-  cpSync(join(sources.projectm_presets, 'resources/Milkdrop2/presets'), presets, { recursive: true });
-  sanitizePresets(presets);
-  writeFileSync(join(presets, 'README.md'),
-    `Milkdrop2 presets from https://github.com/clangen/milkdrop2-musikcube, revision ${presetsRevision}.\n`);
+  stagePresets(sources.projectm_presets, presets);
 
   const imgui = join(out, 'include/projectm-imgui');
   mkdirSync(join(imgui, 'backends'), { recursive: true });

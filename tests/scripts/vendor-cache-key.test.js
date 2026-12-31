@@ -22,7 +22,7 @@ for (const [platform, compiler, host] of [
     }
 
     function key() {
-      const output = execFileSync(process.execPath, ['script/vendor-cache-key.js', platform, compiler], {
+      const output = execFileSync(process.execPath, ['script/ci/vendor-cache-key.js', platform, compiler], {
         cwd,
         encoding: 'utf8',
       });
@@ -30,15 +30,23 @@ for (const [platform, compiler, host] of [
     }
 
     const original = key();
-    fs.appendFileSync(join(cwd, workflow), '\n      - run: node script/stamp-ci-artifacts.js ' + platform + '\n');
+    fs.appendFileSync(join(cwd, workflow), '\n      - run: node script/ci/stamp-artifacts.js ' + platform + '\n');
     assert.equal(key(), original);
+
+    const other = host === 'win32' ? 'unix' : 'windows';
+    fs.appendFileSync(join(cwd, 'script/vendor-packages', other, 'projectm.js'), '\n');
+    assert.equal(key(), original);
+
+    fs.appendFileSync(join(cwd, 'script/vendor-packages/shared/projectm.js'), '\n');
+    const shared = key();
+    assert.notEqual(shared, original);
 
     const manifest = join(cwd, 'script/vendor-packages/manifest.json');
     const data = JSON.parse(fs.readFileSync(manifest, 'utf8'));
     data.archives.ogg.version = '0.0.1';
     fs.writeFileSync(manifest, JSON.stringify(data, null, 2));
     const updated = key();
-    assert.notEqual(updated, original);
+    assert.notEqual(updated, shared);
 
     const recipe = host === 'win32' ? 'windows/lame/CMakeLists.txt' : 'unix/zlib.js';
     fs.appendFileSync(join(cwd, 'script/vendor-packages', recipe), '\n');

@@ -221,7 +221,7 @@ External C decoder build/load checks (PKG-003/PKG-004) are tracked with the
 [application media API work](musikcore-c-abi-lld-plugins.md#application-media-apis).
 - [x] **PKG-005** Validate ELF SONAME/RPATH and symbol versions. Linux Release
   installed with the expected `libmusikcore.so` SONAME and relative runtime
-  paths. The complete runtime passed `script/scan-standalone.js` at glibc 2.28.
+  paths. The complete runtime passed `script/unix/scan-standalone.js` at glibc 2.28.
 - [x] **PKG-006** Audit packaged Mach-O install names, RPATHs, and dependencies.
   Archive staging and SDK installation share `FixupMachORpaths.cmake`, which
   removes absolute build paths, supplies relative search roots, and re-signs
@@ -230,7 +230,7 @@ External C decoder build/load checks (PKG-003/PKG-004) are tracked with the
   repeated fixup and signature validity. `musikcore.integration.api.installed_sdk`
   rejects absolute RPATHs in copied libraries. The regression failed on the
   original FFmpeg dependency before the fix and passes afterward. The extracted
-  app passes `script/scan-standalone.js`; all 52 app/SDK Mach-O signatures and
+  app passes `script/unix/scan-standalone.js`; all 52 app/SDK Mach-O signatures and
   install-name/RPATH checks pass. Export allowlists pass in the full suite.
   Debug installed consumers use the SDK's sanitizer selection and explicitly
   link the compiler runtime; they cannot rely on an absolute toolchain RPATH
@@ -304,7 +304,7 @@ External C decoder build/load checks (PKG-003/PKG-004) are tracked with the
   `mc_plugin_get_api` and import no private musikcore C++ symbols or unlisted
   `mc_*` operations. The independently rebuilt installed providers and C/C++
   consumers passed, including application media shutdown/retained-handle tests.
-  The extracted runtime passed `script/scan-standalone.js`, and all 29 shipped
+  The extracted runtime passed `script/unix/scan-standalone.js`, and all 29 shipped
   Mach-O signatures verified. The existing optional Homebrew PortAudio
   dependency allowance remains unchanged.
   Local evidence is retained under `tests/bin/final-artifact-audit/` (archive,

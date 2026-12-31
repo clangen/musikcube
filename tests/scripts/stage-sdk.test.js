@@ -17,7 +17,7 @@ test('SDK staging publishes both components only after successful installation',
   for (const path of ['script', 'src/musikcore/common/version.h']) {
     fs.cpSync(join(repo, path), join(source, path), { recursive: true });
   }
-  fs.writeFileSync(join(source, 'script/sdk-build-config.js'), `
+  fs.writeFileSync(join(source, 'script/shared/sdk-build-config.js'), `
     module.exports = build => ({
       runtime: build + '/bin', cmake: [], jobs: '1', targets: ['probe'],
     });

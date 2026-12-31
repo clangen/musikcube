@@ -4,7 +4,7 @@ const { join } = require('path');
 exports.packages = require('../sources').packages('ffmpeg', 'ogg', 'vorbis', 'opus');
 
 const ffmpegOptions = [
-  ...require('../ffmpeg-options'),
+  ...require('../shared/ffmpeg-options'),
   '--pkg-config-flags=--static',
   '--enable-rpath',
   '--disable-autodetect',

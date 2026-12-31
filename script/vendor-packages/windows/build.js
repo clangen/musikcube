@@ -1,11 +1,13 @@
 const { createHash } = require('node:crypto');
 const { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync,
-  renameSync, writeFileSync } = require('node:fs');
+  renameSync } = require('node:fs');
 const { join } = require('node:path');
-const run = require('../../run');
+const run = require('../../shared/run');
 const { source: input, verifyArchive } = require('../sources');
-const sanitizePresets = require('../unix/sanitize-projectm-presets');
-const { patches } = require('../unix/projectm');
+const { patchFiles } = require('../shared/projectm');
+const projectm = require('./projectm');
+const buildOpenSSL = require('./openssl');
+const buildMicrohttpd = require('./libmicrohttpd');
 
 const cmakeOptions = [
   '-G', 'Ninja', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
@@ -22,21 +24,12 @@ const recipes = {
     '-UCMAKE_CXX_FLAGS', '-DCMAKE_CXX_FLAGS_INIT=/DNDEBUG'],
   taglib: ['-DENABLE_STATIC_RUNTIME=ON', '-DBUILD_BINDINGS=OFF', '-DCMAKE_REQUIRE_FIND_PACKAGE_ZLIB=ON'],
   mpg123: ['-DUSE_MODULES=OFF', '-DBUILD_PROGRAMS=OFF'],
-  projectm_eval: ['-DBUILD_NS_EEL_SHIM=ON', '-DCMAKE_DISABLE_FIND_PACKAGE_BISON=ON',
-    '-DCMAKE_DISABLE_FIND_PACKAGE_FLEX=ON'],
-  /* FindGLEW selects the static archive but leaves the header in DLL import mode.
-  refresh the initial flags in existing projectM build trees as well. */
-  projectm: ['-DENABLE_PLAYLIST=OFF', '-DENABLE_SYSTEM_PROJECTM_EVAL=ON', '-DGLEW_USE_STATIC_LIBS=ON',
-    '-UCMAKE_CXX_FLAGS', '-DCMAKE_CXX_FLAGS_INIT=/DGLEW_STATIC'],
-  sdl: ['-DSDL_SHARED=OFF', '-DSDL_STATIC=ON', '-DSDL_TEST=OFF', '-DSDL_FORCE_STATIC_VCRT=ON'],
-  curl: ['-DBUILD_SHARED_LIBS=ON', '-DBUILD_CURL_EXE=OFF', '-DCURL_STATIC_CRT=ON',
-    '-DCURL_USE_SCHANNEL=ON', '-DCURL_USE_OPENSSL=OFF', '-DCURL_USE_LIBPSL=OFF',
-    '-DCURL_BROTLI=OFF', '-DCURL_ZSTD=OFF', '-DUSE_NGHTTP2=OFF', '-DCURL_USE_LIBSSH2=OFF'],
+  ...projectm.options,
+  curl: require('./curl'),
 };
 
 module.exports = function createBuild({ work, env, download, omitDebugInfo, verbose, version, yasm }) {
   const downloads = join(work, 'downloads');
-  const patchFiles = patches.map(name => join(__dirname, '..', 'unix', 'patches', name));
   /* a changed source or patch needs a fresh CMake cache and install tree. */
   const digest = createHash('sha256').update(version).update(JSON.stringify(require('../manifest.json').archives));
   for (const path of patchFiles) {
@@ -88,18 +81,7 @@ module.exports = function createBuild({ work, env, download, omitDebugInfo, verb
       execute('extract-' + name, join(env.SYSTEMROOT, 'System32', 'tar.exe'),
         ['-xf', archive(name), '-C', temp, ...options]);
       if (name === 'projectm') {
-        /* keep git from finding the enclosing musikcube checkout and silently
-        skipping every patch. normalize CRLF checkouts to the upstream tarball. */
-        for (const patch of patchFiles) {
-          const contents = readFileSync(patch, 'utf8').replaceAll('\r\n', '\n');
-          execute('patch', 'git.exe', ['apply', '--no-index', '--whitespace=nowarn', '-'], {
-            cwd: temp, input: contents, env: { ...env, GIT_CEILING_DIRECTORIES: root },
-          });
-        }
-        const header = join(temp, 'src/api/include/projectM-4/render_opengl.h');
-        if (!readFileSync(header, 'utf8').includes('PROJECTM_HAS_FROZEN_OUTGOING_TRANSITION')) {
-          throw new Error('Missing projectM transition patch in ' + header);
-        }
+        projectm.patch(temp, { root, env, execute });
       }
       renameSync(temp, path);
     }
@@ -143,35 +125,6 @@ module.exports = function createBuild({ work, env, download, omitDebugInfo, verb
     built.add(key);
   }
 
-  function openssl() {
-    const out = prefix('Release');
-    const cwd = join(root, 'Release', 'openssl');
-    mkdirSync(cwd, { recursive: true });
-    const perl = join(source('perl'), 'perl', 'bin');
-    const jom = join(source('jom'), 'jom.exe');
-    /* shared OpenSSL defaults to /MD. MSVC appends _CL_ after makefile flags. */
-    const options = { cwd, env: { ...env, PATH: [perl, source('nasm'), env.PATH].join(';'), _CL_: '/MT /FS', LC_ALL: 'C' } };
-    console.log('Building OpenSSL');
-    execute('openssl-configure', 'perl.exe', [join(source('openssl'), 'Configure'),
-      'VC-WIN64A', 'shared', 'no-tests', 'no-docs', 'no-apps', 'no-module',
-      '--prefix=' + out, '--libdir=lib'], options);
-    execute('openssl', jom, ['build_libs'], options);
-    execute('openssl-install', 'nmake.exe', ['install_dev', 'install_runtime_libs'], options);
-  }
-
-  function microhttpd(config) {
-    const cwd = join(source('libmicrohttpd'), 'w32', 'VS-Any-Version');
-    console.log('Building libmicrohttpd (' + config + ')');
-    execute('libmicrohttpd-' + config, 'msbuild.exe', [
-      'libmicrohttpd.vcxproj', '/nologo', '/v:minimal', '/p:SolutionDir=' + cwd + '/',
-      '/p:Platform=x64', '/p:Configuration=' + config + '-static', '/p:WholeProgramOptimization=false',
-    ], { cwd });
-    const out = join(cwd, 'Output', 'x64');
-    const file = config === 'Debug' ? 'libmicrohttpd_d.lib' : 'libmicrohttpd.lib';
-    copyFileSync(join(out, file), join(prefix(config), 'lib', 'libmicrohttpd.lib'));
-    copyFileSync(join(out, 'microhttpd.h'), join(prefix(config), 'include', 'microhttpd.h'));
-  }
-
   function buildLibraries(library, stage) {
     const includes = name => library === 'all' || library === name;
     /* the install prefix can contain headers from earlier, unrelated builds. */
@@ -185,7 +138,7 @@ module.exports = function createBuild({ work, env, download, omitDebugInfo, verb
       cmake('curl', 'Release');
       stageHeaders('curl');
     } else if (library === 'openssl') {
-      openssl();
+      buildOpenSSL({ root, env, source, prefix, execute });
       stageHeaders('openssl');
     } else {
       for (const config of ['Release', 'Debug']) {
@@ -218,18 +171,13 @@ module.exports = function createBuild({ work, env, download, omitDebugInfo, verb
           }
         }
         if (includes('static')) {
-          microhttpd(config);
-          for (const name of ['gme', 'taglib', 'glew', 'projectm_eval', 'projectm', 'sdl']) {
-            cmake(name, config);
-          }
+          buildMicrohttpd(config, { source, prefix, execute });
+          cmake('gme', config);
+          cmake('taglib', config);
           stageLib('libmicrohttpd');
           stageLib('gme');
           stageLib('tag');
-          stageLib('projectM-4', debug ? 'libprojectM-4d' : 'libprojectM-4');
-          stageLib('projectM-eval', 'projectM_eval');
-          stageLib('projectM-eel', 'projectM_ns-eel2');
-          stageLib('glew32', 'glew32s');
-          stageLib('SDL2', debug ? 'SDL2-staticd' : 'SDL2-static');
+          projectm.build(config, cmake, stageLib);
         }
       }
       if (includes('lame')) {
@@ -242,14 +190,8 @@ module.exports = function createBuild({ work, env, download, omitDebugInfo, verb
         stageHeaders('libopenmpt', 'ogg', 'vorbis', 'mpg123.h', 'fmt123.h', 'out123.h', 'syn123.h');
       }
       if (includes('static')) {
-        stageHeaders('GL', 'gme', 'microhttpd.h', 'projectM-4', 'projectm-eval', 'SDL2', 'taglib', 'utf8cpp');
-        cpSync(source('projectm_imgui'), join(stage.headers, 'projectm-imgui'), { recursive: true });
-        stage.presets = join(stage.headers, '..', 'projectM');
-        cpSync(join(source('projectm_presets'), 'resources', 'Milkdrop2', 'presets'),
-          stage.presets, { recursive: true });
-        sanitizePresets(stage.presets);
-        writeFileSync(join(stage.presets, 'README.md'),
-          'Milkdrop2 presets from https://github.com/clangen/milkdrop2-musikcube, revision ' + input('projectm_presets').version + '.\n');
+        stageHeaders('gme', 'microhttpd.h', 'taglib', 'utf8cpp');
+        projectm.stage(source, stage, stageHeaders);
       }
     }
   }

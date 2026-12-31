@@ -18,7 +18,7 @@ test('projectM follows HEAD alongside the vendor collection and reuses a cached 
 
   /* redirect Git to a local repository and forbid network access. */
   function stage() {
-    return spawnSync(process.execPath, [join(root, 'script/stage-projectm-presets.js'), 'work', 'vendor', 'plugins'], {
+    return spawnSync(process.execPath, [join(root, 'script/shared/stage-projectm-presets.js'), 'work', 'vendor', 'plugins'], {
       cwd: dir, encoding: 'utf8',
       env: { ...process.env, GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_COUNT: '1',
         GIT_CONFIG_KEY_0: `url.${pathToFileURL(repo).href}.insteadOf`,

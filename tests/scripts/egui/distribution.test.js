@@ -7,7 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { platformPlan, findRuntime, localBuild, copyRuntime, stageWindowsRuntime, stagePlayer, parseOptions } = require('../../../script/build-egui');
-const { auditLinuxRuntime } = require('../../../script/audit-egui-linux');
+const { auditLinuxRuntime } = require('../../../script/linux/audit-egui');
 const { build, project } = require('./paths');
 
 /* temporary SDK layouts contain marker files rather than native code. */

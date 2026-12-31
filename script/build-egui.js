@@ -3,9 +3,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { auditLinuxRuntime, versionPattern } = require('./audit-egui-linux');
 
-const workspace = path.resolve(__dirname, '..');
+const workspace = require('./shared/root');
 
 /* native builds on each host use the same layout and preserve Rust unwinding:
 strip symbols through Cargo rather than changing panic behavior or stripping
@@ -153,6 +152,7 @@ function parseOptions(args, env = process.env) {
             throw new Error('Usage: node script/build-egui.js --debug | [--package-only] [--sdk PREFIX] [--output DIRECTORY] [--stage-only [--stage-bin]] [--zig] [--max-glibc VERSION]');
         }
         if (option === '--max-glibc') {
+            const { versionPattern } = require('./linux/audit-egui');
             if (!versionPattern.test(value)) throw new Error('--max-glibc expects a version such as 2.34');
             options.maxGlibc = value;
         } else {
@@ -243,7 +243,7 @@ async function main(args) {
         throw new Error(`Invalid package directory: ${stage}`);
     }
     if (options.zig) {
-        options.maxGlibc ??= require('./stage-zig-toolchain').glibcVersion;
+        options.maxGlibc ??= require('./linux/stage-zig-toolchain').glibcVersion;
     }
 
     /* CI packages the executable from the same build that produced the SDK.
@@ -260,7 +260,7 @@ async function main(args) {
             MUSIKCORE_LINK_DIR: local?.link ?? (plan.name === 'windows' ? path.join(options.sdk, 'lib') : runtime),
         };
         if (options.zig) {
-            const zig = require('./stage-zig-toolchain');
+            const zig = require('./linux/stage-zig-toolchain');
             const { wrappers } = await zig.stage(path.dirname(workspace));
             cargoEnv.CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = path.join(wrappers, 'cc');
         }
@@ -321,6 +321,7 @@ async function main(args) {
         }
         // TODO(macOS): Developer ID signing/notarization is required for a public signed release; ad hoc signing is for local distribution/testing.
     } else if (process.platform === 'linux') {
+        const { auditLinuxRuntime } = require('./linux/audit-egui');
         const libraries = walk(path.join(stage, 'musikcore')).filter(file =>
             fs.lstatSync(file).isFile() && /\.so(?:\.[^/]+)?$/.test(file));
         linuxRuntime = auditLinuxRuntime(stage, executable, libraries, options.maxGlibc, run);

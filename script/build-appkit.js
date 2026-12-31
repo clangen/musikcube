@@ -2,9 +2,9 @@
 const { existsSync, accessSync, constants, copyFileSync, cpSync, mkdirSync, rmSync, statSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { parseArgs } = require('node:util');
-const run = require('./run');
+const run = require('./shared/run');
 
-const root = resolve(__dirname, '..');
+const root = require('./shared/root');
 const source = join(root, 'src/musikcube/appkit');
 const build = join(root, 'build/appkit');
 const out = join(build, 'bin');

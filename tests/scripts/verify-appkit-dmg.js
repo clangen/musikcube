@@ -3,9 +3,9 @@ const assert = require('node:assert/strict');
 const { accessSync, constants, mkdirSync, mkdtempSync, readlinkSync, rmSync, statSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { parseArgs } = require('node:util');
-const archiveVersion = require('../../script/archive-version');
-const run = require('../../script/run');
-const { buildArchiveConfiguration } = require('../../script/unix-build-config');
+const archiveVersion = require('../../script/shared/archive-version');
+const run = require('../../script/shared/run');
+const { buildArchiveConfiguration } = require('../../script/unix/build-config');
 
 const root = resolve(__dirname, '../..');
 
@@ -36,7 +36,7 @@ function checkBundle(volume, workspace, release) {
   assert.ok(statSync(join(contents, 'Resources/themes/dark/theme.json')).isFile(), 'Expected the dark theme');
 
   run('codesign', ['--verify', '--deep', '--strict', app]);
-  run(process.execPath, [join(root, 'script/scan-standalone.js'), app]);
+  run(process.execPath, [join(root, 'script/unix/scan-standalone.js'), app]);
   run('python3', [join(__dirname, 'check-macos-launcher.py'), workspace, app,
     ...(release ? ['--release'] : [])], { timeout: 30000 });
   const version = run(join(runtime, 'musikcubed'), ['--version'], { capture: true });

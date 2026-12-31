@@ -8,7 +8,7 @@ The regular solution includes the WinAPI and terminal players. From the
 repository root, run
 
 ```powershell
-node script/generate-windows-solution.js
+node script/windows/generate-solution.js
 cmake --build --preset windows-release
 .\bin\release\musikcube-winapi.exe
 ```

@@ -17,7 +17,7 @@ From the directory containing the `musikcube` checkout:
 
 ```sh
 node musikcube/script/build-vendor-libraries.js --compiler=rpi-armv6
-node musikcube/script/build-and-archive.js --version=4.0.0 --compiler=rpi-armv6
+node musikcube/script/build-for-distribution.js --version=4.0.0 --compiler=rpi-armv6
 ```
 
 Use `rpi-armv8` in both commands for that target. The vendor build writes to `vendor-rpi-armv6` or `vendor-rpi-armv8` next to the checkout and reuses downloads in `.vendor-cache`. The app build is under `musikcube/build/standalone/<profile>/`. Release files are under `musikcube/dist/<version>/`.
@@ -29,7 +29,7 @@ The build audits vendor libraries before building the app. Before packaging, it 
 To repeat the audit on an extracted archive:
 
 ```sh
-node musikcube/script/scan-standalone.js /path/to/extracted/archive --target armv6 --glibc-max 2.31
+node musikcube/script/unix/scan-standalone.js /path/to/extracted/archive --target armv6 --glibc-max 2.31
 ```
 
 Use `--target armv8` for the ARMv8 build. On a matching Pi, run `./musikcube`, index a local directory, and play a track through the intended output plugin to verify the runtime.

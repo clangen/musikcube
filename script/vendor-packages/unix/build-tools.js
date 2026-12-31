@@ -6,7 +6,7 @@ const {
 } = require('fs');
 const { basename, join } = require('path');
 const { verifyArchive } = require('../sources');
-const retryDownload = require('../../retry-download');
+const retryDownload = require('../../shared/retry-download');
 
 function cleanLibraries(lib, versionedLibraries) {
   /* the desktop visualizer still needs its two static libraries at link time. */

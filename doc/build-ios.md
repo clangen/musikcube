@@ -19,17 +19,18 @@ dynamic dependencies and public C symbols and compiles a module import.
 Use `CMAKE_BUILD_PARALLEL_LEVEL` to limit build concurrency and `--verbose`
 to see vendor output.
 
-To work on one dependency set, run
-`node script/build-vendor-libraries-ios.js --sdk iphoneos` or use
-`--sdk iphonesimulator`. [The iOS profiles](../script/ios-build-config.js)
+To build only the dependencies for both SDKs, run
+`node script/build-vendor-libraries.js --ios`. For one SDK, append
+`--sdk iphoneos` or `--sdk iphonesimulator`. You can also select iOS at
+the target prompt on a Mac. [The iOS profiles](../script/ios/build-config.js)
 select the target, toolchain, dependency recipes and packaging settings.
 Each compiler and SDK combination uses its own CMake build directory.
 The SDK shares the desktop [dependency manifest](../script/vendor-packages/manifest.json)
 for FFmpeg, its codecs, curl and OpenSSL. Archive checksums are verified before extraction.
 
 The vendor cache under `build/ios/` uses the same key as
-`node script/vendor-cache-key.js ios iphoneos` or
-`node script/vendor-cache-key.js ios iphonesimulator`. The local build also
+`node script/ci/vendor-cache-key.js ios iphoneos` or
+`node script/ci/vendor-cache-key.js ios iphonesimulator`. The local build also
 checks the source archives, installed headers and libraries.
 `node script/build-ios.js --skip-vendor` skips source archive
 lookup and refuses to use missing, stale or damaged installations.

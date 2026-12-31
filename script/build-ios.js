@@ -1,15 +1,15 @@
 /* package device and simulator frameworks with their own SDK and dependency prefix. */
-const run = require('./run');
+const run = require('./shared/run');
 const { execFileSync } = require('node:child_process');
 const {
   copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
 } = require('node:fs');
-const { join, resolve } = require('node:path');
-const { iosBuildConfiguration, iosSDKs } = require('./ios-build-config');
-const { relinkLibrary } = require('./relink-dynamic-libraries');
-const { prepare } = require('./build-vendor-libraries-ios');
+const { join } = require('node:path');
+const { iosBuildConfiguration, iosSDKs } = require('./ios/build-config');
+const { relinkLibrary } = require('./unix/relink-dynamic-libraries');
+const { prepare } = require('./ios/build-vendor-libraries');
 
-const repo = resolve(__dirname, '..');
+const repo = require('./shared/root');
 const root = join(repo, 'build', 'ios');
 const { installDirectory } = require('./vendor-packages/unix/build-tools')(root);
 const core = 'musikcore_native';

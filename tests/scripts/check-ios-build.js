@@ -5,7 +5,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const { join, resolve } = require('node:path');
 const { test } = require('node:test');
-const { iosBuildConfiguration, iosSDKs } = require('../../script/ios-build-config');
+const { iosBuildConfiguration, iosSDKs } = require('../../script/ios/build-config');
 const vendorTools = require('../../script/vendor-packages/unix/build-tools');
 
 const repo = resolve(__dirname, '../..');
@@ -70,7 +70,7 @@ function build(root, env = {}) {
 
 test('the local dependency cache uses the same keys as the CI entry point', () => {
   for (const platform of iosSDKs) {
-    const output = execFileSync(process.execPath, ['script/vendor-cache-key.js', 'ios', platform], {
+    const output = execFileSync(process.execPath, ['script/ci/vendor-cache-key.js', 'ios', platform], {
       cwd: repo,
       encoding: 'utf8',
     });
@@ -188,7 +188,7 @@ test('a changed source archive invalidates a warm cache without replacing good l
   }
 
   function prepare() {
-    return spawnSync(process.execPath, ['script/build-vendor-libraries-ios.js', '--sdk', 'iphoneos'], {
+    return spawnSync(process.execPath, ['script/build-vendor-libraries.js', '--ios', '--sdk', 'iphoneos'], {
       cwd: root, encoding: 'utf8',
     });
   }

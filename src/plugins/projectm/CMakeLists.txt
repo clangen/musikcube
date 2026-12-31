@@ -69,7 +69,7 @@ endif()
 find_program(PROJECTM_NODE NAMES node REQUIRED)
 set(preset_work "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/projectM-presets/$<CONFIG>")
 add_custom_target(projectm_presets
-  COMMAND "${PROJECTM_NODE}" "${PROJECT_SOURCE_DIR}/script/stage-projectm-presets.js"
+  COMMAND "${PROJECTM_NODE}" "${PROJECT_SOURCE_DIR}/script/shared/stage-projectm-presets.js"
     "${preset_work}" "${PROJECTM_PRESETS_DIR}" "$<TARGET_FILE_DIR:projectm>"
   COMMENT "Staging projectM presets"
   VERBATIM)

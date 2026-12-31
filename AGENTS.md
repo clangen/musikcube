@@ -94,13 +94,13 @@
 
 ## Build scripts
 
-- Write new Unix build scripts in Node.js, reusing `script/unix-build-config.js` for compiler/target settings.
+- Write new Unix build scripts in Node.js, reusing `script/unix/build-config.js` for compiler/target settings.
 - Select a build profile at setup. Express platform, architecture and toolchain differences in configuration, including flags, dependencies, recipe choices and packaging. Shared build steps and recipes consume the selected configuration without branching on the platform.
 - Keep compiler flags/setup in compiler profiles and use existing vendor include/library directory lists in CMake targets.
 - Keep package-specific steps in `script/vendor-packages/`, with fixed configure/build arguments as named recipe constants.
 - Keep staging, caches, logs, and temporary build files under the build root; reuse existing build-cache and staging directories.
 - Keep routine vendor output quiet. Stream it with `--verbose` and retain failure diagnostics.
-- Keep Linux x86-64 standalone builds on Zig with glibc 2.28; macOS uses the default compiler. Audit packages with `script/scan-standalone.js`.
+- Keep Linux x86-64 standalone builds on Zig with glibc 2.28; macOS uses the default compiler. Audit packages with `script/unix/scan-standalone.js`.
 
 ## musikcore C ABI
 

@@ -54,7 +54,7 @@ jobs:
       - name: Compute vendor cache key
         id: vendor-key
         shell: pwsh
-        run: node script/vendor-cache-key.js windows msvc $env:VENDOR_BUILD_OPTION >> $env:GITHUB_OUTPUT
+        run: node script/ci/vendor-cache-key.js windows msvc $env:VENDOR_BUILD_OPTION >> $env:GITHUB_OUTPUT
 
       - name: Restore vendor libraries
         id: vendor-cache
@@ -128,10 +128,10 @@ jobs:
         run: ctest --verbose --test-dir build/winapi -C Release --output-on-failure --no-tests=error
 
       - name: Package the applications
-        run: node script/package-windows-clients.js build/sdk/bin bin/release build/windows-archives
+        run: node script/windows/package-clients.js build/sdk/bin bin/release build/windows-archives
 
       - name: Stamp download filenames
-        run: node script/stamp-ci-artifacts.js windows
+        run: node script/ci/stamp-artifacts.js windows
 
       - name: Upload the terminal archive
         uses: actions/upload-artifact@v7

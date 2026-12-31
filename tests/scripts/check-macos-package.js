@@ -20,7 +20,7 @@ function run(program, args) {
 
 /* a matching diagnostic proves rejection came from the intended loader rule. */
 function scan(expected, directory = root) {
-  const result = spawnSync(process.execPath, [join(source, 'script/scan-standalone.js'), directory],
+  const result = spawnSync(process.execPath, [join(source, 'script/unix/scan-standalone.js'), directory],
     { encoding: 'utf8', timeout: 30000 });
   assert.ifError(result.error);
   assert.equal(result.status, expected ? 1 : 0, result.stdout + result.stderr);

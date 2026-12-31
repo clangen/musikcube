@@ -46,7 +46,7 @@ jobs:
 
       - name: Compute vendor cache key
         id: vendor-key
-        run: node script/vendor-cache-key.js linux "$MUSIKCUBE_CI_COMPILER" >> "$GITHUB_OUTPUT"
+        run: node script/ci/vendor-cache-key.js linux "$MUSIKCUBE_CI_COMPILER" >> "$GITHUB_OUTPUT"
 
       - name: Restore vendor libraries
         id: vendor-cache
@@ -72,7 +72,7 @@ jobs:
         if: matrix.target == 'x64'
         run: |
           sudo apt-get install -y --no-install-recommends ffmpeg
-          node script/build-and-archive.js --compiler "$MUSIKCUBE_CI_COMPILER" --tests
+          node script/build-for-distribution.js --compiler "$MUSIKCUBE_CI_COMPILER" --tests
 
       - name: Preserve terminal test diagnostics
         if: failure() && matrix.target == 'x64'
@@ -101,15 +101,15 @@ jobs:
       - name: Package the CMake-built egui player on x64
         if: matrix.target == 'x64'
         run: |
-          version=$(node -p "require('./script/archive-version')()")
+          version=$(node -p "require('./script/shared/archive-version')()")
           node script/build-egui.js --package-only --zig --output "dist/$version"
 
       - name: Cross-build and package musikcube on ARM
         if: matrix.target != 'x64'
-        run: node script/build-and-archive.js --compiler "$MUSIKCUBE_CI_COMPILER"
+        run: node script/build-for-distribution.js --compiler "$MUSIKCUBE_CI_COMPILER"
 
       - name: Stamp download filenames
-        run: node script/stamp-ci-artifacts.js linux
+        run: node script/ci/stamp-artifacts.js linux
 
       - name: Upload Linux tarball
         uses: actions/upload-artifact@v7

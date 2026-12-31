@@ -32,6 +32,23 @@ Windows uses WinHTTP and Schannel by default. To build with the optional curl or
 
 Pass `--clean-work` to remove `vendor/.build/` after the script publishes the headers, libraries, and DLLs. This also removes cached downloads and portable build tools. A later vendor rebuild will download them again.
 
+### Build apps incrementally
+
+Run `node .\script\build.js` to choose `tui` (GDI and console), `winapi`,
+`egui`, or `all`, then choose Release or Debug. Press Enter at both prompts
+to build all four executables in Release. The script generates the Visual
+Studio solution when needed and skips test executables.
+
+The script saves your choices in the checkout's ignored `build-last.json`.
+Run it again to repeat the build, or pass `--configure` to choose again.
+You can also set the next build directly.
+
+```powershell
+node .\script\build.js tui debug
+node .\script\build.js winapi
+node .\script\build.js all
+```
+
 ### Generate the Visual Studio solution with CMake
 
 Use CMake 4.2 or later from an x64 Developer PowerShell for Visual Studio 2026. The `windows-x64-msvc` preset generates a Visual Studio 2026 solution with the v145 toolset.
@@ -39,18 +56,20 @@ Use CMake 4.2 or later from an x64 Developer PowerShell for Visual Studio 2026. 
 If you previously configured with Visual Studio 2022, move `build/windows-x64` aside before generating the solution so CMake creates a fresh cache.
 
 ```powershell
-node .\script\generate-windows-solution.js
+node .\script\windows\generate-solution.js
 cmake --build --preset windows-release
 cmake --build --preset windows-debug
 ```
 
-After configuring with WinAPI and egui enabled, use this shortcut to build
-all four apps and their dependencies incrementally, skipping test executables.
+After building the vendor libraries and setting up Rust for egui, use this
+shortcut to build all four apps and their dependencies incrementally, skipping
+test executables. It runs the solution generator automatically if the CMake
+cache or either copy of the Visual Studio solution is missing.
 Omit the argument or pass `release` for `bin\release`. Pass `debug` for `bin\debug`.
 
 ```powershell
-node .\script\build-windows-incremental.js
-node .\script\build-windows-incremental.js debug
+node .\script\build-windows.js
+node .\script\build-windows.js debug
 ```
 
 Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The default build puts the terminal executables (`musikcube.exe` and `musikcube-cmd.exe`), the [WinAPI player](../src/musikcube/winapi/README.md) (`musikcube-winapi.exe`), plugins and runtime files in `bin\release` or `bin\debug`.
@@ -69,7 +88,7 @@ line for the selected tools. Pass `-DMUSIKCUBE_BUILD_EGUI=OFF` to skip egui.
 
 CMake fetches pinned WTL headers on first use or uses a checkout at `WTL_ROOT`.
 To build just the terminal frontends without ATL or WTL, run
-`node script/generate-windows-solution.js -DMUSIKCUBE_BUILD_NATIVE_APP=OFF -DMUSIKCUBE_BUILD_EGUI=OFF`.
+`node script/windows/generate-solution.js -DMUSIKCUBE_BUILD_NATIVE_APP=OFF -DMUSIKCUBE_BUILD_EGUI=OFF`.
 Set either option back to `ON` to include that player again.
 
 Launching the WinAPI player again brings the running window forward, including
@@ -158,7 +177,7 @@ needs network access. Offline rebuilds use the last checkout for that build
 configuration and print a warning. The directory's `README.md` lists both revisions.
 
 The external MilkDrop2 plugin is optional. To build it from a neighboring
-`milkdrop2-musikcube` checkout, pass `--with-milkdrop` to the build and archive
+`milkdrop2-musikcube` checkout, pass `--with-milkdrop` to the distribution
 script to build and include the plugin, its resources, and its legacy DirectX DLLs.
 
 To update a dependency, edit its version and SHA-256 in
@@ -167,7 +186,7 @@ can supply a different archive for the same version, as libopenmpt does.
 Update each affected checksum. Keep build options and staging rules in
 [the Windows recipes](../script/vendor-packages/windows/).
 
-After changing dependency versions or build flags, rerun the vendor script, run `script\clean-win.bat` to clear the old build and staged DLLs, and rebuild. FFmpeg's codec and format options are in `script/vendor-packages/ffmpeg-options.js`.
+After changing dependency versions or build flags, rerun the vendor script, run `node script/clean.js` to clear the old build and staged DLLs, and rebuild. FFmpeg's codec and format options are in `script/vendor-packages/shared/ffmpeg-options.js`.
 
 ### Capture the GUI during resizing
 
@@ -217,7 +236,7 @@ Both ZIPs use the same Release build of musikcore and its plugins.
 
 For the optional MilkDrop visualizer, clone the plugin into `../milkdrop2-musikcube` next to the musikcube checkout. After building the vendor libraries, pass `--with-milkdrop` from the VS 2026 Developer PowerShell. The build restores MilkDrop's D3DX dependency and builds the plugin with the VS 2026 v145 toolset.
 
-From the checkout root, run `node script/build-and-archive.js --version=4.0.0` with CMake and 7-Zip on the PATH. The script builds Release x64 and packages dependencies for the configured HTTP and TLS backends. Add `--clean` for a clean build or `--skip-archive` to build without packaging. With the default Windows backends, the archives omit curl and OpenSSL DLLs. Both application ZIPs include projectM and its presets. MilkDrop2 and its legacy DirectX DLLs are excluded unless requested. The GDI visualizer remains available as a sample and is not packaged. A separate `musikcore_sdk_<version>_win64.zip` contains the C SDK, including `lib/musikcore.lib`, the headers and CMake package, and `musikcore.dll` in `bin/`. CMake consumers can set `CMAKE_PREFIX_PATH` to the extracted SDK directory and link `musikcore::musikcore`.
+From the checkout root, run `node script/build-for-distribution.js --version=4.0.0` with CMake and 7-Zip on the PATH. The script builds Release x64 and packages dependencies for the configured HTTP and TLS backends. Add `--clean` for a clean build or `--skip-archive` to build without packaging. With the default Windows backends, the archives omit curl and OpenSSL DLLs. Both application ZIPs include projectM and its presets. MilkDrop2 and its legacy DirectX DLLs are excluded unless requested. The GDI visualizer remains available as a sample and is not packaged. A separate `musikcore_sdk_<version>_win64.zip` contains the C SDK, including `lib/musikcore.lib`, the headers and CMake package, and `musikcore.dll` in `bin/`. CMake consumers can set `CMAKE_PREFIX_PATH` to the extracted SDK directory and link `musikcore::musikcore`.
 
 ### ASIO output
 

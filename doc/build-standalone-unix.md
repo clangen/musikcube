@@ -54,6 +54,31 @@ The standalone Linux x86-64 build uses its own Zig toolchain. Follow the
 [Zig vendor build instructions](#build-the-linux-x86-64-vendor-libraries-with-zig)
 for that build.
 
+### Build apps incrementally
+
+Run `node script/build.js` to choose an app, build mode and configuration.
+Press Enter to accept the defaults of `all`, `regular` and `release`.
+Choose `tui` or `daemon` on Unix, `egui` on Linux or macOS, or `appkit` on
+macOS. CMake also builds any apps required by the selected player.
+
+The script saves your choices in the checkout's ignored `build-last.json`.
+Run it again to repeat the build, or pass `--configure` to choose again.
+You can also set the next build directly.
+
+```sh
+node script/build.js tui debug
+node script/build.js all --regular
+node script/build.js egui --standalone
+```
+
+Regular builds use system dependencies. Linux x86-64 and macOS also offer
+standalone builds, which require the vendor libraries described below.
+Standalone builds stage files in `bin/standalone/release/` or
+`bin/standalone/debug/`. Use `node script/build-for-distribution.js` to
+create release packages.
+
+### Native CMake builds
+
 Native builds stage the executables, shared library, plugins and resources in
 `bin/release/` or `bin/debug/` under the checkout. A plain `cmake .` defaults to
 Release with Makefiles or Ninja. To keep a separate Debug build, run
@@ -139,29 +164,35 @@ The vendor script builds third-party dependencies from source with only the feat
 - `cd /build`
 - `node ./musikcube/script/build-vendor-libraries.js`
 
-Choose a compiler when prompted, or pass `--compiler default` to use the native compiler without a prompt.
+On a Mac, press Enter for macOS or type `ios` to build [iOS dependencies](build-ios.md).
+Pass `--macos` or `--ios` to skip the prompt. Noninteractive builds default to macOS.
+
+On Linux, choose a compiler when prompted or pass `--compiler default` to use the native compiler.
 
 Pass `--verbose` to stream build command output. By default, the script shows progress and prints recent command output on failure.
 
 This process may take a while, but when it completes you'll be left with a `/build/vendor-${arch}` directory that will contain all build artifacts. The `musikcube` app compile will reference this directory during its build process.
 
-Before publishing the vendor directory, the builder checks the shared libraries for unexpected dependencies using `readelf` on Linux and `otool` on macOS. To rerun the check on an existing build, use `node ./musikcube/script/scan-standalone.js --vendor ./vendor-<arch>/bin/lib`.
+Before publishing the vendor directory, the builder checks the shared libraries for unexpected dependencies using `readelf` on Linux and `otool` on macOS. To rerun the check on an existing build, use `node ./musikcube/script/unix/scan-standalone.js --vendor ./vendor-<arch>/bin/lib`.
 
 ### Build the Linux x86-64 vendor libraries with Zig
 
 From the build root, run `node ./musikcube/script/build-vendor-libraries.js --compiler zig`. This targets glibc 2.28 and builds ncurses, panel, libev, and zlib from source into `vendor-x86_64-zig-glibc2.28/sysroot`. The standalone app links the vendored curses and libev archives statically and bundles the terminfo database. Terminfo functions are part of `libncursesw.a`. Rebuild older Linux vendor directories that used a separate `libtinfo.a`. Pinned Debian packages provide the build inputs for ALSA, PipeWire, PortAudio, PulseAudio, sndio, and MPRIS. These plugins use the target system’s shared libraries at runtime. Use `--sysroot /path/to/sysroot` to stage a prepared sysroot with a different set of optional plugin dependencies.
 
-The builder stages the pinned Zig release automatically. To stage it separately, run `node ./musikcube/script/stage-zig-toolchain.js .` from the build root. The script prints the directory containing the compiler wrappers. The toolchain, downloads, caches, and temporary files live in `.vendor-cache` under that root.
+The builder stages the pinned Zig release automatically. To stage it separately, run `node ./musikcube/script/linux/stage-zig-toolchain.js .` from the build root. The script prints the directory containing the compiler wrappers. The toolchain, downloads, caches, and temporary files live in `.vendor-cache` under that root.
 
 ## Compile `musikcube`
 
 Now that we have all required dependencies available it's time to compile the app itself. As mentioned above we want the resulting binary to be relocatable on the filesystem, so some special pre- and post-processing must happen. Specifically: we need to gather copies of all dependencies and rewrite their `rpaths` if necessary. We also need to collect and include resource files like themes and localization files, then create `.deb`, `.rpm`, and `.tar.bz2` archives for distribution. As in the previous step all of this complexity has been hidden behind a script.
 
 - `cd /build/musikcube`
-- `node ./script/build-and-archive.js`
+- `node ./script/build-for-distribution.js`
   - Archive names default to `MUSIKCUBE_VERSION` from `src/musikcore/common/version.h`. Pass `--version=x.y.z` to override it.
   - The build process will automatically discover and use the `/build/vendor-${arch}` directory created in the previous step.
   - Add `--clean` for a clean build or `--skip-archive` to build without packaging.
+
+To clean the checkout without rebuilding, run `node script/clean.js`. On Unix this
+removes `bin/`, `build/` and generated CMake files, including the iOS SDK under `build/ios/`.
 
 After the script has completed you should have a set of "relocatable" binaries in `/build/musikcube/dist/x.y.z/` that will work on most Linux distributions released in 2018 or later.
 
@@ -182,7 +213,7 @@ configuration and print a warning. The directory's `README.md` lists both revisi
 
 ### Native Linux x86-64 standalone builds
 
-From the checkout, run `node ./script/build-and-archive.js`. The script automatically uses Zig and the sysroot staged in the Zig vendor directory. Use `--sysroot /path/to/sysroot` to override the staged copy. The script audits the Zig vendor libraries before building and checks the packaged ELF files against glibc 2.28.
+From the checkout, run `node ./script/build-for-distribution.js`. The script automatically uses Zig and the sysroot staged in the Zig vendor directory. Use `--sysroot /path/to/sysroot` to override the staged copy. The script audits the Zig vendor libraries before building and checks the packaged ELF files against glibc 2.28.
 
 To build and stage the SDK and runtime plugins for another application, run
 `node ./script/build-and-stage-sdk.js --output=build/sdk`. Add `--clean` to
@@ -212,7 +243,7 @@ allow Local Network access when prompted. The library and saved connections
 stay in the same configuration directory. Rebuild or remove older development
 bundles that still use the previous release identifier.
 
-Run `node script/build-and-archive.js` to package the terminal player and a
+Run `node script/build-for-distribution.js` to package the terminal player and a
 self-contained AppKit bundle. Creating the DMG requires macOS 14 or
 later and Python 3.11 or later with pip (`brew install python`). The first
 build downloads pinned Finder layout tools under `build/`. The app itself
@@ -326,5 +357,5 @@ executables use Apple's online notarization ticket. GitHub publishes
 `musikcube_<version>_macos_appkit_arm64-<commit>.dmg`.
 
 For a local release with an existing keychain identity and notarytool
-profile, run `script/notarize-macos.sh <version> <identity> <profile>` after
+profile, run `script/macos/notarize.sh <version> <identity> <profile>` after
 building the archive.

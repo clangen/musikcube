@@ -48,7 +48,7 @@ jobs:
 
       - name: Compute vendor cache key
         id: vendor-key
-        run: node script/vendor-cache-key.js macos default >> "$GITHUB_OUTPUT"
+        run: node script/ci/vendor-cache-key.js macos default >> "$GITHUB_OUTPUT"
 
       - name: Restore vendor libraries
         id: vendor-cache
@@ -61,7 +61,7 @@ jobs:
         if: steps.vendor-cache.outputs.cache-hit != 'true'
         run: |
           cd "$GITHUB_WORKSPACE/.."
-          node "$GITHUB_WORKSPACE/script/build-vendor-libraries.js" --compiler default
+          node "$GITHUB_WORKSPACE/script/build-vendor-libraries.js" --macos
 
       - name: Archive and save vendor libraries
         if: steps.vendor-cache.outputs.cache-hit != 'true'
@@ -71,7 +71,7 @@ jobs:
           path: ${{ steps.vendor-key.outputs.paths }}
 
       - name: Build, test, and package the terminal and combined AppKit downloads
-        run: node script/build-and-archive.js --tests
+        run: node script/build-for-distribution.js --tests
 
       - name: Preserve test diagnostics
         if: failure()
@@ -98,7 +98,7 @@ jobs:
           package=$(mktemp -d "$RUNNER_TEMP/musikcube-package.XXXXXX")
 
           # use the version that the packaging step used to name the staged directory.
-          version=$(node -p "require('./script/archive-version')()")
+          version=$(node -p "require('./script/shared/archive-version')()")
           name="musikcube_${version}_macos_arm64"
           tar -xjf "dist/$version/$name.tar.bz2" -C "$package"
           cmp LICENSE.txt "$package/$name/LICENSE.txt"
@@ -107,14 +107,14 @@ jobs:
 
       - name: Sign and notarize the terminal ZIP and AppKit DMG
         env: *signing-settings
-        run: node script/sign-macos-ci.js
+        run: node script/ci/sign-macos.js
 
       - name: Verify the mounted AppKit DMG and both players
         timeout-minutes: 3
         run: node tests/scripts/verify-appkit-dmg.js --release
 
       - name: Stamp download filenames
-        run: node script/stamp-ci-artifacts.js macos
+        run: node script/ci/stamp-artifacts.js macos
 
       - name: Upload macOS terminal archive
         uses: actions/upload-artifact@v7

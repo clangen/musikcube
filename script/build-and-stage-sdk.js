@@ -1,12 +1,12 @@
 /* Build and stage the SDK and its runtime plugins for the host platform. */
-const run = require('./run');
-const buildOptions = require('./build-options');
-const sdkBuildConfiguration = require('./sdk-build-config');
-const archiveVersion = require('./archive-version');
+const run = require('./shared/run');
+const buildOptions = require('./shared/build-options');
+const sdkBuildConfiguration = require('./shared/sdk-build-config');
+const archiveVersion = require('./shared/archive-version');
 const { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
 const { dirname, join, resolve, relative, isAbsolute } = require('node:path');
 
-const root = resolve(__dirname, '..');
+const root = require('./shared/root');
 
 /* stage both components before changing any files in the caller's SDK. */
 async function buildSdk(build, stage, clean) {
