@@ -86,18 +86,23 @@ async function checkBrowse(terminal, { afterPlaylists, openSearch }) {
     /* the scan banner temporarily moves the playlist shortcuts down one row. */
     await terminal.press('\x12', 'scan for changes');
     terminal.send('\r');
-    await terminal.waitFor(
-      () =>
-        terminal.screen.cells[0].join('').includes('syncing metadata') &&
-        terminal.screen.cells[1].join('').includes('F3  playlist actions') &&
-        !terminal.screen.cells.at(-1).join('').includes('syncing metadata'),
-      'scan progress above the playlist shortcuts',
-    );
-    const { styles } = terminal.screen;
-    assert(
-      styles[0].every(style => style?.[1] === styles[1][0][1]),
-      'scan progress and padding use the standard library background',
-    );
+    await terminal.waitFor(() => {
+      const { cells, styles } = terminal.screen;
+      if (
+        !cells[0].join('').includes('syncing metadata') ||
+        !cells[1].join('').includes('F3  playlist actions') ||
+        cells.at(-1).join('').includes('syncing metadata')
+      ) {
+        return false;
+      }
+
+      /* the same PTY read can also contain the repaint that removes the banner. */
+      assert(
+        styles[0].every(style => style?.[1] === styles[1][0][1]),
+        'scan progress and padding use the standard library background',
+      );
+      return true;
+    }, 'scan progress above the playlist shortcuts');
     await terminal.waitFor(
       () =>
         terminal.screen.cells[0].join('').includes('F3  playlist actions') &&
