@@ -185,8 +185,8 @@ void MainWindow::ListenForUpdates() {
 }
 
 void MainWindow::ListenForScans() {
-    this->session.indexerListener = this->library->RegisterIndexerListener(
-        *this->session.musikcore, [this](const mc_indexer_event& event) {
+    this->session.indexerListener =
+        this->library->RegisterIndexerListener(*this->session.musikcore, [this](const mc_indexer_event& event) {
             if (this->closing || !this->library || event.type > MC_INDEXER_FAILED) {
                 return;
             }

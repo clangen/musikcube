@@ -20,9 +20,8 @@ void LibraryList::Attach(HWND dialog, std::function<void(int)> selected) {
 }
 
 int LibraryList::Count() const {
-    return this->kind == Kind::Local
-        ? static_cast<int>(this->draft.locals.size()) + 1
-        : static_cast<int>(this->draft.remotes.size());
+    return this->kind == Kind::Local ? static_cast<int>(this->draft.locals.size()) + 1
+                                     : static_cast<int>(this->draft.remotes.size());
 }
 
 LibraryId LibraryList::Id(int row) const {

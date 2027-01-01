@@ -23,7 +23,8 @@ void MainWindow::SetWindowIcons() {
 
 void MainWindow::CreateToolbar() {
     SetWindowIcons();
-    connectionsButton.Create(m_hWnd, rcDefault, Localize(L"remote_libraries").c_str(), ToolbarStyle, 0, IDC_CONNECTIONS);
+    connectionsButton.Create(
+        m_hWnd, rcDefault, Localize(L"remote_libraries").c_str(), ToolbarStyle, 0, IDC_CONNECTIONS);
     settingsButton.Create(m_hWnd, rcDefault, L"Settings", ToolbarStyle, 0, IDC_SETTINGS);
     eqButton.Create(m_hWnd, rcDefault, L"Equalizer", ToolbarStyle, 0, IDC_EQUALIZER);
     visualsButton.Create(m_hWnd, rcDefault, L"Visualizers", ToolbarStyle, 0, IDC_VISUALIZERS);

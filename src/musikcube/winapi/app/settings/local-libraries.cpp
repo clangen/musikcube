@@ -315,8 +315,8 @@ namespace {
             }
             catch (const api::Error& error) {
                 this->Message(error.Result() == MC_ERROR_STALE_SNAPSHOT
-                    ? Localize(L"libraries_stale")
-                    : Localize(L"libraries_save_failed") + L" " + wtl::Wide(error.what()));
+                        ? Localize(L"libraries_stale")
+                        : Localize(L"libraries_save_failed") + L" " + wtl::Wide(error.what()));
                 return;
             }
 
@@ -334,8 +334,8 @@ namespace {
                     }
                     this->libraries.Populate(row);
                     this->Message(stale
-                        ? Localize(L"folders_stale")
-                        : Localize(L"folders_save_failed") + L" " + wtl::Wide(api::Error(result).what()));
+                            ? Localize(L"folders_stale")
+                            : Localize(L"folders_save_failed") + L" " + wtl::Wide(api::Error(result).what()));
                     return;
                 }
                 roots.changed = false;

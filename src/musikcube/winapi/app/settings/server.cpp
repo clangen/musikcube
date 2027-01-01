@@ -169,7 +169,8 @@ namespace {
             // Server playback bypasses local streaming. Disable the choices
             // without clearing the user's preferred encoder or lossy bitrate.
             const bool streaming = available && !this->settings.remotes[current].controlPlayback;
-            const bool encoding = streaming && this->settings.remotes[current].transcodeMode != MC_REMOTE_TRANSCODE_ORIGINAL;
+            const bool encoding =
+                streaming && this->settings.remotes[current].transcodeMode != MC_REMOTE_TRANSCODE_ORIGINAL;
             const bool lossless = available && this->settings.remotes[current].encoder == MC_REMOTE_TRANSCODER_FLAC;
             EnableWindow(GetDlgItem(dialog, IDC_STREAMING_MODE), streaming);
             EnableWindow(GetDlgItem(dialog, IDC_STREAMING_ENCODER), encoding);
@@ -232,7 +233,8 @@ namespace {
         }
 
         void Remove() {
-            const auto prompt = Localize(L"remove_connection") + L"\n\n" + wtl::Wide(this->settings.remotes[current].Title());
+            const auto prompt =
+                Localize(L"remove_connection") + L"\n\n" + wtl::Wide(this->settings.remotes[current].Title());
             if (MessageBoxW(dialog, prompt.c_str(), Localize(L"remote_libraries").c_str(),
                     MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
             {

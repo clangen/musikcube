@@ -398,7 +398,8 @@ namespace {
             manager.Close(missing.id);
             Check(manager.Settings().remotes.size() == 2 && !manager.IsOpen(Home) && !manager.IsOpen(Studio),
                 "restore disconnected profiles without opening sessions");
-            Check(manager.Active() == DefaultLocalLibrary && manager.Settings().order == std::vector<LibraryId> { DefaultLocalLibrary },
+            Check(manager.Active() == DefaultLocalLibrary &&
+                    manager.Settings().order == std::vector<LibraryId> { DefaultLocalLibrary },
                 "closed tabs stay unchecked after restart");
             auto updated = manager.Settings();
             for (const auto& server : updated.remotes) {
@@ -458,7 +459,8 @@ namespace {
             Check(manager.IsOpen(Studio) && manager.IsOpen(Home), "restore both sessions");
             const auto& home = manager.Settings().remotes.back();
             Check(home.transcodeMode == MC_REMOTE_TRANSCODE_UNRECOGNIZED && home.encoder == MC_REMOTE_TRANSCODER_OPUS &&
-                    home.bitrate == 96 && manager.Settings().remotes.front().transcodeMode == MC_REMOTE_TRANSCODE_ORIGINAL,
+                    home.bitrate == 96 &&
+                    manager.Settings().remotes.front().transcodeMode == MC_REMOTE_TRANSCODE_ORIGINAL,
                 "restore independent streaming settings after restart");
             Check(manager.Settings().order == std::vector<LibraryId> { Home, Studio, DefaultLocalLibrary } &&
                     manager.Settings().remotes.front().name == "Office",
@@ -480,8 +482,8 @@ namespace {
                     Check(context.WaitAndDispatch() == MC_OK, "dispatch rejected connection");
                 }
 
-                Check(failed == Home && !manager.IsOpen(Home) && manager.Active() == DefaultLocalLibrary && manager.Ready() &&
-                        manager.Settings().order.size() == 3,
+                Check(failed == Home && !manager.IsOpen(Home) && manager.Active() == DefaultLocalLibrary &&
+                        manager.Ready() && manager.Settings().order.size() == 3,
                     "failed manager connection stays visible without taking focus");
                 failure.clear();
 
@@ -554,7 +556,8 @@ namespace {
                     "disconnecting keeps the tab but releases remote playback");
                 manager.Reconnect(Studio);
                 wait();
-                Check(manager.Active() == DefaultLocalLibrary && manager.IsOpen(Studio), "background reconnect keeps focus");
+                Check(manager.Active() == DefaultLocalLibrary && manager.IsOpen(Studio),
+                    "background reconnect keeps focus");
                 manager.Select(Studio);
                 manager.Disconnect(Studio);
                 Check(manager.Active() == Studio && !manager.Ready() && !manager.PlaybackForTab(),
@@ -576,8 +579,8 @@ namespace {
                     "closing a background tab disconnects only that server");
                 manager.Select(Home);
                 manager.Close(Home);
-                Check(manager.Active() == DefaultLocalLibrary && manager.Ready() && manager.Settings().order.size() == 1 &&
-                        queued.GetStatus().state != MC_LIBRARY_CONNECTED,
+                Check(manager.Active() == DefaultLocalLibrary && manager.Ready() &&
+                        manager.Settings().order.size() == 1 && queued.GetStatus().state != MC_LIBRARY_CONNECTED,
                     "closing the selected tab disconnects it and returns to Local");
                 const auto saved = LibrarySettings::Read();
                 Check(saved.remotes.size() == 2 && !saved.IsOpen(Studio) && !saved.IsOpen(Home),

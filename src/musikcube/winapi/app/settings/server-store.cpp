@@ -14,8 +14,8 @@ const Server* FindServer(const Servers& profiles, LibraryId id) {
 
 std::wstring ValidateServers(const Servers& profiles) {
     for (auto it = profiles.begin(); it != profiles.end(); ++it) {
-        if ((!it->connectLocal && it->host.empty()) || it->websocketPort <= 0 || it->websocketPort > UINT16_MAX || it->httpPort <= 0 ||
-            it->httpPort > UINT16_MAX)
+        if ((!it->connectLocal && it->host.empty()) || it->websocketPort <= 0 || it->websocketPort > UINT16_MAX ||
+            it->httpPort <= 0 || it->httpPort > UINT16_MAX)
         {
             return L"Enter a host and ports from 1 to 65535.";
         }

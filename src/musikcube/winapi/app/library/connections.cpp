@@ -29,8 +29,7 @@ Connections::Connections(
 , playback(playback)
 , tabsChanged(std::move(tabsChanged))
 , libraryChanged(std::move(libraryChanged))
-, failure(std::move(failure))
-{
+, failure(std::move(failure)) {
     this->locals.emplace(DefaultLocalLibrary, context.GetDefaultLocalLibrary());
 }
 
