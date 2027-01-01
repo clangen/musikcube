@@ -629,8 +629,18 @@ static void checkSmartPlaylists(Browser *app, bool interactive) {
     auto menu = [app creationMenu:app->sidebar.globalPlaylistAdd];
     check(menu.numberOfItems == 2 && menu.itemArray.lastObject.action == @selector(newSmartPlaylist:),
           "plus offers inline creation and smart playlist builder");
+    __block BOOL populated = NO;
+    auto *center = NSNotificationCenter.defaultCenter;
+    id observer = [center addObserverForName:NSWindowWillBeginSheetNotification object:app->window queue:nil
+        usingBlock:^(NSNotification *) {
+            auto *body = app->smartEditor.window.contentView;
+            auto *order = (NSPopUpButton *)findControl(body, @"smartOrder");
+            populated = order.enabled && order.numberOfItems && findControl(body, @"smartName").enabled;
+        }];
     [app newSmartPlaylist:menu.itemArray.lastObject];
     matches(@"150 tracks match");
+    [center removeObserver:observer];
+    check(populated, "the local smart editor presents populated fields on its first frame");
 
     /* exercise the actual layout with longer translations, including the space
     AppKit needs for the checkbox and button bezels. */

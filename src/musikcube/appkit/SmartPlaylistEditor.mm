@@ -3,6 +3,7 @@
 
 namespace {
 constexpr NSTimeInterval countDelay = 0.3;
+constexpr NSTimeInterval loadingDelay = 0.15;
 constexpr NSInteger allSourcesTag = -1;
 constexpr CGFloat minimumWidth = 760;
 constexpr CGFloat sheetHeight = 412;
@@ -83,7 +84,8 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
 
 @implementation SmartPlaylistEditor {
     __weak Browser *browser;
-    /* the browser invalidates its sheet before replacing either borrowed handle. */
+    __weak NSWindow *pendingParent;
+    /* the browser invalidates its editor before replacing either handle. */
     api::Context *core;
     const api::Library *library;
     uint64_t libraryVersion, generation, revision;
@@ -252,15 +254,33 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
 }
 
 - (void)beginIn:(NSWindow *)parent {
+    /* present a populated editor on fast loads. a slow server still needs a
+    visible loading state and a cancel button. */
+    pendingParent = parent;
+    [self performSelector:@selector(presentEditor) withObject:nil afterDelay:loadingDelay];
+    [self loadDefinition];
+}
+
+- (void)presentEditor {
+    NSWindow *parent = pendingParent;
+    if (!parent) {
+        return;
+    }
+    pendingParent = nil;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    if (![self current] || parent.attachedSheet) {
+        [self invalidate];
+        return;
+    }
 #ifdef APPKIT_TEST
     PrepareBackgroundWindow(self.window);
 #endif
+    [self.window layoutIfNeeded];
     /* keep the draft alive until AppKit finishes dismissing the reusable rows. */
     [parent beginSheet:self.window
         completionHandler:^(NSModalResponse) {
             [self invalidate];
         }];
-    [self loadDefinition];
 }
 
 - (BOOL)current {
@@ -283,6 +303,8 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
 }
 - (void)invalidate {
     if (phase != Phase::Closed) {
+        [NSObject cancelPreviousPerformRequestsWithTarget:self];
+        pendingParent = nil;
         [self setPhase:Phase::Closed];
         [self cancelPending];
         [self.window.sheetParent endSheet:self.window];
@@ -338,6 +360,7 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
         detail = @"Shorten the text, remove a rule or reduce nesting.";
     }
     [self status:detail.length ? detail : Text(api::Error(status).what()) error:YES];
+    [self presentEditor];
 }
 - (mc_playlist_owner)queryOwner {
     return {source ? MC_PLAYLIST_SOURCE : MC_PLAYLIST_GLOBAL, source.value_or(0)};
@@ -397,6 +420,7 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
     if (schema.fields.empty() || schema.orders.empty()) {
         [self setPhase:Phase::Retry];
         [self status:@"This library has no editable fields or sort orders." error:YES];
+        [self presentEditor];
         return;
     }
     BOOL initial = incoming.has_value() || !draft.root;
@@ -418,11 +442,12 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
     limit.stringValue = Text(draft.limit);
     [rules reload];
     [self setPhase:Phase::Ready];
-    if (initial) {
+    if (initial && self.window.sheetParent) {
         [self.window makeFirstResponder:name];
         [name selectText:nil];
     }
     [self validateAndCount:YES];
+    [self presentEditor];
 }
 - (void)changeOwner:(id)sender {
     if (phase == Phase::Ready) {
@@ -481,7 +506,12 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
         [self status:detail error:YES];
         return;
     }
-    [self status:@"Counting matches…" error:NO];
+    /* the first count can run while AppKit presents the sheet. */
+    if (pendingParent) {
+        [self status:self.trimmedName.length ? @"" : @"Enter a playlist name." error:NO];
+    } else {
+        [self status:@"Counting matches…" error:NO];
+    }
     if (immediate) {
         [self countMatches];
     } else {
