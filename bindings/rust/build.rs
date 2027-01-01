@@ -53,6 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .allowlist_var("MC_.*")
         // named bit groups are independent of the integer mask used in the ABI.
         .allowlist_type("mc_library_capability")
+        .allowlist_type("mc_context_flag")
         .prepend_enum_name(false)
         .derive_default(true)
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))

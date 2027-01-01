@@ -46,6 +46,30 @@ pub enum ErrorKind {
     Unknown(i32),
 }
 
+impl ErrorKind {
+    pub(crate) fn from_raw(code: i32) -> Self {
+        match code {
+            ffi::MC_ERROR_INVALID_ARGUMENT => ErrorKind::InvalidArgument,
+            ffi::MC_ERROR_NOT_FOUND => ErrorKind::NotFound,
+            ffi::MC_ERROR_UNSUPPORTED => ErrorKind::Unsupported,
+            ffi::MC_ERROR_BUSY => ErrorKind::Busy,
+            ffi::MC_ERROR_CANCELLED => ErrorKind::Cancelled,
+            ffi::MC_ERROR_IO => ErrorKind::Io,
+            ffi::MC_ERROR_PLUGIN => ErrorKind::Plugin,
+            ffi::MC_ERROR_INTERNAL => ErrorKind::Internal,
+            ffi::MC_ERROR_BUFFER_TOO_SMALL => ErrorKind::BufferTooSmall,
+            ffi::MC_ERROR_QUEUE_FULL => ErrorKind::QueueFull,
+            ffi::MC_ERROR_STALE_SNAPSHOT => ErrorKind::StaleSnapshot,
+            ffi::MC_ERROR_IN_FLIGHT => ErrorKind::InFlight,
+            ffi::MC_ERROR_OUTCOME_UNKNOWN => ErrorKind::OutcomeUnknown,
+            ffi::MC_ERROR_REQUEST_TOO_LARGE => ErrorKind::RequestTooLarge,
+            ffi::MC_ERROR_LIBRARY_MISMATCH => ErrorKind::LibraryMismatch,
+            ffi::MC_ERROR_WRONG_THREAD => ErrorKind::WrongThread,
+            _ => ErrorKind::Unknown(code),
+        }
+    }
+}
+
 /// An owned diagnostic; it remains valid after the native completion returns.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Error {
@@ -81,25 +105,6 @@ impl Error {
         code: i32,
         error: *const ffi::mc_error,
     ) -> Self {
-        let kind = match code {
-            ffi::MC_ERROR_INVALID_ARGUMENT => ErrorKind::InvalidArgument,
-            ffi::MC_ERROR_NOT_FOUND => ErrorKind::NotFound,
-            ffi::MC_ERROR_UNSUPPORTED => ErrorKind::Unsupported,
-            ffi::MC_ERROR_BUSY => ErrorKind::Busy,
-            ffi::MC_ERROR_CANCELLED => ErrorKind::Cancelled,
-            ffi::MC_ERROR_IO => ErrorKind::Io,
-            ffi::MC_ERROR_PLUGIN => ErrorKind::Plugin,
-            ffi::MC_ERROR_INTERNAL => ErrorKind::Internal,
-            ffi::MC_ERROR_BUFFER_TOO_SMALL => ErrorKind::BufferTooSmall,
-            ffi::MC_ERROR_QUEUE_FULL => ErrorKind::QueueFull,
-            ffi::MC_ERROR_STALE_SNAPSHOT => ErrorKind::StaleSnapshot,
-            ffi::MC_ERROR_IN_FLIGHT => ErrorKind::InFlight,
-            ffi::MC_ERROR_OUTCOME_UNKNOWN => ErrorKind::OutcomeUnknown,
-            ffi::MC_ERROR_REQUEST_TOO_LARGE => ErrorKind::RequestTooLarge,
-            ffi::MC_ERROR_LIBRARY_MISMATCH => ErrorKind::LibraryMismatch,
-            ffi::MC_ERROR_WRONG_THREAD => ErrorKind::WrongThread,
-            _ => ErrorKind::Unknown(code),
-        };
         let view = unsafe { ffi::mc_error_get_message(error) };
         let message = if view.data.is_null() {
             String::new()
@@ -110,7 +115,7 @@ impl Error {
             .into_owned()
         };
         Self {
-            kind,
+            kind: ErrorKind::from_raw(code),
             operation,
             message,
             native_code: Some(code),

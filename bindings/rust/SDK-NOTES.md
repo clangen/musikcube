@@ -13,15 +13,14 @@
   session even while the local library is selected. Notifications wake the host
   and run on context dispatch. Unregistering, destroying the session, or
   closing the context cancels pending notifications.
-- **Local-only startup.** `MC_CONTEXT_START_LOCAL` now defers the managed default
-  remote connection until selection or explicit reconnect, preserving saved
-  settings. No client suppression of the default endpoint is required.
-- **Reusable scan cancellation.** `mc_indexer_cancel` stops an active scan
-  cooperatively, discards already queued scans, and permits later scheduling.
-  `MC_INDEXER_CANCELLED` is distinct from successful completion. Processed changes
-  remain, and incomplete scans skip missing-track cleanup. Music folders exposes
-  Stop scan while indexing. Provider lifecycle calls may delay cancellation;
-  an in-progress filesystem/tag-reader call is not forcibly interrupted.
+- **Explicit library selection.** The library service opens the default local
+  library at startup. Clients use `mc_library_open_local()` or a remote session
+  to open additional views and `mc_context_set_library()` to select a view.
+  The opening context owns the writers until shutdown.
+- **Per-library indexing.** An `Indexer` retains its writable library view.
+  Each request with a completion receives its own outcome even if scans merge.
+  `mc_library_indexer_cancel()` cancels this library’s active and pending scans.
+  Committed updates survive cancellation. Provider callbacks may delay stopping.
 
 - **Output reload during startup.** The frontend's integration tests exposed
   a pending stream reporting Stopped while buffering. A delayed output reload

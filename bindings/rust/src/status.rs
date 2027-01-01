@@ -9,7 +9,7 @@ use std::{ffi::c_void, ptr};
 pub enum SelectedLibrary {
     /// No selection or failure is present.
     None,
-    /// The host's local library or local scan paths.
+    /// A local library.
     Local,
     /// A remote server library.
     Remote,
@@ -89,8 +89,8 @@ pub struct LibraryStatus {
     pub connection: LibraryConnection,
     /// Last remote connection failure, if any.
     pub error: LibraryConnectionError,
-    /// True for an open view. For a host-configured selection, indicates
-    /// whether local scan paths or remote settings are present.
+    /// True for remote libraries and writable local libraries with saved scan
+    /// paths. Read-only views report false.
     pub configured: bool,
     /// Supported operations. Check connectivity separately.
     pub capabilities: LibraryCapabilities,

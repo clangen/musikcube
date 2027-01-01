@@ -175,12 +175,11 @@ impl Default for QueryLimits {
 }
 
 /// Configures a runtime without exposing C struct sizes or pointer lifetimes.
-/// All services are enabled by default. Use `Services::NONE` for externally
-/// owned libraries and remote sessions; this never starts a local library.
+/// All services are enabled by default. Use `Services::NONE` to open libraries
+/// explicitly without starting the default local library.
 pub struct ContextBuilder<'a> {
     services: Services,
     plugins: Option<&'a Path>,
-    start_local: bool,
     logging: bool,
     wake: Option<crate::Wake>,
     limits: QueryLimits,
@@ -191,7 +190,6 @@ impl Default for ContextBuilder<'_> {
         Self {
             services: Services::ALL,
             plugins: None,
-            start_local: false,
             logging: false,
             wake: None,
             limits: QueryLimits::default(),
@@ -222,11 +220,6 @@ impl<'a> ContextBuilder<'a> {
         self.plugins = Some(directory);
         self
     }
-    /// Start with the local library without connecting the saved remote.
-    pub fn start_local(mut self, enabled: bool) -> Self {
-        self.start_local = enabled;
-        self
-    }
     /// Choose how native workers signal your host event loop.
     pub fn wake(mut self, wake: crate::Wake) -> Self {
         self.wake = Some(wake);
@@ -253,15 +246,6 @@ impl<'a> ContextBuilder<'a> {
             })
             .transpose()?;
 
-        let flags = if self.start_local {
-            ffi::MC_CONTEXT_START_LOCAL
-        } else {
-            0
-        } | if self.logging {
-            ffi::MC_CONTEXT_ENABLE_LOGGING
-        } else {
-            0
-        };
         let option = |value: usize| {
             i32::try_from(value).map_err(|_| {
                 Error::binding(
@@ -277,7 +261,11 @@ impl<'a> ContextBuilder<'a> {
             services: self.services.0,
             requested_abi_version: crate::ABI_VERSION,
             plugin_directory: plugins.as_ptr(),
-            flags,
+            flags: if self.logging {
+                ffi::MC_CONTEXT_ENABLE_LOGGING
+            } else {
+                0
+            },
             track_query_default_limit: option(self.limits.default_rows)?,
             track_query_max_limit: option(self.limits.max_rows)?,
             track_query_max_fields: option(self.limits.max_fields)?,
@@ -434,29 +422,7 @@ impl Context {
             error
         })?;
 
-        let finished = Rc::new(Cell::new(false));
-        let pending = Box::new(Pending {
-            operation,
-            callback: Box::new(callback),
-            finished: finished.clone(),
-            panics: self.state.panics.clone(),
-        });
-        let data = Box::into_raw(pending);
-        let mut id = 0;
-        let status = call(data.cast(), &mut id);
-        if status != 0 {
-            /* rejected submissions never call back; reclaim their closure now. */
-            unsafe {
-                drop(Box::from_raw(data));
-            }
-            check(operation, status)?;
-        }
-
-        Ok(Request {
-            id,
-            state: Rc::downgrade(&self.state),
-            finished,
-        })
+        Pending::submit(&self.state, operation, callback, call)
     }
 }
 
@@ -526,6 +492,37 @@ pub(crate) struct Pending<T> {
 }
 
 impl<T> Pending<T> {
+    pub(crate) fn submit(
+        state: &Rc<State>,
+        operation: &'static str,
+        callback: impl FnOnce(Result<T>) + 'static,
+        call: impl FnOnce(*mut c_void, *mut ffi::mc_request_id) -> i32,
+    ) -> Result<Request> {
+        let finished = Rc::new(Cell::new(false));
+        let pending = Box::new(Pending {
+            operation,
+            callback: Box::new(callback),
+            finished: finished.clone(),
+            panics: state.panics.clone(),
+        });
+        let data = Box::into_raw(pending);
+        let mut id = 0;
+        let status = call(data.cast(), &mut id);
+        if status != 0 {
+            /* rejected submissions never call back; reclaim their closure now. */
+            unsafe {
+                drop(Box::from_raw(data));
+            }
+            check(operation, status)?;
+        }
+
+        Ok(Request {
+            id,
+            state: Rc::downgrade(state),
+            finished,
+        })
+    }
+
     /* completion owns userdata exactly once, including cancellation/shutdown.
     mark completion before user code so reentrant inspection sees terminal state. */
     pub(crate) unsafe fn finish(data: *mut c_void, result: impl FnOnce() -> Result<T>) {

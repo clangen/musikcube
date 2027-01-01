@@ -36,9 +36,9 @@ pub use events::{ContextEvent, ContextEvents, PlaylistEvent, PlaylistEvents};
 pub use indexer::{Indexer, IndexerEvent, IndexerState, Scan};
 pub use library::{
     Album, Category, CategoryNameQuery, CategoryPage, CategorySelection, Library, LibraryAccess,
-    LibraryFilter, LibraryKind, LibraryScope, LibrarySource, MAX_FILTER_SELECTIONS, Playlist,
-    PlaylistId, PlaylistKind, RelatedCategoriesQuery, Search, SearchMode, Sort, SourceId, TrackId,
-    TrackList, TrackPage, TrackRange, TrackRef, TrackRow, predicates,
+    LibraryFilter, LibraryScope, LibrarySource, MAX_FILTER_SELECTIONS, Playlist, PlaylistId,
+    PlaylistKind, RelatedCategoriesQuery, Search, SearchMode, Sort, SourceId, TrackId, TrackList,
+    TrackPage, TrackRange, TrackRef, TrackRow, predicates,
 };
 pub use library_settings::{
     DEFAULT_LOCAL_LIBRARY_ID, LibrarySettings, LocalLibraryOptions, SavedLocalLibrary,

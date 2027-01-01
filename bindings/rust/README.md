@@ -21,7 +21,6 @@ use musikcore::{Context, Services};
 let mut musikcore = Context::builder()
     .plugin_directory(musikcore::default_plugin_directory())
     .services(Services::PLAYBACK | Services::INDEXER)
-    .start_local(true)
     .build()?;
 
 musikcore.dispatch()?;
@@ -34,10 +33,42 @@ Metadata budgets are also fixed at creation. Use
 to permit larger pages or wider projections. Defaults are 100 rows per page,
 1000 maximum rows, and 64 keys; zero selects the native default for a field.
 
-`start_local(true)` opens the local library without connecting the saved remote.
-`Services::NONE` starts only request processing: callers can open a local database
-identity or connect an explicit `RemoteSession` themselves. `Services::PLUGINS`
-is enough for a standalone URI `Player`, with no library or indexer.
+`Services::LIBRARY` starts with the default local library selected. Connect a
+remote library explicitly using `RemoteSession`. With `Services::NONE`, you can
+still open libraries and submit requests. `Services::PLUGINS` is enough for a
+standalone URI `Player`.
+
+## Local libraries
+
+Open each additional library on the context that will use it. Use
+`LibraryAccess::ReadOnly` to inspect a database, `ReadWriteExisting` to edit
+an existing database, or `ReadWrite` to allow creation. The context owns
+each writer until shutdown. Views of one writer have independent filters.
+
+```rust,no_run
+use musikcore::{Context, Library, LibraryAccess, Scan};
+use std::path::Path;
+
+let context = Context::builder().build()?;
+let original = context.default_local_library()?;
+let archive = Library::open_local(&context, Path::new("archive"), LibraryAccess::ReadWriteExisting)?;
+context.set_library(Some(&archive))?;
+let mut indexer = archive.indexer(&context)?;
+context.set_library(Some(&original))?;
+
+let request = indexer.schedule_with_completion(Scan::All, |result| {
+    if let Err(error) = result {
+        eprintln!("{error}");
+    }
+})?;
+context.wait(&request)?;
+# Ok::<(), musikcore::Error>(())
+```
+
+An indexer follows its library through selection changes. Adding, removing
+or replacing directories queues a scan when the path set changes. Use
+`take_events()` to monitor all activity on the library and
+`schedule_with_completion()` for the outcome of a specific scan.
 
 ## Submit work and receive results
 
@@ -52,7 +83,6 @@ use std::{cell::RefCell, rc::Rc};
 
 let mut musikcore = Context::builder()
     .plugin_directory(musikcore::default_plugin_directory())
-    .start_local(true)
     .build()?;
 let library = musikcore.library()?;
 let completed = Rc::new(RefCell::new(None));

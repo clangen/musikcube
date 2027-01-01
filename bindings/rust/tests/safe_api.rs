@@ -61,8 +61,8 @@ impl Fixture {
         Self(root)
     }
     /* open an independent library identity without starting runtime services. */
-    fn library(&self) -> Library {
-        Library::open_local(&self.0, LibraryAccess::ReadOnly).unwrap()
+    fn library(&self, context: &Context) -> Library {
+        Library::open_local(context, &self.0, LibraryAccess::ReadOnly).unwrap()
     }
 }
 impl Drop for Fixture {
@@ -99,6 +99,7 @@ fn owned_context_defaults_selection_errors_and_idempotent_close() {
     let mut context = Context::builder().services(Services::NONE).build().unwrap();
     assert_eq!(context.services().unwrap(), Services::NONE);
     assert_eq!(context.library().err().unwrap().kind, ErrorKind::NotFound);
+    assert_eq!(context.default_local_library().err().unwrap().kind, ErrorKind::Unsupported);
     assert_eq!(musikcore::Player::new(&context).err().unwrap().kind, ErrorKind::Unsupported);
     context.close().unwrap();
     assert_eq!(context.dispatch().unwrap_err().kind, ErrorKind::Closed);
@@ -114,7 +115,7 @@ fn pages_preserve_unicode_empty_missing_multivalue_and_outlive_context() {
     let _lock = runtime();
     let fixture = Fixture::new();
     let context = Context::builder().services(Services::NONE).build().unwrap();
-    let library = fixture.library();
+    let library = fixture.library(&context);
     let page = Rc::new(RefCell::new(None));
     let out = page.clone();
     let request = library
@@ -172,7 +173,7 @@ fn ordered_results_keep_duplicates_and_retain_origin_after_parent_drop() {
     let _lock = runtime();
     let fixture = Fixture::new();
     let context = Context::builder().services(Services::NONE).build().unwrap();
-    let tracks = fixture.library().make_tracks(&[2, 1, 2, 999]).unwrap();
+    let tracks = fixture.library(&context).make_tracks(&[2, 1, 2, 999]).unwrap();
     assert_eq!(tracks.ids().collect::<Vec<_>>(), [2, 1, 2, 999]);
     assert_eq!(tracks.id(4), None);
     let selected = tracks.copy_rows(&[1, 2, 1]).unwrap();
@@ -209,10 +210,11 @@ fn rejected_submission_releases_capture_without_invoking_callback() {
     let _lock = runtime();
     let fixture = Fixture::new();
     let mut context = Context::builder().services(Services::NONE).build().unwrap();
+    let library = fixture.library(&context);
     context.close().unwrap();
     let drops = Rc::new(Cell::new(0));
     let probe = DropProbe(drops.clone());
-    let result = fixture.library().search(&context, Search::default(), move |_| {
+    let result = library.search(&context, Search::default(), move |_| {
         drop(probe);
         panic!("rejected callback ran");
     });
@@ -233,7 +235,7 @@ fn shutdown_delivers_once_and_releases_capture_even_without_dispatch() {
     let probe = DropProbe(drops.clone());
     drop(
         fixture
-            .library()
+            .library(&context)
             .search(&context, Search::default(), move |_| {
                 out.set(out.get() + 1);
                 drop(probe);
@@ -255,7 +257,7 @@ fn cancellation_and_callback_panic_leave_dispatcher_usable() {
     let code = Rc::new(Cell::new(None));
     let out = code.clone();
     let request = fixture
-        .library()
+        .library(&context)
         .search(&context, Search::default(), move |result| {
             out.set(Some(result.err().map(|e| e.kind)))
         })
@@ -265,7 +267,7 @@ fn cancellation_and_callback_panic_leave_dispatcher_usable() {
     context.wait(&request).unwrap();
     assert_eq!(code.get(), Some(Some(ErrorKind::Cancelled)));
     let request = fixture
-        .library()
+        .library(&context)
         .search(&context, Search::default(), |_| panic!("user completion panic"))
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -324,7 +326,7 @@ fn embedded_nul_is_rejected_before_native_submission() {
     let fixture = Fixture::new();
     let context = Context::builder().services(Services::NONE).build().unwrap();
     let error = fixture
-        .library()
+        .library(&context)
         .search(
             &context,
             Search {
@@ -343,16 +345,24 @@ fn embedded_nul_is_rejected_before_native_submission() {
 }
 
 #[test]
-fn writable_views_share_edits_across_contexts() {
+fn writable_views_share_edits_in_their_own_context() {
     let _lock = runtime();
     let fixture = Fixture::new();
     let first = fixture.0.join("música");
     let second = fixture.0.join("second");
     let a = Context::builder().services(Services::NONE).build().unwrap();
     let b = Context::builder().services(Services::NONE).build().unwrap();
-    let left = Library::open_local(&first, LibraryAccess::ReadWrite).unwrap();
-    let right = Library::open_local(&second, LibraryAccess::ReadWrite).unwrap();
-    let view = Library::open_local(&first, LibraryAccess::ReadWrite).unwrap();
+    let missing = Library::open_local(&a, &first, LibraryAccess::ReadWriteExisting);
+    assert_eq!(missing.err().unwrap().kind, ErrorKind::NotFound);
+    assert!(!first.exists());
+    let left = Library::open_local(&a, &first, LibraryAccess::ReadWrite).unwrap();
+    let right = Library::open_local(&a, &second, LibraryAccess::ReadWrite).unwrap();
+    let view = Library::open_local(&a, &first, LibraryAccess::ReadWriteExisting).unwrap();
+    assert_eq!(left.indexer(&a).err().unwrap().kind, ErrorKind::Unsupported);
+    assert_eq!(left.indexer(&b).err().unwrap().kind, ErrorKind::InvalidArgument);
+    assert_eq!(b.set_library(Some(&left)).unwrap_err().kind, ErrorKind::InvalidArgument);
+    let busy = Library::open_local(&b, &first, LibraryAccess::ReadWriteExisting);
+    assert_eq!(busy.err().unwrap().kind, ErrorKind::Busy);
     a.set_library(Some(&right)).unwrap();
     let changes = view.playlist_events(&a).unwrap();
     let uuid = left.status().unwrap().uuid.unwrap();
@@ -377,16 +387,19 @@ fn writable_views_share_edits_across_contexts() {
     assert_eq!(delivered[0].0, musikcore::PlaylistEvent::Created);
     let id = delivered[0].1.as_ref().unwrap();
     assert_eq!(id, &left.playlist_id_from_raw(id.as_raw()).unwrap());
-    drop(a);
-    b.set_library(Some(&left)).unwrap();
     let shared = view
-        .playlists(&b, |rows| {
+        .playlists(&a, |rows| {
             assert_eq!(rows.unwrap()[0].name, "Shared");
         })
         .unwrap();
-    let independent = right.playlists(&b, |rows| assert!(rows.unwrap().is_empty())).unwrap();
-    b.wait(&shared).unwrap();
-    b.wait(&independent).unwrap();
+    let independent = right.playlists(&a, |rows| assert!(rows.unwrap().is_empty())).unwrap();
+    a.wait(&shared).unwrap();
+    a.wait(&independent).unwrap();
+
+    drop(a);
+    let reopened = Library::open_local(&b, &first, LibraryAccess::ReadWriteExisting).unwrap();
+    assert_eq!(reopened.status().unwrap().uuid.unwrap(), uuid);
+    assert!(!reopened.same_library(&left));
 }
 
 #[test]
@@ -412,7 +425,7 @@ fn worker_wakeup_panics_return_to_rust_without_crossing_c() {
         .wake(musikcore::Wake::Callback(Box::new(|| panic!("wakeup panic"))))
         .build()
         .unwrap();
-    let request = fixture.library().search(&context, Search::default(), |_| {}).unwrap();
+    let request = fixture.library(&context).search(&context, Search::default(), |_| {}).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut caught = false;
     while !caught {
@@ -436,7 +449,7 @@ fn native_rejection_reclaims_pending_closure() {
     let _lock = runtime();
     let fixture = Fixture::new();
     let context = Context::builder().services(Services::NONE).build().unwrap();
-    let track = fixture.library().make_tracks(&[1]).unwrap().track(0).unwrap();
+    let track = fixture.library(&context).make_tracks(&[1]).unwrap().track(0).unwrap();
     let drops = Rc::new(Cell::new(0));
     let probe = DropProbe(drops.clone());
     let rejected = track.set_rating(&context, 6, move |_| {
@@ -457,7 +470,7 @@ fn teardown_panic_releases_runtime_before_unwinding() {
     let fixture = Fixture::new();
     let context = Context::builder().services(Services::NONE).build().unwrap();
     let request = fixture
-        .library()
+        .library(&context)
         .search(&context, Search::default(), |_| panic!("teardown completion panic"))
         .unwrap();
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(context)));
@@ -479,7 +492,7 @@ fn retired_event_view_does_not_unsubscribe_a_replacement_context() {
     let replacement = Context::builder().services(Services::NONE).build().unwrap();
     let active = replacement.events().unwrap();
     drop(retired);
-    replacement.set_library(Some(&fixture.library())).unwrap();
+    replacement.set_library(Some(&fixture.library(&replacement))).unwrap();
     replacement.dispatch().unwrap();
     assert!(active.take_events().iter().any(|event| matches!(
         event,
@@ -506,8 +519,8 @@ fn async_failure_keeps_operation_and_copies_diagnostic_before_callback_returns()
     let fixture = Fixture::new();
     let empty = fixture.0.join("empty");
     std::fs::create_dir(&empty).unwrap();
-    let library = Library::open_local(&empty, LibraryAccess::ReadOnly).unwrap();
     let context = Context::builder().services(Services::NONE).build().unwrap();
+    let library = Library::open_local(&context, &empty, LibraryAccess::ReadOnly).unwrap();
     let error = Rc::new(RefCell::new(None));
     let out = error.clone();
     let request = library
@@ -546,8 +559,10 @@ fn shutdown_completion_can_drop_event_views() {
     for teardown in 0..3 {
         let mut context = Context::builder().services(Services::NONE).build().unwrap();
         let events = context.events().unwrap();
-        let request =
-            fixture.library().search(&context, Search::default(), move |_| drop(events)).unwrap();
+        let request = fixture
+            .library(&context)
+            .search(&context, Search::default(), move |_| drop(events))
+            .unwrap();
         match teardown {
             0 => context.shutdown().unwrap(),
             1 => context.close().unwrap(),
@@ -598,7 +613,7 @@ fn query_limits_control_page_defaults_and_projection_budgets() {
         })
         .build()
         .unwrap();
-    let library = fixture.library();
+    let library = fixture.library(&context);
     let page = Rc::new(RefCell::new(None));
     let out = page.clone();
     let request = library
@@ -664,14 +679,14 @@ fn reentrant_dispatch_preserves_live_service_subscriptions() {
     let events = context.events().unwrap();
     let nested = context.clone();
     let request = fixture
-        .library()
+        .library(&context)
         .search(&context, Search::default(), move |_| {
             assert_eq!(nested.dispatch().unwrap_err().kind, ErrorKind::Busy);
             assert_eq!(nested.wait_and_dispatch().unwrap_err().kind, ErrorKind::Busy);
         })
         .unwrap();
     until(&context, || request.is_finished());
-    context.set_library(Some(&fixture.library())).unwrap();
+    context.set_library(Some(&fixture.library(&context))).unwrap();
     context.dispatch().unwrap();
     assert!(
         events
@@ -689,7 +704,7 @@ fn waits_deliver_once_and_reject_an_old_contexts_request() {
     let calls = Rc::new(Cell::new(0));
     let seen = calls.clone();
     let request = fixture
-        .library()
+        .library(&context)
         .search(&context, Search::default(), move |result| {
             result.unwrap();
             seen.set(seen.get() + 1);
@@ -705,7 +720,7 @@ fn waits_deliver_once_and_reject_an_old_contexts_request() {
 
     // A request remains tied to its original context after shutdown.
     let other = Context::builder().services(Services::NONE).build().unwrap();
-    let current = fixture.library().search(&other, Search::default(), |_| {}).unwrap();
+    let current = fixture.library(&other).search(&other, Search::default(), |_| {}).unwrap();
     assert_eq!(other.wait(&request).unwrap_err().kind, ErrorKind::InvalidArgument);
     assert!(!current.is_finished());
     other.wait(&current).unwrap();

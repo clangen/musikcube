@@ -83,11 +83,8 @@ fn wav(path: &Path) {
 #[test]
 fn server_settings_round_trip() {
     if std::env::var_os("MUSIKCORE_RUST_SERVER_TEST_CHILD").is_some() {
-        let mut context = Context::builder()
-            .plugin_directory(default_plugin_directory())
-            .start_local(true)
-            .build()
-            .unwrap();
+        let mut context =
+            Context::builder().plugin_directory(default_plugin_directory()).build().unwrap();
         use musikcore::SettingValue::{Boolean, Integer, Text};
         const SERVER_ID: &str = "9fc897a3-dfd5-4524-a0fc-b02f46aea4a9";
         let mut plugins = context.plugins();
@@ -225,7 +222,6 @@ fn exercise(profile: &Path) {
     let mut context = Context::builder()
         .plugin_directory(default_plugin_directory())
         .logging(true)
-        .start_local(true)
         .build()
         .unwrap();
     assert!(context.services().unwrap().contains(Services::ALL));
@@ -378,28 +374,42 @@ fn exercise(profile: &Path) {
     let media = profile.join("media");
     std::fs::create_dir_all(&media).unwrap();
     wav(&media.join(FIXTURE_FILENAME));
-    let library = context.library().unwrap();
+    let library = context.default_local_library().unwrap();
+    assert!(library.same_library(&context.library().unwrap()));
     {
-        let mut indexer = context.indexer().unwrap();
-        let other_indexer = context.indexer().unwrap();
+        let mut indexer = library.indexer(&context).unwrap();
+        let other_indexer = library.indexer(&context).unwrap();
+        let extra = Library::open_local(&context, &profile.join("extra"), LibraryAccess::ReadWrite)
+            .unwrap();
+        let mut extra_indexer = extra.indexer(&context).unwrap();
+        context.set_library(Some(&extra)).unwrap();
+        assert!(context.default_local_library().unwrap().same_library(&library));
+        assert!(context.library().unwrap().same_library(&extra));
 
-        /* leave an earlier completion in the first view, as can happen when
-        the Windows CD source scans at startup. */
-        indexer.schedule(Scan::Local).unwrap();
-        until(&context, || take_scan_completion(&other_indexer));
-
-        indexer.add_path(media.to_str().unwrap()).unwrap();
-        assert!(!indexer.paths().unwrap().is_empty());
-        indexer.schedule(Scan::Local).unwrap();
-
-        /* the indexer can be idle between queued scans. only proceed once
-        the fixture is visible to library queries. */
-        until(&context, || take_scan_completion(&indexer) && fixture_indexed(&context, &library));
-        until(&context, || take_scan_completion(&other_indexer));
-        until(&context, || indexer.state().unwrap() == IndexerState::Idle);
+        /* selection changes must not redirect a path edit or an explicit scan. */
+        let path = media.to_str().unwrap();
+        indexer.add_path(path).unwrap();
+        let paths = indexer.paths().unwrap();
+        assert_eq!(paths.len(), 1);
+        assert_eq!(Path::new(&paths[0]), media);
+        assert!(extra_indexer.paths().unwrap().is_empty());
+        receive(&context, |done| indexer.schedule_with_completion(Scan::All, done)).unwrap();
+        assert!(fixture_indexed(&context, &library));
+        assert!(take_scan_completion(&indexer));
+        assert!(take_scan_completion(&other_indexer));
+        assert_eq!(indexer.state().unwrap(), IndexerState::Idle);
         indexer.cancel().unwrap();
+
+        extra_indexer.set_paths(&paths).unwrap();
+        receive(&context, |done| extra_indexer.schedule_with_completion(Scan::Rebuild, done))
+            .unwrap();
+        assert!(fixture_indexed(&context, &extra));
+        extra_indexer.remove_path(path).unwrap();
+        assert!(extra_indexer.paths().unwrap().is_empty());
+        assert_eq!(indexer.paths().unwrap(), paths);
+        context.set_library(Some(&library)).unwrap();
     }
-    drop(context.indexer().unwrap());
+    drop(library.indexer(&context).unwrap());
     source_scopes(&context, &library);
     /* removable media may add tracks independently of this test's file fixture. */
     let sources = receive(&context, |done| library.sources(&context, done)).unwrap();
@@ -535,7 +545,7 @@ fn exercise(profile: &Path) {
     let alias = context.library().unwrap();
     assert!(alias.same_library(&library));
     assert_eq!(alias.track_id_from_raw(id).unwrap(), track_id);
-    let other = Library::open_local(profile, LibraryAccess::ReadOnly).unwrap();
+    let other = Library::open_local(&context, profile, LibraryAccess::ReadOnly).unwrap();
     let foreign_track = other.track_id_from_raw(id).unwrap();
     assert_eq!(
         library
@@ -780,7 +790,7 @@ fn exercise(profile: &Path) {
     owned pages remain readable and all handles stay safely droppable. */
     /* retaining views must not keep the runtime alive or leave native callbacks
     installed. closed views also cannot interfere with a later context. */
-    let retired_indexer = context.indexer().unwrap();
+    let retired_indexer = library.indexer(&context).unwrap();
     let retired_events = context.events().unwrap();
     context.shutdown().unwrap();
     assert_eq!(retired_indexer.state().unwrap_err().kind, ErrorKind::Closed);
@@ -874,7 +884,7 @@ fn source_scopes(context: &Context, library: &Library) {
             .any(|source| source.id == files.id)
     );
 
-    let foreign = Library::open_local(directory, LibraryAccess::ReadOnly).unwrap();
+    let foreign = Library::open_local(context, directory, LibraryAccess::ReadOnly).unwrap();
     assert_eq!(foreign.set_scope(&selected).unwrap_err().kind, ErrorKind::InvalidArgument);
     assert_eq!(foreign.scope().unwrap(), LibraryScope::default());
     assert_eq!(

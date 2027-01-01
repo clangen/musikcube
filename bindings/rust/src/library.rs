@@ -59,6 +59,8 @@ pub enum LibraryAccess {
     ReadOnly,
     /// Open or create a writable library and migrate older databases.
     ReadWrite,
+    /// Edit or migrate a library only if its database already exists.
+    ReadWriteExisting,
 }
 
 handle!(LibraryHandle, mc_library, mc_library_destroy, "Shared origin for library-scoped IDs.");
@@ -235,24 +237,6 @@ pub struct TrackRange<'a> {
     pub limit: usize,
     /// Metadata keys in the desired output order. Empty requests title.
     pub fields: &'a [TrackField<'a>],
-}
-
-/// A host-configured library to select.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LibraryKind {
-    /// The host's local library or local scan paths.
-    Local,
-    /// A remote server library.
-    Remote,
-}
-
-impl LibraryKind {
-    pub(crate) fn raw(self) -> u32 {
-        match self {
-            Self::Local => ffi::MC_LIBRARY_LOCAL,
-            Self::Remote => ffi::MC_LIBRARY_REMOTE,
-        }
-    }
 }
 
 /// A category constraint. Keys are opaque and scoped to their library and field.
@@ -827,21 +811,16 @@ impl Context {
             ffi::mc_context_set_library(self.as_raw(), library.map_or(ptr::null(), |l| l.as_raw()))
         })
     }
-    /// Select a host-configured library, including its playback connection.
-    pub fn select_library(&self, kind: LibraryKind) -> Result<()> {
-        self.ensure_running()?;
 
-        check("select library", unsafe {
-            ffi::mc_context_select_library(self.as_raw(), kind.raw())
-        })
-    }
-    /// Retry the host-configured remote library using its saved settings.
-    pub fn reconnect_remote(&self) -> Result<()> {
+    /// Return the default local library without changing the selection.
+    /// Requires `Services::LIBRARY`.
+    pub fn default_local_library(&self) -> Result<Library> {
         self.ensure_running()?;
-
-        check("reconnect remote", unsafe {
-            ffi::mc_context_reconnect_remote_library(self.as_raw())
-        })
+        let mut raw = ptr::null_mut();
+        check("get default local library", unsafe {
+            ffi::mc_context_get_default_local_library(self.as_raw(), &mut raw)
+        })?;
+        unsafe { Library::adopt(raw) }
     }
 }
 
@@ -979,10 +958,15 @@ impl Library {
         )
     }
 
-    /// Open an independent view for use with any context. Read-write opens
-    /// run synchronously and share a writer when the database is already open.
-    /// Each view has its own source filters. Use Context::set_library to select it.
-    pub fn open_local(directory: &std::path::Path, access: LibraryAccess) -> Result<Self> {
+    /// Open a library for this context without changing the selection.
+    /// Writable views share a writer until context shutdown and keep independent
+    /// filters. Each read-only open has a separate identity.
+    pub fn open_local(
+        context: &Context,
+        directory: &std::path::Path,
+        access: LibraryAccess,
+    ) -> Result<Self> {
+        context.ensure_running()?;
         let path = directory.to_str().ok_or_else(|| {
             Error::binding(ErrorKind::InvalidUtf8, "open library", "path must be UTF-8")
         })?;
@@ -992,8 +976,10 @@ impl Library {
         let mode = match access {
             LibraryAccess::ReadOnly => ffi::MC_LIBRARY_READ_ONLY,
             LibraryAccess::ReadWrite => ffi::MC_LIBRARY_READ_WRITE,
+            LibraryAccess::ReadWriteExisting => ffi::MC_LIBRARY_READ_WRITE_EXISTING,
         };
-        let status = unsafe { ffi::mc_library_open_local(path.as_ptr(), mode, &mut raw) };
+        let status =
+            unsafe { ffi::mc_library_open_local(context.as_raw(), path.as_ptr(), mode, &mut raw) };
         check("open library", status)?;
         unsafe { Self::adopt(raw) }
     }
