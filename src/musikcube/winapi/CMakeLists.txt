@@ -75,7 +75,6 @@ add_executable(musikcube-winapi WIN32
     app/dialogs/configuration.cpp
     app/dialogs/dialog-layout.cpp
     app/dialogs/dialogs.cpp
-    app/dialogs/folders.cpp
     app/dialogs/server-settings.cpp
     app/dialogs/smart-playlist.cpp
     app/dialogs/smart-rule-rows.cpp
@@ -125,6 +124,8 @@ add_executable(musikcube-winapi WIN32
     app/playback/spectrum.cpp
 
     app/session.cpp
+    app/settings/library-list.cpp
+    app/settings/local-libraries.cpp
     app/settings/localization.cpp
     app/settings/server-store.cpp
     app/settings/server.cpp

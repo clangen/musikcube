@@ -144,9 +144,9 @@ namespace DialogLayout {
     }
 
     void Connections(HWND dialog) {
-        const int add = ButtonExtra(dialog, IDC_SERVER_NEW);
-        const int remove = ButtonExtra(dialog, IDC_SERVER_REMOVE);
-        const int list = add + remove;
+        const int add = ButtonExtra(dialog, IDC_LIBRARY_NEW);
+        const int remove = ButtonExtra(dialog, IDC_LIBRARY_REMOVE);
+        const int list = std::max(add + remove, LabelExtra(dialog, { IDC_LIBRARY_LIST_LABEL }));
         const std::initializer_list<int> labels { IDC_NAME_LABEL, IDC_HOST_LABEL, IDC_PASSWORD_LABEL,
             IDC_METADATA_PORT_LABEL, IDC_STREAMING_LABEL, IDC_ENCODER_LABEL };
         const std::initializer_list<int> checks { IDC_SERVER_TLS, IDC_ALLOW_UNTRUSTED, IDC_SERVER_PLAYBACK };
@@ -164,9 +164,10 @@ namespace DialogLayout {
 
         Grow(dialog, extra);
         wtl::ChildLayout layout(dialog);
-        Expand(layout, IDC_SERVER_LIST, 0, list);
-        Expand(layout, IDC_SERVER_NEW, 0, add);
-        Expand(layout, IDC_SERVER_REMOVE, add, remove);
+        Expand(layout, IDC_LIBRARY_LIST_LABEL, 0, list);
+        Expand(layout, IDC_LIBRARY_LIST, 0, list);
+        Expand(layout, IDC_LIBRARY_NEW, 0, add);
+        Expand(layout, IDC_LIBRARY_REMOVE, add, list - add);
         for (int id : labels) {
             Expand(layout, id, list, label);
         }
@@ -280,17 +281,38 @@ namespace DialogLayout {
         layout.Apply();
     }
 
-    void Folders(HWND dialog) {
+    void LocalLibraries(HWND dialog) {
+        const int add = ButtonExtra(dialog, IDC_LIBRARY_NEW);
+        const int open = ButtonExtra(dialog, IDC_LIBRARY_OPEN);
+        const int list = std::max(
+            add + open + ButtonExtra(dialog, IDC_LIBRARY_REMOVE), LabelExtra(dialog, { IDC_LIBRARY_LIST_LABEL }));
+        const int name = LabelExtra(dialog, { IDC_NAME_LABEL });
+        const int folders = ButtonExtra(dialog, IDC_ADD_FOLDER);
+        const int right = std::max({ name, LabelExtra(dialog, { IDC_FOLDERS_LABEL }),
+            CheckExtra(dialog, { IDC_SCAN_STARTUP, IDC_REMOVE_MISSING }),
+            folders + ButtonExtra(dialog, IDC_REMOVE_FOLDER),
+            ButtonExtra(dialog, IDOK) + ButtonExtra(dialog, IDCANCEL) });
+
+        const int extra =
+            list + right + std::max<LONG>(0, Bounds(dialog, IDC_FOLDER_LIST).right - Bounds(dialog, IDOK).right);
+        Grow(dialog, extra);
         wtl::ChildLayout layout(dialog);
-        const auto list = Bounds(dialog, IDC_FOLDER_LIST);
-        const int left = PlaceButtons(layout, { IDC_ADD_FOLDER, IDC_REMOVE_FOLDER, IDC_SCAN_FOLDERS, IDC_STOP_SCAN });
-        const int close = Button(dialog, IDOK);
-        const int right = std::max<int>(list.right, left + close);
-        if (right > list.right) {
-            Grow(dialog, right - list.right);
-            Place(layout, IDC_FOLDER_LIST, list.left, right - list.left);
+        Expand(layout, IDC_LIBRARY_LIST_LABEL, 0, list);
+        Expand(layout, IDC_LIBRARY_LIST, 0, list);
+        Expand(layout, IDC_LIBRARY_NEW, 0, add);
+        Expand(layout, IDC_LIBRARY_OPEN, add, open);
+        Expand(layout, IDC_LIBRARY_REMOVE, add + open, list - add - open);
+        Expand(layout, IDC_NAME_LABEL, list, name);
+        Expand(layout, IDC_NAME, list + name, right - name);
+        const int edge = Bounds(dialog, IDOK).right + extra;
+        for (int id : { IDC_FOLDERS_LABEL, IDC_FOLDER_LIST, IDC_SCAN_STARTUP, IDC_REMOVE_MISSING }) {
+            const int left = Bounds(dialog, id).left + list;
+            Place(layout, id, left, edge - left);
         }
-        Place(layout, IDOK, right - close, close);
+        Expand(layout, IDC_ADD_FOLDER, list, folders);
+        Expand(layout, IDC_REMOVE_FOLDER, list + folders, ButtonExtra(dialog, IDC_REMOVE_FOLDER));
+        const int end = Footer(layout, extra, { IDOK, IDCANCEL });
+        Expand(layout, IDC_MESSAGE, 0, end);
         layout.Apply();
     }
 

@@ -300,9 +300,102 @@ namespace {
             Check(manager.Settings().order == std::vector<LibraryId> { Home, Studio, DefaultLocalLibrary } &&
                     manager.Settings().remotes.front().id == Studio,
                 "Local can move without rearranging the editor");
+
+            auto locals = manager.Settings();
+            auto fresh = locals.NewLocal("Live");
+            fresh.options.remove_missing_files = false;
+            locals.locals.push_back(fresh);
+            locals.SetOpen(fresh.id, true);
+            locals.SetOpen(DefaultLocalLibrary, false);
+            manager.ApplyLocalLibraries(locals);
+            Check(manager.IsOpen(fresh.id) && manager.Active() == Studio && reloads == beforeMove &&
+                    playback.Status().destination == MC_PLAYBACK_DESTINATION_REMOTE,
+                "opening a local tab preserves the selected server and playback");
+            const auto directory = std::filesystem::u8path(fresh.directory);
+            const auto music = directory / "Music";
+            std::filesystem::create_directory(music);
+            Check(manager.SetLocalFolders(fresh.id, { music.u8string() }) == MC_OK &&
+                    manager.LocalFolders(fresh.id).size() == 1 && manager.LocalFolders(named.id).empty(),
+                "save music folders only for the edited library");
+
+            manager.Select(fresh.id);
+            const auto live = context.GetLibrary();
+            locals = manager.Settings();
+            auto stale = locals;
+            locals.locals.back().name = "Concerts";
+            locals.locals.back().options.scan_on_startup = false;
+            manager.ApplyLocalLibraries(locals);
+            const auto saved = LibrarySettings::Read();
+            Check(manager.LibraryTitle(*live) == L"Concerts" && !saved.locals.back().options.scan_on_startup &&
+                    !saved.locals.back().options.remove_missing_files && saved.selected == fresh.id,
+                "renaming updates queue labels and keeps independent scan preferences");
+
+            stale.SetOpen(fresh.id, false);
+            rejected = false;
+            try {
+                manager.ApplyLocalLibraries(stale);
+            }
+            catch (const api::Error& error) {
+                rejected = error.Result() == MC_ERROR_STALE_SNAPSHOT;
+            }
+            Check(rejected && manager.Active() == fresh.id && manager.LibraryTitle(*live) == L"Concerts" &&
+                    LibrarySettings::Read().IsOpen(fresh.id),
+                "a stale editor cannot revert a rename or close a live tab");
+
+            auto invalid = manager.Settings();
+            auto missing = invalid.NewLocal("Missing");
+            missing.access = api::LibraryAccess::ReadWriteExisting;
+            invalid.locals.push_back(missing);
+            invalid.SetOpen(missing.id, true);
+            rejected = false;
+            try {
+                manager.ApplyLocalLibraries(invalid);
+            }
+            catch (const api::Error&) {
+                rejected = true;
+            }
+            Check(rejected && !manager.Settings().IsLocal(missing.id) && !LibrarySettings::Read().IsOpen(missing.id) &&
+                    manager.Active() == fresh.id && live->SameLibrary(*context.GetLibrary()),
+                "a failed open leaves the active view and saved tabs unchanged");
+
+            locals.SetOpen(DefaultLocalLibrary, true);
+            locals.SetOpen(fresh.id, false);
+            locals.locals.pop_back();
+            manager.ApplyLocalLibraries(locals);
+            Check(manager.Active() == DefaultLocalLibrary && !manager.Settings().IsLocal(fresh.id) &&
+                    std::filesystem::is_regular_file(directory / "musik.db") && manager.LibraryTitle(*live).empty(),
+                "forgetting the selected library falls back to Local without deleting its database");
+
+            const auto imported = locals.ExistingLocal("Reopened", fresh.directory);
+            locals.locals.push_back(imported);
+            locals.SetOpen(imported.id, true);
+            manager.ApplyLocalLibraries(locals);
+            Check(manager.LocalFolders(imported.id).size() == 1 && manager.LibraryTitle(*live) == L"Reopened",
+                "open an existing library in place with its original folders");
+            manager.Close(imported.id);
+            manager.Select(Studio);
         }
         else if (mode == L"disconnected") {
+            /* a removable drive can be absent while its tab is still saved. */
+            auto offline = LibrarySettings::Read();
+            auto missing = offline.NewLocal("Offline");
+            offline.locals.push_back(missing);
+            offline.SetOpen(missing.id, true);
+            Check(offline.Save() == MC_OK, "save a tab on an unavailable drive");
             manager.Restore();
+            Check(failed == missing.id && !failure.empty(), "report the unavailable library on restore");
+            failure.clear();
+            bool rejected = false;
+            try {
+                manager.Close(DefaultLocalLibrary);
+            }
+            catch (const api::Error&) {
+                rejected = true;
+            }
+            Check(rejected && manager.Active() == DefaultLocalLibrary && manager.Ready() &&
+                    LibrarySettings::Read().IsOpen(DefaultLocalLibrary),
+                "an unavailable fallback must leave the selected tab visible and saved");
+            manager.Close(missing.id);
             Check(manager.Settings().remotes.size() == 2 && !manager.IsOpen(Home) && !manager.IsOpen(Studio),
                 "restore disconnected profiles without opening sessions");
             Check(manager.Active() == DefaultLocalLibrary && manager.Settings().order == std::vector<LibraryId> { DefaultLocalLibrary },

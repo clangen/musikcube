@@ -99,14 +99,14 @@ LRESULT MainWindow::OnTools(WORD, WORD id, HWND, BOOL&) {
         this->AppendLanguageMenu(menu);
 
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        const UINT flags = MF_STRING | (this->connections->ActiveIsLocal() ? MF_ENABLED : MF_GRAYED);
-        AppendMenuW(menu, flags, Folders, Localize(L"music_folders_action").c_str());
-        AppendMenuW(menu, flags, Scan, Localize(L"scan_library").c_str());
-        AppendMenuW(menu, flags, CancelScan, Localize(L"stop_scan").c_str());
+        AppendMenuW(menu, MF_STRING, Folders, (Localize(L"local_libraries") + L"\u2026").c_str());
+        AppendMenuW(menu, MF_STRING, IDM_REMOTE_LIBRARY, (Localize(L"remote_libraries") + L"\u2026").c_str());
+        AppendMenuW(menu, MF_STRING, IDM_SERVER_SETTINGS, Localize(L"server_settings_action").c_str());
 
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, IDM_REMOTE_LIBRARY, (Localize(L"connections") + L"\u2026").c_str());
-        AppendMenuW(menu, MF_STRING, IDM_SERVER_SETTINGS, Localize(L"server_settings_action").c_str());
+        const UINT flags = MF_STRING | (this->connections->ActiveIsLocal() ? MF_ENABLED : MF_GRAYED);
+        AppendMenuW(menu, flags, Scan, Localize(L"scan_library").c_str());
+        AppendMenuW(menu, flags, CancelScan, Localize(L"stop_scan").c_str());
 
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, IDM_PLUGINS, Localize(L"plugins_action").c_str());
@@ -452,16 +452,6 @@ void MainWindow::ShowTrackMenu(POINT point, bool keyboard) {
 }
 
 LRESULT MainWindow::OnFolders(WORD, WORD, HWND, BOOL&) {
-    try {
-        /* the modal dialog can dispatch a tab change. keep its original library alive. */
-        auto& context = *this->session.musikcore;
-        auto target = this->connections->ActiveIsLocal() ? context.GetLibrary() : context.GetDefaultLocalLibrary();
-        if (target) {
-            ManageDirectories(this->m_hWnd, context, *target);
-        }
-    }
-    catch (const api::Error& error) {
-        this->Report(error.Result());
-    }
+    this->ShowLocalLibraries(this->connections->Active());
     return 0;
 }

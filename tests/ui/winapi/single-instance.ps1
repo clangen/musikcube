@@ -24,6 +24,52 @@ public static class PlayerWindow {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, int message, int command, int data);
 
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern IntPtr SendMessageW(IntPtr window, int message, int value, string text);
+
+    public static void CheckLibraryNameEdit(int pid, IntPtr dialog) {
+        const int NewLibrary = 2311, Name = 2002, LibraryList = 2309;
+        const int Click = 0xf5, SetText = 0xc, KeyDown = 0x100, Enter = 13;
+        SendMessageW(GetDlgItem(dialog, NewLibrary), Click, 0, null);
+        var edit = GetDlgItem(dialog, Name);
+        SendMessageW(edit, SetText, 0, "Test library");
+
+        /* Enter should return focus to the list without applying the draft. */
+        var list = GetDlgItem(dialog, LibraryList);
+        const uint Hide = 0x8003, Focus = 0x8005;
+        bool done = false, accepted = false;
+        WinEvent changed = delegate(IntPtr hook, uint kind, IntPtr window, int obj, int child, uint thread, uint time) {
+            if (kind == Focus && window == list) {
+                accepted = done = true;
+            }
+            if (kind == Hide && window == dialog) {
+                done = true;
+            }
+        };
+        var listener = SetWinEventHook(Hide, Focus, IntPtr.Zero, changed, pid, 0, 0);
+        if (listener == IntPtr.Zero) {
+            throw new Exception("Could not observe name edit");
+        }
+        try {
+            using (var deadline = new Timer { Interval = 3000 }) {
+                deadline.Tick += (sender, args) => done = true;
+                deadline.Start();
+                PostMessageW(edit, KeyDown, Enter, 1);
+                while (!done && WaitMessage()) {
+                    Application.DoEvents();
+                }
+            }
+            if (!IsWindowVisible(dialog)) {
+                throw new Exception("Enter in the library name closed the dialog");
+            }
+            if (!accepted) {
+                throw new Exception("Enter did not return focus to the library list");
+            }
+        } finally {
+            UnhookWinEvent(listener);
+            GC.KeepAlive(changed);
+        }
+    }
+
     // wait for the requested window state, including the end of the close-to-tray fade.
     private delegate void WinEvent(IntPtr hook, uint kind, IntPtr window, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEvent callback, int pid, uint thread, uint flags);
@@ -31,15 +77,15 @@ public static class PlayerWindow {
 
     [DllImport("user32.dll")] private static extern bool WaitMessage();
 
-    public static IntPtr WaitForFrame(int pid, bool visible, bool folders = false) {
+    public static IntPtr WaitForFrame(int pid, bool visible, bool localLibraries = false) {
         bool done = false;
         using (var deadline = new Timer { Interval = 12000 }) {
             Func<IntPtr> ready = () => {
                 var frame = Find(pid);
-                if (folders && frame != IntPtr.Zero) {
+                if (localLibraries && frame != IntPtr.Zero) {
                     var dialog = GetLastActivePopup(frame);
-                    const int StopScan = 2805;
-                    if (GetDlgItem(dialog, StopScan) == IntPtr.Zero) return IntPtr.Zero;
+                    const int OpenLibrary = 2804;
+                    if (GetDlgItem(dialog, OpenLibrary) == IntPtr.Zero) return IntPtr.Zero;
                     frame = dialog;
                 }
                 return frame != IntPtr.Zero && IsWindowVisible(frame) == visible ? frame : IntPtr.Zero;
@@ -164,11 +210,12 @@ try {
     # A dialog owned by the player should receive focus on a later launch.
     Assert-Redirected (Start-TestPlayer '--indexer')
     $dialog = [PlayerWindow]::WaitForFrame($first.Id, $true, $true)
-    if ($dialog -eq [IntPtr]::Zero) { throw "Missing Music Folders dialog" }
+    if ($dialog -eq [IntPtr]::Zero) { throw "Missing Local Libraries dialog" }
     $launcher.Activate()
     [Windows.Forms.Application]::DoEvents()
     Assert-Redirected (Start-TestPlayer)
     if ([PlayerWindow]::GetForegroundWindow() -ne $dialog) { throw "Dialog did not take foreground" }
+    [PlayerWindow]::CheckLibraryNameEdit($first.Id, $dialog)
     # WM_COMMAND, IDCANCEL
     [PlayerWindow]::PostMessageW($dialog, 0x111, 2, 0) | Out-Null
     Stop-TestPlayer $first

@@ -324,6 +324,7 @@ private:
     void ShowLibraryTabMenu(LibraryId id);
     void MoveLibraryTab(int from, int to);
     void EnableLibraryControls(bool enabled);
+    void ShowLocalLibraries(LibraryId selected);
     void ShowConnections(LibraryId selected);
     void ConnectionError(LibraryId id, const std::wstring& message);
     LRESULT OnLibraryChoice(int, LPNMHDR, BOOL&);

@@ -1,7 +1,7 @@
 #include "app/dialogs/dialog-layout.h"
 #include "resources/resources.h"
 #include "shared/controls/dialog-input.h"
-#include "shared/controls/list-view.h"
+#include "library-list.h"
 #include "shared/theme/caption-theme.h"
 #include "shared/layout/window-placement.h"
 #include "localization.h"
@@ -70,18 +70,7 @@ namespace {
             }
 
             if (message == WM_NOTIFY) {
-                auto* header = reinterpret_cast<NMHDR*>(l);
-                if (header->idFrom != IDC_SERVER_LIST) {
-                    return FALSE;
-                }
-                if (header->code == NM_CUSTOMDRAW) {
-                    const auto result = wtl::ListView::DrawCheckList(*reinterpret_cast<NMCUSTOMDRAW*>(l));
-                    SetWindowLongPtrW(window, DWLP_MSGRESULT, result);
-                    return TRUE;
-                }
-                if (!editor->loading && header->code == LVN_ITEMCHANGED) {
-                    editor->RowChanged(*reinterpret_cast<NMLISTVIEW*>(l));
-                }
+                return editor->libraries.Notify(l);
             }
             else if (!editor->loading && message == WM_COMMAND) {
                 return editor->Command(LOWORD(w), HIWORD(w));
@@ -95,7 +84,6 @@ namespace {
     private:
         void Initialize(HWND window) {
             dialog = window;
-            list = GetDlgItem(dialog, IDC_SERVER_LIST);
             LocalizeDialog(dialog);
             wtl::ApplyCaptionTheme(dialog);
             SendDlgItemMessageW(dialog, IDC_SERVER_NAME, EM_SETCUEBANNER, FALSE,
@@ -120,59 +108,14 @@ namespace {
 
             DialogLayout::Connections(dialog);
             wtl::CenterDialog(dialog);
-            ListView_SetExtendedListViewStyle(list, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT);
-            LVCOLUMNW column {};
-            column.mask = LVCF_WIDTH;
-            ListView_InsertColumn(list, 0, &column);
-            serverList.Attach(list);
-            serverList.FillColumn(0);
-
+            this->libraries.Attach(dialog, [this](int row) {
+                this->LoadRow(row);
+            });
             if (this->settings.remotes.empty()) {
-                Add();
+                this->Add();
             }
             else {
-                const auto* initial = FindServer(this->settings.remotes, selected);
-                Populate(initial ? static_cast<int>(initial - this->settings.remotes.data()) : 0);
-            }
-        }
-
-        void Populate(int index) {
-            loading = true;
-            ListView_DeleteAllItems(list);
-
-            for (int i = 0; i < static_cast<int>(this->settings.remotes.size()); ++i) {
-                auto title = wtl::Wide(this->settings.remotes[i].Title());
-                LVITEMW item {};
-                item.mask = LVIF_TEXT;
-                item.iItem = i;
-                item.pszText = title.data();
-                ListView_InsertItem(list, &item);
-                ListView_SetCheckState(list, i, this->settings.IsOpen(this->settings.remotes[i].id));
-            }
-
-            if (index >= 0) {
-                constexpr UINT state = LVIS_SELECTED | LVIS_FOCUSED;
-                ListView_SetItemState(list, index, state, state);
-                ListView_EnsureVisible(list, index, FALSE);
-            }
-
-            LoadRow(index);
-        }
-
-        void RowChanged(const NMLISTVIEW& change) {
-            const int row = change.iItem;
-            if (row < 0 || row >= static_cast<int>(this->settings.remotes.size()) || !(change.uChanged & LVIF_STATE)) {
-                return;
-            }
-
-            const UINT changed = change.uOldState ^ change.uNewState;
-            if (changed & LVIS_STATEIMAGEMASK) {
-                this->settings.SetOpen(this->settings.remotes[row].id, ListView_GetCheckState(this->list, row) != FALSE);
-                ListView_SetItemState(list, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-            }
-
-            if ((changed & LVIS_SELECTED) && (change.uNewState & LVIS_SELECTED)) {
-                LoadRow(row);
+                this->libraries.Populate(this->libraries.RowFor(this->selected));
             }
         }
 
@@ -212,7 +155,7 @@ namespace {
 
         void EnableFields() {
             const bool available = current >= 0;
-            for (int id : { IDC_SERVER_NAME, IDC_SERVER_PLAYBACK, IDC_SERVER_REMOVE }) {
+            for (int id : { IDC_SERVER_NAME, IDC_SERVER_PLAYBACK, IDC_LIBRARY_REMOVE }) {
                 EnableWindow(GetDlgItem(dialog, id), available);
             }
 
@@ -236,13 +179,10 @@ namespace {
 
         bool Validate() {
             auto problem = ValidateServers(this->settings.remotes);
-            for (const auto& server : this->settings.remotes) {
-                if (this->settings.TitleInUse(server.Title(), server.id)) {
-                    problem = L"Library names must be unique.";
-                    break;
-                }
+            if (problem.empty()) {
+                problem = this->libraries.ValidateNames();
             }
-            DialogLayout::Message(dialog, problem, IDC_SERVER_MESSAGE);
+            DialogLayout::Message(this->dialog, problem, IDC_SERVER_MESSAGE);
             EnableWindow(GetDlgItem(dialog, IDOK), problem.empty());
             return problem.empty();
         }
@@ -276,8 +216,7 @@ namespace {
                 loading = false;
             }
 
-            auto title = wtl::Wide(s.Title());
-            ListView_SetItemText(list, current, 0, title.data());
+            this->libraries.UpdateTitle(this->current);
             EnableFields();
             Validate();
         }
@@ -288,13 +227,13 @@ namespace {
             this->settings.SetOpen(profile.id, true);
             profile.host = "localhost";
             this->settings.remotes.push_back(std::move(profile));
-            Populate(static_cast<int>(this->settings.remotes.size()) - 1);
+            this->libraries.Populate(static_cast<int>(this->settings.remotes.size()) - 1);
             SetFocus(GetDlgItem(dialog, IDC_SERVER_NAME));
         }
 
         void Remove() {
             const auto prompt = Localize(L"remove_connection") + L"\n\n" + wtl::Wide(this->settings.remotes[current].Title());
-            if (MessageBoxW(dialog, prompt.c_str(), Localize(L"connections").c_str(),
+            if (MessageBoxW(dialog, prompt.c_str(), Localize(L"remote_libraries").c_str(),
                     MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
             {
                 return;
@@ -302,17 +241,17 @@ namespace {
 
             this->settings.SetOpen(this->settings.remotes[this->current].id, false);
             this->settings.remotes.erase(this->settings.remotes.begin() + this->current);
-            Populate(std::min(current, static_cast<int>(this->settings.remotes.size()) - 1));
+            this->libraries.Populate(std::min(current, static_cast<int>(this->settings.remotes.size()) - 1));
         }
 
         INT_PTR Command(int id, int event) {
             if (id == IDCANCEL || (id == IDOK && Validate())) {
                 EndDialog(dialog, id);
             }
-            else if (id == IDC_SERVER_NEW) {
+            else if (id == IDC_LIBRARY_NEW) {
                 Add();
             }
-            else if (current >= 0 && id == IDC_SERVER_REMOVE) {
+            else if (current >= 0 && id == IDC_LIBRARY_REMOVE) {
                 Remove();
             }
             else if (current >= 0 && (event == EN_CHANGE || event == BN_CLICKED || event == CBN_SELCHANGE)) {
@@ -328,8 +267,7 @@ namespace {
         const Servers& original;
         LibraryId selected;
         HWND dialog = nullptr;
-        HWND list = nullptr;
-        wtl::ListView serverList;
+        LibraryList libraries { this->settings, LibraryList::Kind::Remote };
         int current = -1;
         bool loading = true;
     };

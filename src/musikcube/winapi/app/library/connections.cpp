@@ -40,16 +40,88 @@ api::Library& Connections::OpenLocalLibrary(LibraryId id) {
     }
     for (const auto& local : this->saved.locals) {
         if (local.id == id) {
-            auto view = local.Open(this->context);
-            for (const auto& existing : this->locals) {
-                if (view.SameLibrary(existing.second)) {
-                    throw api::Error(MC_ERROR_INVALID_ARGUMENT);
-                }
-            }
-            return this->locals.emplace(id, std::move(view)).first->second;
+            return this->locals.emplace(id, this->OpenLocalView(local)).first->second;
         }
     }
     throw api::Error(MC_ERROR_NOT_FOUND);
+}
+
+api::Library Connections::OpenLocalView(const musik::cube::SavedLocalLibrary& local) {
+    auto view = local.Open(this->context);
+    for (const auto& existing : this->locals) {
+        if (view.SameLibrary(existing.second)) {
+            throw api::Error(MC_ERROR_INVALID_ARGUMENT);
+        }
+    }
+    return view;
+}
+
+std::vector<std::string> Connections::LocalFolders(LibraryId id) {
+    return this->OpenLocalLibrary(id).IndexerPaths(this->context);
+}
+
+mc_result Connections::SetLocalFolders(LibraryId id, const std::vector<std::string>& paths) {
+    try {
+        return this->OpenLocalLibrary(id).SetIndexerPaths(this->context, paths);
+    }
+    catch (const api::Error& error) {
+        return error.Result();
+    }
+}
+
+void Connections::SaveTabs(LibrarySettings& draft) {
+    /* an already checked tab may have failed to open at startup. verify
+    the fallback before hiding the current tab. new views are staged separately. */
+    if (!draft.IsOpen(this->active) && !draft.IsOpen(DefaultLocalLibrary) && !draft.order.empty() &&
+        this->saved.IsOpen(draft.order.front()) && this->saved.IsLocal(draft.order.front()))
+    {
+        this->OpenLocalLibrary(draft.order.front());
+    }
+    draft.selected = this->active;
+    Check(draft.Save());
+}
+
+void Connections::ApplyLocalLibraries(LibrarySettings& draft) {
+    /* open additions even if unchecked. after saving, the database must
+    exist and subsequent opens must never create a missing database. */
+    std::map<LibraryId, api::Library> opened;
+    for (const auto& local : draft.locals) {
+        const bool added = !this->saved.IsLocal(local.id);
+        const bool reopening = draft.IsOpen(local.id) && !this->saved.IsOpen(local.id);
+        if (this->locals.count(local.id) || (!added && !reopening)) {
+            continue;
+        }
+        auto view = this->OpenLocalView(local);
+        for (const auto& other : opened) {
+            if (view.SameLibrary(other.second)) {
+                throw api::Error(MC_ERROR_INVALID_ARGUMENT);
+            }
+        }
+        opened.emplace(local.id, std::move(view));
+    }
+
+    /* a failed save must leave the live tabs and their identities intact. */
+    this->SaveTabs(draft);
+    this->saved = draft;
+    this->locals.merge(opened);
+    for (auto it = this->locals.begin(); it != this->locals.end();) {
+        if (this->saved.IsLocal(it->first)) {
+            ++it;
+            continue;
+        }
+        const auto result = it->second.CancelScan(this->context);
+        if (result != MC_OK) {
+            this->failure(it->first, wtl::Wide(api::Error(result).what()));
+        }
+        it = this->locals.erase(it);
+    }
+
+    if (!this->saved.IsOpen(this->active)) {
+        this->Select(this->saved.selected);
+    }
+    else {
+        this->tabsChanged();
+    }
 }
 
 bool Connections::IsOpen(LibraryId id) const {
@@ -168,8 +240,7 @@ void Connections::Apply(LibrarySettings draft) {
         throw std::runtime_error(wtl::Utf8(error));
     }
 
-    draft.selected = this->active;
-    Check(draft.Save());
+    this->SaveTabs(draft);
 
     // Names and playback preferences can change without reconnecting.
     // Retire changed sessions before creating replacements under the same ID.
@@ -505,13 +576,18 @@ void Connections::Move(LibraryId id, LibraryId destination) {
 }
 
 void Connections::Close(LibraryId id) {
-    if (id == DefaultLocalLibrary) {
+    if (!this->saved.IsOpen(id) || (id == DefaultLocalLibrary && this->saved.order.size() == 1)) {
         return;
     }
 
     auto draft = this->saved;
     draft.SetOpen(id, false);
-    this->Apply(std::move(draft));
+    if (draft.IsLocal(id)) {
+        this->ApplyLocalLibraries(draft);
+    }
+    else {
+        this->Apply(std::move(draft));
+    }
 }
 
 void Connections::Disconnected(LibraryId id, std::wstring detail) {

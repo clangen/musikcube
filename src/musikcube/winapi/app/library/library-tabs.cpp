@@ -1,4 +1,5 @@
 #include "app/main-window.h"
+#include "app/dialogs/dialogs.h"
 #include "shared/theme/menu.h"
 
 void MainWindow::SyncLibraryTabs() {
@@ -24,7 +25,7 @@ void MainWindow::SyncLibraryTabs() {
         }
 
         if (id == DefaultLocalLibrary) {
-            items.push_back({ Localize(L"local"), L"computer" });
+            items.push_back({ Localize(L"local"), L"computer", order.size() > 1 });
             continue;
         }
 
@@ -33,7 +34,7 @@ void MainWindow::SyncLibraryTabs() {
         if (!profile) {
             for (const auto& local : saved.locals) {
                 if (local.id == id) {
-                    items.push_back({ wtl::Wide(local.name), L"computer" });
+                    items.push_back({ wtl::Wide(local.name), L"computer", true });
                     break;
                 }
             }
@@ -145,6 +146,15 @@ void MainWindow::ConnectionError(LibraryId id, const std::wstring& message) {
     status.SetWindowText(message.c_str());
 }
 
+void MainWindow::ShowLocalLibraries(LibraryId selected) {
+    if (this->editingConnections || this->closing) {
+        return;
+    }
+    this->editingConnections = true;
+    EditLocalLibraries(this->m_hWnd, *this->connections, selected);
+    this->editingConnections = false;
+}
+
 void MainWindow::ShowConnections(LibraryId selected) {
     if (editingConnections || closing) {
         return;
@@ -225,23 +235,28 @@ LRESULT MainWindow::OnCollection(WORD, WORD command, HWND, BOOL&) {
 
 void MainWindow::ShowLibraryTabMenu(LibraryId id) {
     const auto* profile = FindServer(connections->Settings().remotes, id);
-    if (!profile) {
-        return;
-    }
-    enum { Disconnect = 1, Reconnect, TogglePlayback, Edit };
+    enum TabAction { Disconnect = 1, Reconnect, TogglePlayback, Edit, CloseTab };
     POINT point {};
     GetCursorPos(&point);
     HMENU menu = CreatePopupMenu();
-    if (connections->IsOpen(id)) {
-        AppendMenuW(menu, MF_STRING, Disconnect, Localize(L"disconnect_action").c_str());
+    if (profile) {
+        if (this->connections->IsOpen(id)) {
+            AppendMenuW(menu, MF_STRING, Disconnect, Localize(L"disconnect_action").c_str());
+        }
+        else {
+            AppendMenuW(menu, MF_STRING, Reconnect, Localize(L"reconnect").c_str());
+        }
+        const auto* action = profile->controlPlayback ? L"stream_to_computer" : L"control_playback_on_server";
+        AppendMenuW(menu, MF_STRING, TogglePlayback, Localize(action).c_str());
+        AppendMenuW(menu, MF_STRING, Edit, Localize(L"edit_connection").c_str());
     }
     else {
-        AppendMenuW(menu, MF_STRING, Reconnect, Localize(L"reconnect").c_str());
+        AppendMenuW(menu, MF_STRING, Edit, Localize(L"edit_library").c_str());
+        if (id != DefaultLocalLibrary || this->libraryTabs.size() > 1) {
+            AppendMenuW(menu, MF_STRING, CloseTab, Localize(L"close_tab_action").c_str());
+        }
     }
-    const auto* action = profile->controlPlayback ? L"stream_to_computer" : L"control_playback_on_server";
-    AppendMenuW(menu, MF_STRING, TogglePlayback, Localize(action).c_str());
-    AppendMenuW(menu, MF_STRING, Edit, Localize(L"edit_connection").c_str());
-    const auto command = wtl::Theme::TrackMenu(menu, TPM_RETURNCMD, point.x, point.y, m_hWnd);
+    const auto command = wtl::Theme::TrackMenu(menu, TPM_RETURNCMD, point.x, point.y, this->m_hWnd);
     DestroyMenu(menu);
 
     try {
@@ -254,8 +269,14 @@ void MainWindow::ShowLibraryTabMenu(LibraryId id) {
         else if (command == TogglePlayback) {
             connections->ToggleServerPlayback(id);
         }
+        else if (command == CloseTab) {
+            this->PostMessage(CloseLibraryTab, id);
+        }
+        else if (command == Edit && this->connections->Settings().IsLocal(id)) {
+            this->ShowLocalLibraries(id);
+        }
         else if (command == Edit) {
-            ShowConnections(id);
+            this->ShowConnections(id);
         }
     }
     catch (const std::exception& error) {
@@ -266,14 +287,22 @@ void MainWindow::ShowLibraryTabMenu(LibraryId id) {
 LRESULT MainWindow::OnCloseLibraryTab(UINT, WPARAM value, LPARAM, BOOL&) {
     const auto id = static_cast<LibraryId>(value);
     const auto* profile = FindServer(connections->Settings().remotes, id);
-    if (!profile || !this->connections->Settings().IsOpen(id)) {
+    const auto& settings = this->connections->Settings();
+    if (!settings.IsOpen(id) || (id == DefaultLocalLibrary && settings.order.size() == 1)) {
         return 0;
     }
 
-    const auto title = Localize(L"connections");
-    const auto prompt = Localize(L"close_connection") + L" \u201c" + wtl::Wide(profile->Title()) + L"\u201d?";
+    const auto title = Localize(profile ? L"remote_libraries" : L"local_libraries");
+    auto name = profile ? wtl::Wide(profile->Title()) : Localize(L"local");
+    for (const auto& local : settings.locals) {
+        if (local.id == id) {
+            name = wtl::Wide(local.name);
+            break;
+        }
+    }
+    const auto prompt = Localize(L"close_connection") + L" \u201c" + name + L"\u201d?";
     const auto closeTab = Localize(L"close_tab_action");
-    const auto detail = Localize(L"close_tab_detail");
+    const auto detail = Localize(profile ? L"close_tab_detail" : L"close_local_detail");
     const TASKDIALOG_BUTTON button { IDYES, closeTab.c_str() };
     TASKDIALOGCONFIG dialog { sizeof(dialog) };
     dialog.hwndParent = m_hWnd;

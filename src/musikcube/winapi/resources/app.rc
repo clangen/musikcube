@@ -63,7 +63,7 @@ BEGIN
 END
 IDI_MUSIKCUBE ICON "icons/musikCube.ico"
 
-#include "folders.rcinc"
+#include "local-libraries.rcinc"
 #include "smart-playlist.rcinc"
 
 #include "uri.rcinc"

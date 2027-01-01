@@ -79,9 +79,17 @@ namespace {
             assert(preset.right < Bounds(dialog, IDC_EQ_RESET).left);
             assert(SendDlgItemMessageW(dialog, IDC_EQ_PRESET, CB_GETDROPPEDWIDTH, 0, 0) > preset.right - preset.left);
         }
-        else if (resource == IDD_FOLDERS) {
-            DialogLayout::Folders(dialog);
-            assert(Bounds(dialog, IDC_STOP_SCAN).right < Bounds(dialog, IDOK).left);
+        else if (resource == IDD_LOCAL_LIBRARIES) {
+            DialogLayout::LocalLibraries(dialog);
+            assert(Bounds(dialog, IDC_LIBRARY_LIST).right < Bounds(dialog, IDC_NAME_LABEL).left);
+            assert(Bounds(dialog, IDC_NAME_LABEL).right < Bounds(dialog, IDC_NAME).left);
+            assert(Bounds(dialog, IDC_LIBRARY_NEW).right < Bounds(dialog, IDC_LIBRARY_OPEN).left);
+            assert(Bounds(dialog, IDC_LIBRARY_OPEN).right < Bounds(dialog, IDC_LIBRARY_REMOVE).left);
+            assert(Bounds(dialog, IDC_LIBRARY_REMOVE).right < Bounds(dialog, IDC_REMOVE_MISSING).left);
+            assert(Bounds(dialog, IDC_ADD_FOLDER).right < Bounds(dialog, IDC_REMOVE_FOLDER).left);
+            assert(Bounds(dialog, IDC_REMOVE_FOLDER).bottom < Bounds(dialog, IDC_SCAN_STARTUP).top);
+            assert(Bounds(dialog, IDC_MESSAGE).right < Bounds(dialog, IDCANCEL).left);
+            assert(Bounds(dialog, IDCANCEL).right < Bounds(dialog, IDOK).left);
             assert(Bounds(dialog, IDOK).right == Bounds(dialog, IDC_FOLDER_LIST).right);
         }
         else if (resource == IDD_URI) {
@@ -169,7 +177,7 @@ int main() {
     for (const auto& locale : locales) {
         assert(api::SelectLocale(locale) == MC_OK);
         for (auto resource : { IDD_AUDIO, IDD_SERVER, IDD_SERVER_SETTINGS, IDD_EQUALIZER, IDD_SMART_PLAYLIST, IDD_URI,
-                 IDD_NAME, IDD_FOLDERS, IDD_APPEARANCE, IDD_PLUGINS })
+                 IDD_NAME, IDD_LOCAL_LIBRARIES, IDD_APPEARANCE, IDD_PLUGINS })
         {
             CheckDialog(resource, locale);
         }
@@ -183,5 +191,10 @@ int main() {
     CheckDialog(IDD_SMART_PLAYLIST, "long", IDC_LIMIT);
     CheckDialog(IDD_EQUALIZER, "long", IDC_ENABLE);
     CheckDialog(IDD_NAME, "long", IDOK);
+    CheckDialog(IDD_LOCAL_LIBRARIES, "long", IDC_LIBRARY_OPEN);
+    CheckDialog(IDD_LOCAL_LIBRARIES, "long", IDC_REMOVE_MISSING);
+    CheckDialog(IDD_LOCAL_LIBRARIES, "long", IDC_NAME_LABEL);
+    CheckDialog(IDD_LOCAL_LIBRARIES, "long", IDCANCEL);
+    CheckDialog(IDD_SERVER, "long", IDC_LIBRARY_LIST_LABEL);
     std::filesystem::remove_all(directory);
 }

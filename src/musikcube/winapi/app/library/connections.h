@@ -19,6 +19,9 @@ public:
     void Restore(const std::wstring& host = {});
     void OpenHost(const std::wstring& host);
     void Apply(LibrarySettings draft);
+    void ApplyLocalLibraries(LibrarySettings& draft);
+    std::vector<std::string> LocalFolders(LibraryId id);
+    mc_result SetLocalFolders(LibraryId id, const std::vector<std::string>& paths);
     void Select(LibraryId id);
     void Close(LibraryId id);
     void ToggleServerPlayback(LibraryId id);
@@ -48,11 +51,13 @@ private:
     };
 
     enum class Selection { Background, WhenConnected, Immediate };
+    void SaveTabs(LibrarySettings& draft);
     void SaveHost(const std::wstring& host);
     void Open(const Server& profile, Selection selection);
     void Activate(LibraryId id);
     void UseDefaultLocalLibrary();
     musik::core::api::Library& OpenLocalLibrary(LibraryId id);
+    musik::core::api::Library OpenLocalView(const musik::cube::SavedLocalLibrary& local);
     void Remove(LibraryId id);
     void Disconnected(LibraryId id, std::wstring detail);
     void Failed(LibraryId id, std::wstring detail);

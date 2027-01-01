@@ -13,7 +13,7 @@ namespace DialogLayout {
     void Connections(HWND dialog);
     void SmartPlaylist(HWND dialog, const std::wstring& refresh);
     void Audio(HWND dialog);
-    void Folders(HWND dialog);
+    void LocalLibraries(HWND dialog);
     void Uri(HWND dialog);
     void Message(HWND dialog, const std::wstring& text, int id);
     void Equalizer(HWND dialog, int minimumWidth = 0);

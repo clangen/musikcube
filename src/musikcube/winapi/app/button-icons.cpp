@@ -1,4 +1,5 @@
 #include "button-icons.h"
+#include "app/settings/localization.h"
 #include "shared/drawing/icon-cache.h"
 #include <commctrl.h>
 
@@ -6,8 +7,9 @@ void ButtonIcons::Attach(HWND parent, std::array<HWND, Count> handles) {
     buttons = handles;
     HWND tips = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP, CW_USEDEFAULT,
         CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+    const auto remote = Localize(L"remote_libraries") + L" (Ctrl+Shift+K)";
     const wchar_t* labels[] { L"Settings", L"Equalizer", L"Visualizers", L"Shuffle", L"Repeat", L"Mute / unmute",
-        L"Previous track", L"Play / pause", L"Stop", L"Next track", L"Connections (Ctrl+Shift+K)" };
+        L"Previous track", L"Play / pause", L"Stop", L"Next track", remote.c_str() };
     for (size_t i = 0; i < buttons.size(); ++i) {
         TOOLINFOW tool { sizeof(tool) };
         tool.hwnd = parent;
