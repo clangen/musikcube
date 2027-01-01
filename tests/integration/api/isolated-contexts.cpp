@@ -636,17 +636,8 @@ namespace {
                     &settings) == MC_OK,
             "could not read library settings");
         mc_saved_local_library entries[] {
-            {
-                .id = 1,
-                .name = "Offline",
-                .directory = path.c_str(),
-                .options = {},
-            },
-            {
-                .id = 2,
-                .name = "Duplicate",
-                .options = MC_LOCAL_LIBRARY_OPTIONS_DEFAULT,
-            },
+            { 1, "Offline", path.c_str(), {} },
+            { 2, "Duplicate", nullptr, MC_LOCAL_LIBRARY_OPTIONS_DEFAULT },
         };
         settings.locals = entries;
         settings.local_count = 1;
