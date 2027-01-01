@@ -21,6 +21,7 @@ target_link_libraries(musikcube-cmd PRIVATE pdcurses_console)
 
 foreach(target musikcube musikcube-cmd)
   target_compile_features(${target} PRIVATE cxx_std_20)
+  target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
   windows_project_sources(${target})
 
   target_include_directories(${target} PRIVATE . cursespp)
