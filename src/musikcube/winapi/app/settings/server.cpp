@@ -51,11 +51,10 @@ namespace {
     // in this copy until Apply, including changes made before switching rows.
     class Editor {
     public:
-        Editor(const Servers& profiles, ServerId selected, ServerId nextId)
-        : draft(profiles)
-        , original(profiles)
-        , selected(selected)
-        , nextId(nextId) {}
+        Editor(const LibrarySettings& settings, LibraryId selected)
+        : settings(settings)
+        , original(settings.remotes)
+        , selected(selected) {}
 
         static INT_PTR CALLBACK DialogProc(HWND window, UINT message, WPARAM w, LPARAM l) {
             if (message == WM_INITDIALOG) {
@@ -91,7 +90,7 @@ namespace {
             return FALSE;
         }
 
-        Servers draft;
+        LibrarySettings settings;
 
     private:
         void Initialize(HWND window) {
@@ -128,12 +127,12 @@ namespace {
             serverList.Attach(list);
             serverList.FillColumn(0);
 
-            if (draft.empty()) {
+            if (this->settings.remotes.empty()) {
                 Add();
             }
             else {
-                const auto* initial = FindServer(draft, selected);
-                Populate(initial ? static_cast<int>(initial - draft.data()) : 0);
+                const auto* initial = FindServer(this->settings.remotes, selected);
+                Populate(initial ? static_cast<int>(initial - this->settings.remotes.data()) : 0);
             }
         }
 
@@ -141,14 +140,14 @@ namespace {
             loading = true;
             ListView_DeleteAllItems(list);
 
-            for (int i = 0; i < static_cast<int>(draft.size()); ++i) {
-                auto title = wtl::Wide(draft[i].Title());
+            for (int i = 0; i < static_cast<int>(this->settings.remotes.size()); ++i) {
+                auto title = wtl::Wide(this->settings.remotes[i].Title());
                 LVITEMW item {};
                 item.mask = LVIF_TEXT;
                 item.iItem = i;
                 item.pszText = title.data();
                 ListView_InsertItem(list, &item);
-                ListView_SetCheckState(list, i, draft[i].showTab);
+                ListView_SetCheckState(list, i, this->settings.IsOpen(this->settings.remotes[i].id));
             }
 
             if (index >= 0) {
@@ -162,13 +161,13 @@ namespace {
 
         void RowChanged(const NMLISTVIEW& change) {
             const int row = change.iItem;
-            if (row < 0 || row >= static_cast<int>(draft.size()) || !(change.uChanged & LVIF_STATE)) {
+            if (row < 0 || row >= static_cast<int>(this->settings.remotes.size()) || !(change.uChanged & LVIF_STATE)) {
                 return;
             }
 
             const UINT changed = change.uOldState ^ change.uNewState;
             if (changed & LVIS_STATEIMAGEMASK) {
-                draft[row].showTab = ListView_GetCheckState(list, row) != FALSE;
+                this->settings.SetOpen(this->settings.remotes[row].id, ListView_GetCheckState(this->list, row) != FALSE);
                 ListView_SetItemState(list, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
             }
 
@@ -183,7 +182,7 @@ namespace {
             loading = true;
             current = row;
             const Server empty;
-            const Server& s = row < 0 ? empty : draft[row];
+            const Server& s = row < 0 ? empty : this->settings.remotes[row];
             SetDlgItemTextW(dialog, IDC_SERVER_NAME, wtl::Wide(s.name).c_str());
             SetDlgItemTextW(dialog, IDC_SERVER_HOST, wtl::Wide(s.host).c_str());
             SetDlgItemTextW(dialog, IDC_SERVER_PASSWORD, wtl::Wide(s.password).c_str());
@@ -213,19 +212,22 @@ namespace {
 
         void EnableFields() {
             const bool available = current >= 0;
-            for (int id : { IDC_SERVER_NAME, IDC_SERVER_HOST, IDC_SERVER_PASSWORD, IDC_METADATA_PORT, IDC_AUDIO_PORT,
-                     IDC_SERVER_TLS, IDC_SERVER_PLAYBACK, IDC_SERVER_REMOVE })
-            {
+            for (int id : { IDC_SERVER_NAME, IDC_SERVER_PLAYBACK, IDC_SERVER_REMOVE }) {
                 EnableWindow(GetDlgItem(dialog, id), available);
             }
 
-            EnableWindow(GetDlgItem(dialog, IDC_ALLOW_UNTRUSTED), available && draft[current].tls);
+            /* a local server uses the plugin's live endpoint and credentials. */
+            const bool endpoint = available && !this->settings.remotes[this->current].connectLocal;
+            for (int id : { IDC_SERVER_HOST, IDC_SERVER_PASSWORD, IDC_METADATA_PORT, IDC_AUDIO_PORT, IDC_SERVER_TLS }) {
+                EnableWindow(GetDlgItem(this->dialog, id), endpoint);
+            }
+            EnableWindow(GetDlgItem(dialog, IDC_ALLOW_UNTRUSTED), endpoint && this->settings.remotes[current].tls);
 
             // Server playback bypasses local streaming. Disable the choices
             // without clearing the user's preferred encoder or lossy bitrate.
-            const bool streaming = available && !draft[current].controlPlayback;
-            const bool encoding = streaming && draft[current].transcodeMode != MC_REMOTE_TRANSCODE_ORIGINAL;
-            const bool lossless = available && draft[current].encoder == MC_REMOTE_TRANSCODER_FLAC;
+            const bool streaming = available && !this->settings.remotes[current].controlPlayback;
+            const bool encoding = streaming && this->settings.remotes[current].transcodeMode != MC_REMOTE_TRANSCODE_ORIGINAL;
+            const bool lossless = available && this->settings.remotes[current].encoder == MC_REMOTE_TRANSCODER_FLAC;
             EnableWindow(GetDlgItem(dialog, IDC_STREAMING_MODE), streaming);
             EnableWindow(GetDlgItem(dialog, IDC_STREAMING_ENCODER), encoding);
             EnableWindow(GetDlgItem(dialog, IDC_STREAMING_BITRATE), encoding && !lossless);
@@ -233,14 +235,20 @@ namespace {
         }
 
         bool Validate() {
-            const auto problem = ValidateServers(draft);
+            auto problem = ValidateServers(this->settings.remotes);
+            for (const auto& server : this->settings.remotes) {
+                if (this->settings.TitleInUse(server.Title(), server.id)) {
+                    problem = L"Library names must be unique.";
+                    break;
+                }
+            }
             DialogLayout::Message(dialog, problem, IDC_SERVER_MESSAGE);
             EnableWindow(GetDlgItem(dialog, IDOK), problem.empty());
             return problem.empty();
         }
 
         void ReadFields() {
-            auto& s = draft[current];
+            auto& s = this->settings.remotes[current];
             const Server previous = s;
             s.name = wtl::Utf8(Trim(wtl::DialogText(dialog, IDC_SERVER_NAME)));
             s.host = wtl::Utf8(Trim(wtl::DialogText(dialog, IDC_SERVER_HOST)));
@@ -276,23 +284,25 @@ namespace {
 
         void Add() {
             Server profile;
-            profile.id = nextId++;
+            profile.id = this->settings.NextId();
+            this->settings.SetOpen(profile.id, true);
             profile.host = "localhost";
-            draft.push_back(std::move(profile));
-            Populate(static_cast<int>(draft.size()) - 1);
+            this->settings.remotes.push_back(std::move(profile));
+            Populate(static_cast<int>(this->settings.remotes.size()) - 1);
             SetFocus(GetDlgItem(dialog, IDC_SERVER_NAME));
         }
 
         void Remove() {
-            const auto prompt = Localize(L"remove_connection") + L"\n\n" + wtl::Wide(draft[current].Title());
+            const auto prompt = Localize(L"remove_connection") + L"\n\n" + wtl::Wide(this->settings.remotes[current].Title());
             if (MessageBoxW(dialog, prompt.c_str(), Localize(L"connections").c_str(),
                     MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
             {
                 return;
             }
 
-            draft.erase(draft.begin() + current);
-            Populate(std::min(current, static_cast<int>(draft.size()) - 1));
+            this->settings.SetOpen(this->settings.remotes[this->current].id, false);
+            this->settings.remotes.erase(this->settings.remotes.begin() + this->current);
+            Populate(std::min(current, static_cast<int>(this->settings.remotes.size()) - 1));
         }
 
         INT_PTR Command(int id, int event) {
@@ -316,8 +326,7 @@ namespace {
         }
 
         const Servers& original;
-        ServerId selected;
-        ServerId nextId;
+        LibraryId selected;
         HWND dialog = nullptr;
         HWND list = nullptr;
         wtl::ListView serverList;
@@ -326,12 +335,12 @@ namespace {
     };
 }
 
-std::optional<Servers> EditConnections(HWND parent, const Servers& profiles, ServerId selected, ServerId nextId) {
-    Editor editor(profiles, selected, nextId);
+std::optional<LibrarySettings> EditConnections(HWND parent, const LibrarySettings& settings, LibraryId selected) {
+    Editor editor(settings, selected);
     const auto result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SERVER), parent,
         Editor::DialogProc, reinterpret_cast<LPARAM>(&editor));
     if (result == IDOK) {
-        return std::move(editor.draft);
+        return std::move(editor.settings);
     }
 
     return {};

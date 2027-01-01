@@ -3,7 +3,7 @@
 
 void MainWindow::SyncLibraryTabs() {
     std::vector<wtl::TabStrip::Item> items;
-    const auto& order = connections->TabOrder();
+    const auto& order = connections->Settings().order;
 
     // Explicit close, uncheck and deletion all retire a tab. A network
     // failure keeps it in the order so reconnect can restore its position.
@@ -23,12 +23,22 @@ void MainWindow::SyncLibraryTabs() {
             selected = static_cast<int>(items.size());
         }
 
-        if (id == LocalLibrary) {
+        if (id == DefaultLocalLibrary) {
             items.push_back({ Localize(L"local"), L"computer" });
             continue;
         }
 
-        const auto* profile = FindServer(connections->Profiles(), id);
+        const auto& saved = this->connections->Settings();
+        const auto* profile = FindServer(saved.remotes, id);
+        if (!profile) {
+            for (const auto& local : saved.locals) {
+                if (local.id == id) {
+                    items.push_back({ wtl::Wide(local.name), L"computer" });
+                    break;
+                }
+            }
+            continue;
+        }
         const auto* icon = profile->controlPlayback ? L"network-server" : L"network-live";
         wtl::TabStrip::Item item { wtl::Wide(profile->Title()), icon, true };
         const bool connecting = connections->IsConnecting(id);
@@ -87,7 +97,7 @@ void MainWindow::SelectLibraryTab(int index) {
     }
     catch (const std::exception& error) {
         SyncLibraryTabs();
-        ConnectionError(LocalLibrary, wtl::Wide(error.what()));
+        ConnectionError(DefaultLocalLibrary, wtl::Wide(error.what()));
     }
 }
 
@@ -100,7 +110,7 @@ void MainWindow::MoveLibraryTab(int from, int to) {
         connections->Move(libraryTabs[from], libraryTabs[to]);
     }
     catch (const std::exception& error) {
-        ConnectionError(LocalLibrary, wtl::Wide(error.what()));
+        ConnectionError(DefaultLocalLibrary, wtl::Wide(error.what()));
     }
 }
 
@@ -114,16 +124,16 @@ void MainWindow::RestoreLibrarySelection(const std::wstring& remoteHost) {
         connections->Restore(remoteHost);
     }
     catch (const std::exception& error) {
-        ConnectionError(LocalLibrary, wtl::Wide(error.what()));
+        ConnectionError(DefaultLocalLibrary, wtl::Wide(error.what()));
     }
 }
 
-void MainWindow::ConnectionError(ServerId id, const std::wstring& message) {
-    const auto* profile = FindServer(connections->Profiles(), id);
+void MainWindow::ConnectionError(LibraryId id, const std::wstring& message) {
+    const auto* profile = FindServer(connections->Settings().remotes, id);
     session.activityLog.Append(profile ? wtl::Wide(profile->Title()) + L": " + message : message);
     // Connection callbacks may arrive after another tab was selected. Never
     // open a modal window or replace a different server's status from here.
-    if (id != LocalLibrary) {
+    if (profile) {
         connectionErrors[id] = message;
         SyncLibraryTabs();
         if (id == connections->Active()) {
@@ -135,22 +145,22 @@ void MainWindow::ConnectionError(ServerId id, const std::wstring& message) {
     status.SetWindowText(message.c_str());
 }
 
-void MainWindow::ShowConnections(ServerId selected) {
+void MainWindow::ShowConnections(LibraryId selected) {
     if (editingConnections || closing) {
         return;
     }
 
     editingConnections = true;
-    auto draft = EditConnections(m_hWnd, connections->Profiles(), selected, connections->NextId());
+    auto draft = EditConnections(m_hWnd, connections->Settings(), selected);
     editingConnections = false;
     if (!draft) {
         return;
     }
 
     try {
-        std::vector<ServerId> changedServers;
-        for (const auto& profile : *draft) {
-            const auto* prior = FindServer(connections->Profiles(), profile.id);
+        std::vector<LibraryId> changedServers;
+        for (const auto& profile : draft->remotes) {
+            const auto* prior = FindServer(connections->Settings().remotes, profile.id);
             if (prior && !prior->SameEndpoint(profile)) {
                 changedServers.push_back(profile.id);
             }
@@ -166,8 +176,7 @@ void MainWindow::ShowConnections(ServerId selected) {
         }
 
         for (auto it = connectionErrors.begin(); it != connectionErrors.end();) {
-            const auto* profile = FindServer(connections->Profiles(), it->first);
-            if (!profile || !profile->showTab) {
+            if (!this->connections->Settings().IsOpen(it->first)) {
                 it = connectionErrors.erase(it);
             }
             else {
@@ -176,14 +185,18 @@ void MainWindow::ShowConnections(ServerId selected) {
         }
     }
     catch (const std::exception& failure) {
-        ConnectionError(LocalLibrary, wtl::Wide(failure.what()));
+        ConnectionError(DefaultLocalLibrary, wtl::Wide(failure.what()));
     }
 }
 
 LRESULT MainWindow::OnCollection(WORD, WORD command, HWND, BOOL&) {
     if (command == IDM_LOCAL_LIBRARY) {
-        const auto local = std::find(libraryTabs.begin(), libraryTabs.end(), LocalLibrary);
-        SelectLibraryTab(static_cast<int>(local - libraryTabs.begin()));
+        try {
+            this->connections->Select(DefaultLocalLibrary);
+        }
+        catch (const std::exception& error) {
+            this->ConnectionError(DefaultLocalLibrary, wtl::Wide(error.what()));
+        }
     }
     else if (command == IDC_RECONNECT) {
         if (!connections->Ready() && !connections->IsConnecting(connections->Active())) {
@@ -196,7 +209,7 @@ LRESULT MainWindow::OnCollection(WORD, WORD command, HWND, BOOL&) {
     }
     else {
         auto selected = connections->Active();
-        if (selected == LocalLibrary) {
+        if (this->connections->ActiveIsLocal()) {
             for (auto id : libraryTabs) {
                 if (connectionErrors.count(id)) {
                     selected = id;
@@ -210,8 +223,8 @@ LRESULT MainWindow::OnCollection(WORD, WORD command, HWND, BOOL&) {
     return 0;
 }
 
-void MainWindow::ShowLibraryTabMenu(ServerId id) {
-    const auto* profile = FindServer(connections->Profiles(), id);
+void MainWindow::ShowLibraryTabMenu(LibraryId id) {
+    const auto* profile = FindServer(connections->Settings().remotes, id);
     if (!profile) {
         return;
     }
@@ -251,9 +264,9 @@ void MainWindow::ShowLibraryTabMenu(ServerId id) {
 }
 
 LRESULT MainWindow::OnCloseLibraryTab(UINT, WPARAM value, LPARAM, BOOL&) {
-    const auto id = static_cast<ServerId>(value);
-    const auto* profile = FindServer(connections->Profiles(), id);
-    if (!profile || !profile->showTab) {
+    const auto id = static_cast<LibraryId>(value);
+    const auto* profile = FindServer(connections->Settings().remotes, id);
+    if (!profile || !this->connections->Settings().IsOpen(id)) {
         return 0;
     }
 
@@ -282,7 +295,7 @@ LRESULT MainWindow::OnCloseLibraryTab(UINT, WPARAM value, LPARAM, BOOL&) {
         connectionErrors.erase(id);
     }
     catch (const std::exception& error) {
-        ConnectionError(LocalLibrary, wtl::Wide(error.what()));
+        ConnectionError(DefaultLocalLibrary, wtl::Wide(error.what()));
     }
 
     return 0;

@@ -11,32 +11,31 @@
 class Connections {
 public:
     using Changed = std::function<void()>;
-    using Failure = std::function<void(ServerId, const std::wstring&)>;
+    using Failure = std::function<void(LibraryId, const std::wstring&)>;
 
     Connections(musik::core::api::Context& context, musik::core::api::Playback& playback, Changed tabsChanged,
         Changed libraryChanged, Failure failure);
 
     void Restore(const std::wstring& host = {});
     void OpenHost(const std::wstring& host);
-    void Apply(Servers updated);
-    void Select(ServerId id);
-    void Close(ServerId id);
-    void ToggleServerPlayback(ServerId id);
-    void Disconnect(ServerId id);
-    void Reconnect(ServerId id);
-    void Move(ServerId id, ServerId destination);
+    void Apply(LibrarySettings draft);
+    void Select(LibraryId id);
+    void Close(LibraryId id);
+    void ToggleServerPlayback(LibraryId id);
+    void Disconnect(LibraryId id);
+    void Reconnect(LibraryId id);
+    void Move(LibraryId id, LibraryId destination);
     void Shutdown();
 
-    const Servers& Profiles() const { return this->saved.profiles; }
-    const std::vector<ServerId>& TabOrder() const { return this->saved.order; }
-    ServerId NextId() const { return this->saved.NextId(); }
-    ServerId Active() const { return active; }
-    bool Ready() const { return active == LocalLibrary || (IsOpen(active) && !IsConnecting(active)); }
+    const LibrarySettings& Settings() const { return this->saved; }
+    bool ActiveIsLocal() const { return this->saved.IsLocal(this->active); }
+    LibraryId Active() const { return this->active; }
+    bool Ready() const { return this->IsOpen(this->active) && !this->IsConnecting(this->active); }
     musik::core::api::Playback* PlaybackForTab() const;
     musik::core::api::Library OpenRemoteLibrary() const;
-    bool IsOpen(ServerId id) const;
-    bool IsConnecting(ServerId id) const;
-    std::wstring ServerTitle(const musik::core::api::Library& trackLibrary);
+    bool IsOpen(LibraryId id) const;
+    bool IsConnecting(LibraryId id) const;
+    std::wstring LibraryTitle(const musik::core::api::Library& trackLibrary);
 
 private:
     enum class Status { Offline, Connecting, Connected, DisconnectedByUser };
@@ -51,11 +50,12 @@ private:
     enum class Selection { Background, WhenConnected, Immediate };
     void SaveHost(const std::wstring& host);
     void Open(const Server& profile, Selection selection);
-    void Activate(ServerId id);
-    void UseLocalLibrary();
-    void Remove(ServerId id);
-    void Disconnected(ServerId id, std::wstring detail);
-    void Failed(ServerId id, std::wstring detail);
+    void Activate(LibraryId id);
+    void UseDefaultLocalLibrary();
+    musik::core::api::Library& OpenLocalLibrary(LibraryId id);
+    void Remove(LibraryId id);
+    void Disconnected(LibraryId id, std::wstring detail);
+    void Failed(LibraryId id, std::wstring detail);
     void RememberSelection();
 
     musik::core::api::Context& context;
@@ -63,8 +63,9 @@ private:
     Changed tabsChanged;
     Changed libraryChanged;
     Failure failure;
-    RemoteLibrarySettings saved;
-    std::map<ServerId, Tab> tabs;
-    ServerId pending = LocalLibrary;
-    ServerId active = LocalLibrary;
+    LibrarySettings saved;
+    std::map<LibraryId, musik::core::api::Library> locals;
+    std::map<LibraryId, Tab> tabs;
+    LibraryId pending = DefaultLocalLibrary;
+    LibraryId active = DefaultLocalLibrary;
 };

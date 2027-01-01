@@ -33,7 +33,7 @@ void MainWindow::CreateToolbar() {
     tabs.Attach(
         libraryChoice,
         [this](int index) {
-            if (index >= 0 && static_cast<size_t>(index) < libraryTabs.size() && libraryTabs[index] != LocalLibrary) {
+            if (index >= 0 && static_cast<size_t>(index) < libraryTabs.size() && libraryTabs[index] != DefaultLocalLibrary) {
                 PostMessage(CloseLibraryTab, libraryTabs[index]);
             }
         },
@@ -44,7 +44,7 @@ void MainWindow::CreateToolbar() {
             MoveLibraryTab(from, to);
         },
         [this](int index) {
-            if (index >= 0 && static_cast<size_t>(index) < libraryTabs.size() && libraryTabs[index] != LocalLibrary) {
+            if (index >= 0 && static_cast<size_t>(index) < libraryTabs.size() && libraryTabs[index] != DefaultLocalLibrary) {
                 ShowLibraryTabMenu(libraryTabs[index]);
             }
         });

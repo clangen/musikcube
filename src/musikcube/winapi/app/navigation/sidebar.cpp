@@ -538,7 +538,7 @@ LRESULT MainWindow::SelectSidebar(SidebarIntent intent, int64_t revealTrack) {
             ++categories.categoryGeneration;
             // A source change cancels scoped local reads. Remote playlist
             // requests cover the whole tab and can still populate the cache.
-            if (!navigation.BrowsingRemote()) {
+            if (this->connections->ActiveIsLocal()) {
                 ++playlistTicket;
             }
 

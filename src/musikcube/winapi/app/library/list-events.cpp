@@ -68,7 +68,7 @@ void MainWindow::CreateLibraryControls() {
             }
             const auto trackLibrary = trackList.window->Result().Ref(row).GetLibrary();
             if (connections) {
-                auto label = connections->ServerTitle(trackLibrary);
+                auto label = connections->LibraryTitle(trackLibrary);
                 if (!label.empty()) {
                     return label;
                 }

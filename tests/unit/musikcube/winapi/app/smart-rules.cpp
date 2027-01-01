@@ -266,7 +266,7 @@ namespace {
         navigation.Browse(12);
         Check(order() == std::vector<int64_t> { 7, 10, 9 } && actions(6, Chevron::Collapsed, Action::AddOnHover),
             "another tab starts closed");
-        navigation.Browse(LocalLibrary);
+        navigation.Browse(DefaultLocalLibrary);
         Check(order() == std::vector<int64_t> { 7, 9 }, "each library keeps its own open sources");
         navigation.ToggleSource(6);
         navigation.Rebuild(6);

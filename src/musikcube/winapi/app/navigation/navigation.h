@@ -48,12 +48,11 @@ public:
     void ExpandSource(int32_t source) { expandedSources[sourceOwner].insert(source); }
     void SelectSource(std::optional<int32_t> source);
 
-    void Browse(ServerId id) { sourceOwner = id; }
+    void Browse(LibraryId id) { sourceOwner = id; }
     void RememberTabView();
     void RestoreTabView(int64_t playlist, bool combined = false);
-    ServerId BrowsedLibrary() const { return sourceOwner; }
-    bool BrowsingRemote() const { return sourceOwner != LocalLibrary; }
-    void ForgetSource(ServerId id) {
+    LibraryId BrowsedLibrary() const { return sourceOwner; }
+    void ForgetSource(LibraryId id) {
         selectedSources.erase(id);
         expandedSources.erase(id);
     }
@@ -92,7 +91,7 @@ private:
     TabView tabView = TabView::AllTracks;
 
     // Source IDs are scoped to a library. Two servers can both have source 1.
-    ServerId sourceOwner = LocalLibrary;
-    std::unordered_map<ServerId, int32_t> selectedSources;
-    std::unordered_map<ServerId, std::unordered_set<int32_t>> expandedSources;
+    LibraryId sourceOwner = DefaultLocalLibrary;
+    std::unordered_map<LibraryId, int32_t> selectedSources;
+    std::unordered_map<LibraryId, std::unordered_set<int32_t>> expandedSources;
 };

@@ -10,7 +10,7 @@ void PlayerSession::Open(HWND target, UINT wake) {
     wakeMessage = wake;
 
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
-    options.flags = MC_CONTEXT_START_LOCAL | MC_CONTEXT_ENABLE_LOGGING;
+    options.flags = MC_CONTEXT_ENABLE_LOGGING;
     wchar_t dllPath[32768];
     auto module = GetModuleHandleW(L"musikcore.dll");
     auto length = module ? GetModuleFileNameW(module, dllPath, _countof(dllPath)) : 0;
@@ -51,7 +51,6 @@ void PlayerSession::Open(HWND target, UINT wake) {
 
     musikcore = std::make_unique<api::Context>(options);
     playback = std::make_unique<api::Playback>(musikcore->GetPlayback());
-    indexer = std::make_unique<api::Indexer>(*musikcore);
 }
 
 void PlayerSession::Close() {
@@ -61,7 +60,6 @@ void PlayerSession::Close() {
     indexerListener.UnregisterListener();
     playlistListener.UnregisterListener();
 
-    indexer.reset();
     playback.reset();
     musikcore.reset();
 }

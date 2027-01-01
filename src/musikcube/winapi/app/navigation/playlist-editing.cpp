@@ -100,7 +100,8 @@ void MainWindow::PlaylistWritten(mc_result result) {
 // Local playlist reads are filtered by the active source. Keep edits to
 // other branches in the cached list, even if the user has switched tabs.
 api::PlaylistWriteCompletion MainWindow::PlaylistEditCompletion(mc_playlist_event_type type, api::PlaylistEntry edit) {
-    return [this, ticket = collectionTicket, local = !navigation.BrowsingRemote(), uuid = libraryUuid, type,
+    return [this, ticket = collectionTicket, owner = this->navigation.BrowsedLibrary(),
+               local = this->connections->ActiveIsLocal(), uuid = libraryUuid, type,
                edit = std::move(edit)](mc_result result, int64_t id, std::string_view) mutable {
         if (closing) {
             return;
@@ -113,7 +114,7 @@ api::PlaylistWriteCompletion MainWindow::PlaylistEditCompletion(mc_playlist_even
             if (!local || result != MC_OK) {
                 return;
             }
-            if (auto saved = savedViews.find(LocalLibrary); saved != savedViews.end() && saved->second.uuid == uuid) {
+            if (auto saved = savedViews.find(owner); saved != savedViews.end() && saved->second.uuid == uuid) {
                 auto& view = saved->second;
                 Navigation::ApplyPlaylistEdit(view.playlists, type, edit);
                 if (type == MC_PLAYLIST_DELETED && view.playlist == edit.id) {
@@ -123,7 +124,7 @@ api::PlaylistWriteCompletion MainWindow::PlaylistEditCompletion(mc_playlist_even
                 }
                 return;
             }
-            if (navigation.BrowsingRemote() || libraryUuid != uuid) {
+            if (this->navigation.BrowsedLibrary() != owner || libraryUuid != uuid) {
                 return;
             }
         }

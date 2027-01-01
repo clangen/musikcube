@@ -116,7 +116,7 @@ LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
             [this] {
                 LoadCollection();
             },
-            [this](ServerId id, const std::wstring& error) {
+            [this](LibraryId id, const std::wstring& error) {
                 ConnectionError(id, error);
             });
 
@@ -167,33 +167,12 @@ void MainWindow::ListenForUpdates() {
         }
     });
 
-    session.indexerListener = session.indexer->RegisterListener([this](const mc_indexer_event& notification) {
-        if (!library || notification.type > MC_INDEXER_CANCELLED) {
-            return;
-        }
-
-        auto text = L"Indexing: " + std::to_wstring(notification.payload.updates) + L" tracks processed";
-        this->status.SetWindowText(text.c_str());
-
-        if (notification.type == MC_INDEXER_FINISHED || notification.type == MC_INDEXER_CANCELLED) {
-            previousAllTracks.reset();
-            this->RefreshCategories();
-
-            if (navigation.selectedPlaylist && !navigation.BrowsingRemote()) {
-                this->OpenSelectedPlaylist();
-            }
-            else {
-                this->Refresh();
-            }
-        }
-    });
-
     session.playlistListener = session.musikcore->RegisterPlaylistListener([this](const mc_playlist_event& event) {
         if (this->closing || event.type > MC_PLAYLIST_DELETED) {
             return;
         }
         // A scoped local refresh won't include deletions in other open sources.
-        if (event.type == MC_PLAYLIST_DELETED && !navigation.BrowsingRemote()) {
+        if (event.type == MC_PLAYLIST_DELETED && this->connections->ActiveIsLocal()) {
             Navigation::ApplyPlaylistEdit(navigation.playlists, event.type, { event.payload.playlist_id, {}, {} });
         }
         this->RefreshPlaylists();
@@ -203,6 +182,36 @@ void MainWindow::ListenForUpdates() {
             this->OpenSelectedPlaylist();
         }
     });
+}
+
+void MainWindow::ListenForScans() {
+    this->session.indexerListener = this->library->RegisterIndexerListener(
+        *this->session.musikcore, [this](const mc_indexer_event& event) {
+            if (this->closing || !this->library || event.type > MC_INDEXER_FAILED) {
+                return;
+            }
+
+            if (event.type == MC_INDEXER_FAILED) {
+                this->Report(event.payload.result);
+            }
+            else {
+                auto text = L"Indexing: " + std::to_wstring(event.payload.updates) + L" tracks processed";
+                this->status.SetWindowText(text.c_str());
+            }
+            if (event.type == MC_INDEXER_STARTED || event.type == MC_INDEXER_PROGRESS) {
+                return;
+            }
+
+            /* even a cancelled or failed scan can commit earlier batches. */
+            this->previousAllTracks.reset();
+            this->RefreshCategories();
+            if (this->navigation.selectedPlaylist) {
+                this->OpenSelectedPlaylist();
+            }
+            else {
+                this->Refresh();
+            }
+        });
 }
 
 LRESULT MainWindow::OnMinimum(UINT, WPARAM, LPARAM l, BOOL&) {

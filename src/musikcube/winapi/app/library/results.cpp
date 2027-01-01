@@ -66,7 +66,7 @@ void MainWindow::RefreshPlaylists() {
 
         // A separate handle shares the remote session but has no source filter.
         // One async read covers every source without interrupting track requests.
-        const auto remote = navigation.BrowsingRemote();
+        const auto remote = !this->connections->ActiveIsLocal();
         const auto source = remote ? std::nullopt : navigation.SelectedSource();
         auto complete = [this, ticket, source](
                             mc_result result, std::vector<api::PlaylistEntry> entries, std::string_view) {

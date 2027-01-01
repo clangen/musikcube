@@ -13,7 +13,6 @@ public:
     wtl::ActivityLog activityLog;
     std::unique_ptr<musik::core::api::Context> musikcore;
     std::unique_ptr<musik::core::api::Playback> playback;
-    std::unique_ptr<musik::core::api::Indexer> indexer;
     musik::core::api::Listener playbackListener;
     musik::core::api::Listener queueListener;
     musik::core::api::Listener indexerListener;

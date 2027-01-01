@@ -6,7 +6,7 @@ function(winapi_unit_test name)
         "${unit_tests}/app/${name}.cpp"
         ${ARGN}
     )
-    target_include_directories(${target} PRIVATE . resources)
+    target_include_directories(${target} PRIVATE . .. resources)
     target_link_libraries(${target} PRIVATE wtl-shared)
     wtl_test(wtl-${name} ${target})
 endfunction()

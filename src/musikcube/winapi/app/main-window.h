@@ -212,6 +212,7 @@ private:
     void CreatePlayerControls();
     void AttachDockHeading(HWND heading);
     void ListenForUpdates();
+    void ListenForScans();
     LRESULT OnMinimum(UINT, WPARAM, LPARAM l, BOOL&);
     LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnLaunch(UINT, WPARAM, LPARAM, BOOL&);
@@ -320,11 +321,11 @@ private:
     // Local and remote libraries
     void SyncLibraryTabs();
     void SelectLibraryTab(int index);
-    void ShowLibraryTabMenu(ServerId id);
+    void ShowLibraryTabMenu(LibraryId id);
     void MoveLibraryTab(int from, int to);
     void EnableLibraryControls(bool enabled);
-    void ShowConnections(ServerId selected);
-    void ConnectionError(ServerId id, const std::wstring& message);
+    void ShowConnections(LibraryId selected);
+    void ConnectionError(LibraryId id, const std::wstring& message);
     LRESULT OnLibraryChoice(int, LPNMHDR, BOOL&);
     LRESULT OnCollection(WORD, WORD command, HWND, BOOL&);
     LRESULT OnCloseLibraryTab(UINT, WPARAM id, LPARAM, BOOL&);
@@ -458,11 +459,11 @@ private:
         bool playlistInCombinedList = false;
     };
 
-    std::unordered_map<ServerId, LibraryView> savedViews;
+    std::unordered_map<LibraryId, LibraryView> savedViews;
     std::unique_ptr<Connections> connections;
-    std::vector<ServerId> libraryTabs;
+    std::vector<LibraryId> libraryTabs;
     bool editingConnections = false;
-    std::unordered_map<ServerId, std::wstring> connectionErrors;
+    std::unordered_map<LibraryId, std::wstring> connectionErrors;
     unsigned collectionTicket = 0;
     std::optional<api::PlayQueue> visibleQueue;
     std::unique_ptr<api::TrackListWindow> previousAllTracks;

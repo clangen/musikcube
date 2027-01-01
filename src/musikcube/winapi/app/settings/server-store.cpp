@@ -2,7 +2,7 @@
 #include "shared/text/encoding.h"
 #include <algorithm>
 
-const Server* FindServer(const Servers& profiles, ServerId id) {
+const Server* FindServer(const Servers& profiles, LibraryId id) {
     for (const auto& profile : profiles) {
         if (profile.id == id) {
             return &profile;
@@ -14,7 +14,7 @@ const Server* FindServer(const Servers& profiles, ServerId id) {
 
 std::wstring ValidateServers(const Servers& profiles) {
     for (auto it = profiles.begin(); it != profiles.end(); ++it) {
-        if (it->host.empty() || it->websocketPort <= 0 || it->websocketPort > UINT16_MAX || it->httpPort <= 0 ||
+        if ((!it->connectLocal && it->host.empty()) || it->websocketPort <= 0 || it->websocketPort > UINT16_MAX || it->httpPort <= 0 ||
             it->httpPort > UINT16_MAX)
         {
             return L"Enter a host and ports from 1 to 65535.";

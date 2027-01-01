@@ -9,8 +9,8 @@
 
 namespace {
     namespace api = musik::core::api;
-    constexpr ServerId Studio = 1;
-    constexpr ServerId Home = 2;
+    constexpr LibraryId Studio = 2;
+    constexpr LibraryId Home = 3;
 
     void Check(bool condition, const char* description) {
         if (!condition) {
@@ -37,7 +37,7 @@ namespace {
         input.join();
     }
 
-    Server MakeServer(ServerId id, const wchar_t* name, UINT port) {
+    Server MakeServer(LibraryId id, const wchar_t* name, UINT port) {
         Server profile;
         profile.id = id;
         profile.name = wtl::Utf8(name);
@@ -87,7 +87,7 @@ namespace {
     void Exercise(api::Context& context, std::wstring_view mode, UINT firstPort, UINT secondPort) {
         auto playback = context.GetPlayback();
         std::wstring failure;
-        ServerId failed = LocalLibrary;
+        LibraryId failed = DefaultLocalLibrary;
         int reloads = 0;
         Connections manager(
             context, playback,
@@ -96,7 +96,7 @@ namespace {
             [&] {
                 ++reloads;
             },
-            [&](ServerId id, const std::wstring& error) {
+            [&](LibraryId id, const std::wstring& error) {
                 failed = id;
                 failure = error;
             });
@@ -113,7 +113,24 @@ namespace {
         };
 
         if (mode == L"setup") {
+            auto original = LibrarySettings::Read();
+            auto named = original.NewLocal("Archive");
+            auto archive = named.Open(context);
+            named.options.scan_on_startup = false;
+            original.defaultLocal.scan_on_startup = false;
+            original.defaultLocal.remove_missing_files = false;
+            original.locals.push_back(named);
+            original.SetOpen(named.id, true);
+            original.SetOpen(DefaultLocalLibrary, false);
+            original.selected = named.id;
+            Check(original.Save() == MC_OK, "save a named library without a default tab");
+
             manager.Restore();
+            Check(manager.Active() == named.id && manager.Ready() && archive.SameLibrary(*context.GetLibrary()) &&
+                    manager.LibraryTitle(archive) == L"Archive",
+                "restore a named local library by identity");
+            manager.Select(DefaultLocalLibrary);
+            Check(context.GetDefaultLocalLibrary().SameLibrary(*context.GetLibrary()), "reopen the default local tab");
             bool rejected = false;
             try {
                 manager.OpenHost(L"bad\nhost");
@@ -121,7 +138,7 @@ namespace {
             catch (const api::Error& error) {
                 rejected = error.Result() == MC_ERROR_INVALID_ARGUMENT;
             }
-            Check(rejected && manager.Profiles().empty() && manager.Active() == LocalLibrary,
+            Check(rejected && manager.Settings().remotes.empty() && manager.Active() == DefaultLocalLibrary,
                 "failed host requests leave the saved profiles intact");
             auto studio = MakeServer(Studio, L"Studio", firstPort);
             studio.controlPlayback = true;
@@ -135,10 +152,16 @@ namespace {
             home.bitrate = 0;
             Check(!ValidateServers({ studio, home }).empty(), "reject bitrates the editor cannot restore");
             home.bitrate = 128;
-            home.showTab = false;
+            auto apply = [&](const Server& second, bool open) {
+                auto draft = manager.Settings();
+                draft.remotes = { studio, second };
+                draft.SetOpen(Studio, true);
+                draft.SetOpen(Home, open);
+                manager.Apply(std::move(draft));
+            };
 
-            manager.Apply({ studio, home });
-            Check(manager.Active() == LocalLibrary && manager.Ready() && manager.IsConnecting(Studio),
+            apply(home, false);
+            Check(manager.Active() == DefaultLocalLibrary && manager.Ready() && manager.IsConnecting(Studio),
                 "opening from the manager leaves the current library available");
             wait();
             Check(manager.Ready(), "enable the selected library on success");
@@ -164,29 +187,28 @@ namespace {
             CheckQueueEdits(context, playback);
 
             studio.name = "Office";
-            manager.Apply({ studio, home });
+            apply(home, false);
             Check(!manager.IsConnecting(Studio) && reloads == beforeRename, "renaming keeps the session");
 
             studio.controlPlayback = false;
-            manager.Apply({ studio, home });
+            apply(home, false);
             Check(playback.Status().destination == MC_PLAYBACK_DESTINATION_LOCAL,
                 "apply a playback change to the active tab without reconnecting");
             CheckQueueEdits(context, playback);
 
             studio.controlPlayback = true;
-            manager.Apply({ studio, home });
+            apply(home, false);
 
             // Replace a pending endpoint before the dispatcher gets its reply.
             // Only the replacement may open the Home tab or report errors.
-            home.showTab = true;
             auto replaced = home;
             replaced.websocketPort = firstPort;
             replaced.password = studio.password;
-            manager.Apply({ studio, replaced });
-            manager.Apply({ studio, home });
-            manager.Select(LocalLibrary);
+            apply(replaced, true);
+            apply(home, true);
+            manager.Select(DefaultLocalLibrary);
             wait();
-            Check(manager.Active() == LocalLibrary, "background completion cannot steal focus");
+            Check(manager.Active() == DefaultLocalLibrary, "background completion cannot steal focus");
             Check(playback.Status().destination == MC_PLAYBACK_DESTINATION_LOCAL, "Local restores local playback");
 
             const int64_t ids[] { 21, 22 };
@@ -196,7 +218,7 @@ namespace {
             const auto shared = playback.Queue();
             Check(shared && shared->Size() == 2, "a streaming tab shares the local queue");
             manager.ToggleServerPlayback(Home);
-            Check(FindServer(RemoteLibrarySettings::Read().profiles, Home)->controlPlayback,
+            Check(FindServer(LibrarySettings::Read().remotes, Home)->controlPlayback,
                 "the tab action saves the server playback preference");
             WaitForQueue(context, playback, 0);
             const auto track = context.GetLibrary()->MakeTrackList(ids, 1);
@@ -224,7 +246,7 @@ namespace {
                 "switch to Home with local playback");
             home.transcodeMode = MC_REMOTE_TRANSCODE_ALWAYS;
             home.encoder = MC_REMOTE_TRANSCODER_FLAC;
-            manager.Apply({ studio, home });
+            apply(home, true);
             Check(manager.Active() == Home && manager.IsConnecting(Home), "replace the selected streaming session");
             wait();
             Check(manager.Active() == Home && manager.Ready(), "the updated stream stays selected");
@@ -234,17 +256,17 @@ namespace {
             const auto beforeEncoding = reloads;
             manager.ToggleServerPlayback(Home);
             Check(manager.Active() == Studio && reloads == beforeEncoding && manager.IsOpen(Home) &&
-                    FindServer(manager.Profiles(), Home)->controlPlayback,
+                    FindServer(manager.Settings().remotes, Home)->controlPlayback,
                 "the background tab changes mode without switching libraries");
             manager.ToggleServerPlayback(Home);
             ++home.httpPort;
-            manager.Apply({ studio, home });
+            apply(home, true);
             wait();
             Check(manager.Active() == Studio && reloads == beforeEncoding &&
                     playback.Status().destination == MC_PLAYBACK_DESTINATION_REMOTE,
                 "editing a background address keeps playback on the selected server");
             home.transcodeMode = MC_REMOTE_TRANSCODE_ORIGINAL;
-            manager.Apply({ studio, home });
+            apply(home, true);
             Check(manager.IsConnecting(Home), "switch the background stream back to originals");
             wait();
             Check(manager.Active() == Studio && reloads == beforeEncoding &&
@@ -253,33 +275,41 @@ namespace {
 
             home.encoder = MC_REMOTE_TRANSCODER_OPUS;
             home.bitrate = 96;
-            manager.Apply({ studio, home });
+            apply(home, true);
             Check(!manager.IsConnecting(Home), "inactive encoder preferences do not restart original streaming");
 
             home.transcodeMode = MC_REMOTE_TRANSCODE_UNRECOGNIZED;
-            manager.Apply({ studio, home });
+            apply(home, true);
             Check(manager.IsConnecting(Home), "enable conditional transcoding for one connection");
             wait();
             Check(manager.Active() == Studio && reloads == beforeEncoding, "background stream stays in the background");
             const auto beforeMove = reloads;
-            manager.Move(Home, Studio);
+            manager.Move(Home, named.id);
+            const auto mixed = LibrarySettings::Read();
+            Check(mixed.order == std::vector<LibraryId> { Home, named.id, DefaultLocalLibrary, Studio } &&
+                    !mixed.defaultLocal.scan_on_startup && !mixed.defaultLocal.remove_missing_files &&
+                    !mixed.locals.at(0).options.scan_on_startup && mixed.locals.at(0).options.remove_missing_files,
+                "editing and moving servers preserves local tabs and independent scan settings");
+            manager.Move(DefaultLocalLibrary, Home);
+            manager.Close(named.id);
+            Check(LibrarySettings::Read().locals.size() == 1, "closing a named tab keeps its saved library");
             Check(manager.Active() == Studio && manager.Ready() && reloads == beforeMove && manager.IsOpen(Home) &&
-                    manager.TabOrder() == std::vector<ServerId> { LocalLibrary, Home, Studio },
+                    manager.Settings().order == std::vector<LibraryId> { DefaultLocalLibrary, Home, Studio },
                 "dragging a background tab preserves both sessions and selection");
-            manager.Move(LocalLibrary, Studio);
-            Check(manager.TabOrder() == std::vector<ServerId> { Home, Studio, LocalLibrary } &&
-                    manager.Profiles().front().id == Studio,
+            manager.Move(DefaultLocalLibrary, Studio);
+            Check(manager.Settings().order == std::vector<LibraryId> { Home, Studio, DefaultLocalLibrary } &&
+                    manager.Settings().remotes.front().id == Studio,
                 "Local can move without rearranging the editor");
         }
         else if (mode == L"disconnected") {
             manager.Restore();
-            Check(manager.Profiles().size() == 2 && !manager.IsOpen(Home) && !manager.IsOpen(Studio),
+            Check(manager.Settings().remotes.size() == 2 && !manager.IsOpen(Home) && !manager.IsOpen(Studio),
                 "restore disconnected profiles without opening sessions");
-            Check(manager.Active() == LocalLibrary && manager.TabOrder() == std::vector<ServerId> { LocalLibrary },
+            Check(manager.Active() == DefaultLocalLibrary && manager.Settings().order == std::vector<LibraryId> { DefaultLocalLibrary },
                 "closed tabs stay unchecked after restart");
-            auto updated = manager.Profiles();
-            for (auto& profile : updated) {
-                profile.showTab = true;
+            auto updated = manager.Settings();
+            for (const auto& server : updated.remotes) {
+                updated.SetOpen(server.id, true);
             }
             manager.Apply(updated);
             manager.Select(Home);
@@ -299,7 +329,7 @@ namespace {
                 Check(context.WaitAndDispatch() == MC_OK, "dispatch lost connection");
             }
 
-            Check(manager.Active() == Studio && manager.IsOpen(Studio) && manager.Profiles().size() == 2,
+            Check(manager.Active() == Studio && manager.IsOpen(Studio) && manager.Settings().remotes.size() == 2,
                 "a dropped background session leaves its profile and active neighbor intact");
 
             while (!manager.IsOpen(Home)) {
@@ -313,7 +343,7 @@ namespace {
                 Check(context.WaitAndDispatch() == MC_OK, "dispatch lost active connection");
             }
 
-            Check(manager.Active() == Studio && !manager.Ready() && manager.Profiles().size() == 2,
+            Check(manager.Active() == Studio && !manager.Ready() && manager.Settings().remotes.size() == 2,
                 "a dropped active session leaves its tab selected and offline");
             while (!manager.Ready()) {
                 Check(context.WaitAndDispatch() == MC_OK, "dispatch selected tab recovery");
@@ -333,12 +363,12 @@ namespace {
             }
             wait();
             Check(manager.IsOpen(Studio) && manager.IsOpen(Home), "restore both sessions");
-            const auto& home = manager.Profiles().back();
+            const auto& home = manager.Settings().remotes.back();
             Check(home.transcodeMode == MC_REMOTE_TRANSCODE_UNRECOGNIZED && home.encoder == MC_REMOTE_TRANSCODER_OPUS &&
-                    home.bitrate == 96 && manager.Profiles().front().transcodeMode == MC_REMOTE_TRANSCODE_ORIGINAL,
+                    home.bitrate == 96 && manager.Settings().remotes.front().transcodeMode == MC_REMOTE_TRANSCODE_ORIGINAL,
                 "restore independent streaming settings after restart");
-            Check(manager.TabOrder() == std::vector<ServerId> { Home, Studio, LocalLibrary } &&
-                    manager.Profiles().front().name == "Office",
+            Check(manager.Settings().order == std::vector<LibraryId> { Home, Studio, DefaultLocalLibrary } &&
+                    manager.Settings().remotes.front().name == "Office",
                 "restore tab order and the edited title");
             if (mode == L"local") {
                 manager.Move(Home, Studio);
@@ -346,19 +376,19 @@ namespace {
 
             if (mode == L"remote") {
                 Check(manager.Active() == Studio, "restore selected server");
-                manager.Select(LocalLibrary);
+                manager.Select(DefaultLocalLibrary);
             }
             else {
-                Check(manager.Active() == LocalLibrary, "restore Local with two open tabs");
-                auto edited = manager.Profiles();
-                edited.back().password.clear();
+                Check(manager.Active() == DefaultLocalLibrary, "restore Local with two open tabs");
+                auto edited = manager.Settings();
+                edited.remotes.back().password.clear();
                 manager.Apply(edited);
                 while (manager.IsConnecting(Home)) {
                     Check(context.WaitAndDispatch() == MC_OK, "dispatch rejected connection");
                 }
 
-                Check(failed == Home && !manager.IsOpen(Home) && manager.Active() == LocalLibrary && manager.Ready() &&
-                        manager.TabOrder().size() == 3,
+                Check(failed == Home && !manager.IsOpen(Home) && manager.Active() == DefaultLocalLibrary && manager.Ready() &&
+                        manager.Settings().order.size() == 3,
                     "failed manager connection stays visible without taking focus");
                 failure.clear();
 
@@ -377,7 +407,8 @@ namespace {
                     "streaming uses local playback after a failed retry");
 
                 failure.clear();
-                edited.back().password = "fixture-" + std::to_string(secondPort);
+                edited = manager.Settings();
+                edited.remotes.back().password = "fixture-" + std::to_string(secondPort);
                 manager.Apply(edited);
                 wait();
                 Check(manager.Active() == Home, "retry the corrected connection");
@@ -389,23 +420,27 @@ namespace {
                 const auto online = playback.Queue();
                 Check(online && online->Size() == 1, "show the remote row in Now Playing");
                 const auto queued = online->Tracks().Ref(0).GetLibrary();
-                edited.back().showTab = false;
+                edited = manager.Settings();
+                edited.SetOpen(Home, false);
                 manager.Apply(edited);
-                Check(manager.Active() == LocalLibrary && !manager.IsOpen(Home) && manager.IsOpen(Studio),
+                Check(manager.Active() == DefaultLocalLibrary && !manager.IsOpen(Home) && manager.IsOpen(Studio),
                     "unchecking a server disconnects only that session");
                 while (playback.Queue()->SameEntries(*online)) {
                     Check(context.WaitAndDispatch() == MC_OK, "wait for the queue to report the disconnect");
                 }
                 const auto offline = playback.Queue();
                 Check(offline->Size() == 1 && queued.GetStatus().state != MC_LIBRARY_CONNECTED &&
-                        manager.ServerTitle(queued) == L"Home",
+                        manager.LibraryTitle(queued) == L"Home",
                     "keep the disconnected row and its server name");
 
                 // Cancel a pending reconnect and reopen before it can deliver
                 // its old completion. Neither cancellation should report a failure.
-                edited.back().showTab = true;
+                edited = manager.Settings();
+                edited.SetOpen(Home, true);
                 manager.Apply(edited);
                 manager.Close(Home);
+                edited = manager.Settings();
+                edited.SetOpen(Home, true);
                 manager.Apply(edited);
                 wait();
                 while (playback.Queue()->SameEntries(*offline)) {
@@ -417,41 +452,42 @@ namespace {
 
                 manager.Select(Studio);
                 auto origin = context.GetLibrary();
-                Check(origin && manager.ServerTitle(*origin) == L"Office", "label a visible source");
-                manager.Select(LocalLibrary);
+                Check(origin && manager.LibraryTitle(*origin) == L"Office", "label a visible source");
+                manager.Select(DefaultLocalLibrary);
                 manager.Disconnect(Studio);
-                manager.Apply(manager.Profiles());
-                Check(manager.ServerTitle(*origin) == L"Office" && manager.TabOrder().size() == 3 &&
+                manager.Apply(manager.Settings());
+                Check(manager.LibraryTitle(*origin) == L"Office" && manager.Settings().order.size() == 3 &&
                         !manager.IsOpen(Studio) && playback.Status().destination == MC_PLAYBACK_DESTINATION_LOCAL,
                     "disconnecting keeps the tab but releases remote playback");
                 manager.Reconnect(Studio);
                 wait();
-                Check(manager.Active() == LocalLibrary && manager.IsOpen(Studio), "background reconnect keeps focus");
+                Check(manager.Active() == DefaultLocalLibrary && manager.IsOpen(Studio), "background reconnect keeps focus");
                 manager.Select(Studio);
                 manager.Disconnect(Studio);
                 Check(manager.Active() == Studio && !manager.Ready() && !manager.PlaybackForTab(),
                     "the disconnected server tab cannot control local playback");
-                manager.Select(LocalLibrary);
+                manager.Select(DefaultLocalLibrary);
                 manager.Select(Studio);
-                Check(!manager.Ready() && !manager.IsConnecting(Studio),
+                Check(!manager.Ready() && !manager.IsConnecting(Studio) &&
+                        context.GetLibrary()->SameLibrary(context.GetDefaultLocalLibrary()),
                     "selecting a disconnected tab leaves it offline");
                 manager.Reconnect(Studio);
                 wait();
                 Check(manager.Ready() && manager.Active() == Studio && origin->SameLibrary(*context.GetLibrary()) &&
                         manager.PlaybackForTab() && playback.Status().destination == MC_PLAYBACK_DESTINATION_REMOTE,
                     "reconnect restores the selected library");
-                manager.Select(LocalLibrary);
+                manager.Select(DefaultLocalLibrary);
                 manager.Close(Studio);
-                Check(!manager.IsOpen(Studio) && manager.IsOpen(Home) && manager.TabOrder().size() == 2 &&
+                Check(!manager.IsOpen(Studio) && manager.IsOpen(Home) && manager.Settings().order.size() == 2 &&
                         playback.Status().destination == MC_PLAYBACK_DESTINATION_LOCAL,
                     "closing a background tab disconnects only that server");
                 manager.Select(Home);
                 manager.Close(Home);
-                Check(manager.Active() == LocalLibrary && manager.Ready() && manager.TabOrder().size() == 1 &&
+                Check(manager.Active() == DefaultLocalLibrary && manager.Ready() && manager.Settings().order.size() == 1 &&
                         queued.GetStatus().state != MC_LIBRARY_CONNECTED,
                     "closing the selected tab disconnects it and returns to Local");
-                const auto saved = RemoteLibrarySettings::Read();
-                Check(saved.profiles.size() == 2 && !saved.profiles[0].showTab && !saved.profiles[1].showTab,
+                const auto saved = LibrarySettings::Read();
+                Check(saved.remotes.size() == 2 && !saved.IsOpen(Studio) && !saved.IsOpen(Home),
                     "closed servers remain saved and unchecked");
             }
         }
@@ -469,7 +505,6 @@ int wmain(int argc, wchar_t** argv) {
         const auto plugins = std::filesystem::path(argv[2]).u8string();
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.plugin_directory = plugins.c_str();
-        options.flags = MC_CONTEXT_START_LOCAL;
         api::Context context(options);
         if (argc == 3) {
             Serve(context);

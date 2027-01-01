@@ -6,18 +6,19 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <atlbase.h>
-#include <musikcore/indexer.hpp>
+#include "dialogs.h"
 #include "shared/text/encoding.h"
 
 namespace api = musik::core::api;
 namespace {
     struct Folders {
-        api::Indexer& indexer;
+        api::Context& context;
+        api::Library& library;
         std::vector<std::string> paths;
     };
 
     void Reload(HWND h, Folders& f) {
-        f.paths = f.indexer.Paths();
+        f.paths = f.library.IndexerPaths(f.context);
         SendDlgItemMessage(h, IDC_FOLDER_LIST, LB_RESETCONTENT, 0, 0);
 
         for (auto& path : f.paths) {
@@ -59,11 +60,7 @@ namespace {
                             if (SUCCEEDED(picker->GetResult(&item)) &&
                                 SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
                             {
-                                result = f->indexer.AddPath(wtl::Utf8(path.m_pData));
-
-                                if (result == MC_OK) {
-                                    result = f->indexer.Schedule(MC_INDEXER_SCAN_LOCAL);
-                                }
+                                result = f->library.AddIndexerPath(f->context, wtl::Utf8(path.m_pData));
 
                                 Reload(h, *f);
                             }
@@ -75,17 +72,17 @@ namespace {
                         int i = (int) SendDlgItemMessage(h, IDC_FOLDER_LIST, LB_GETCURSEL, 0, 0);
 
                         if (i >= 0) {
-                            result = f->indexer.RemovePath(f->paths.at(i));
+                            result = f->library.RemoveIndexerPath(f->context, f->paths.at(i));
                             Reload(h, *f);
                         }
                         break;
                     }
 
                     case IDC_SCAN_FOLDERS:
-                        result = f->indexer.Schedule(MC_INDEXER_SCAN_LOCAL);
+                        result = f->library.ScheduleScan(f->context, MC_INDEXER_SCAN_ALL);
                         break;
                     case IDC_STOP_SCAN:
-                        result = f->indexer.Cancel();
+                        result = f->library.CancelScan(f->context);
                         break;
                     case IDOK:
                     case IDCANCEL:
@@ -109,7 +106,7 @@ namespace {
     }
 }
 
-void ManageFolders(HWND parent, api::Indexer& indexer) {
-    Folders f { indexer };
+void ManageDirectories(HWND parent, api::Context& context, api::Library& library) {
+    Folders f { context, library, {} };
     DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_FOLDERS), parent, Proc, (LPARAM) &f);
 }

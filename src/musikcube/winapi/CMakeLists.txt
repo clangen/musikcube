@@ -136,7 +136,7 @@ add_executable(musikcube-winapi WIN32
     resources/app.rc
 )
 
-target_include_directories(musikcube-winapi PRIVATE . resources)
+target_include_directories(musikcube-winapi PRIVATE . .. resources)
 
 if(MSVC)
     # C++/WinRT uses the experimental coroutine header in C++17.

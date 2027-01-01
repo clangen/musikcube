@@ -108,6 +108,7 @@ void MainWindow::LoadCollection() {
         selectCurrentQueueRow = false;
     }
     queueRemoval = {};
+    this->session.indexerListener.UnregisterListener();
     library.reset();
 
     if (navigation.playlistEditor) {
@@ -137,6 +138,9 @@ void MainWindow::LoadCollection() {
     }
 
     auto libraryStatus = library->GetStatus();
+    if (libraryStatus.kind == MC_LIBRARY_LOCAL) {
+        this->ListenForScans();
+    }
     libraryUuid = std::move(libraryStatus.uuid);
     const auto capabilities = libraryStatus.capabilities;
     navigation.writable = (capabilities & MC_LIBRARY_CAPABILITY_WRITE) != 0;

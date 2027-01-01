@@ -2,6 +2,7 @@
 #include "dialogs.h"
 #include "app/settings/localization.h"
 #include "resources/resources.h"
+#include "shared/ServerSettings.h"
 #include "shared/controls/dialog-input.h"
 #include "shared/layout/window-placement.h"
 #include "shared/text/encoding.h"
@@ -11,32 +12,31 @@
 
 namespace api = musik::core::api;
 
-namespace {
-    constexpr std::string_view ServerPluginId = "9fc897a3-dfd5-4524-a0fc-b02f46aea4a9";
+namespace serverprefs = musik::serverprefs;
 
-    // Connections edits remote profiles. This dialog always edits the local
-    // server plugin, even while the user is browsing a remote library.
+namespace {
+    /* this dialog edits the local server plugin even when browsing a remote library. */
     struct Binding {
         int control;
         const char* key;
     };
 
-    constexpr Binding Metadata { IDC_ALLOW_INCOMING, "websocket_server_enabled" };
-    constexpr Binding Audio { IDC_ALLOW_INCOMING, "http_server_enabled" };
+    constexpr Binding Metadata { IDC_ALLOW_INCOMING, serverprefs::MetadataEnabled };
+    constexpr Binding Audio { IDC_ALLOW_INCOMING, serverprefs::AudioEnabled };
 
     constexpr Binding Options[] {
-        { IDC_USE_IPV6, "use_ipv6" },
-        { IDC_WAIT_FOR_TRANSCODING, "transcoder_synchronous" },
+        { IDC_USE_IPV6, serverprefs::UseIpv6 },
+        { IDC_WAIT_FOR_TRANSCODING, serverprefs::SynchronousTranscoding },
     };
 
     constexpr Binding Numbers[] {
-        { IDC_METADATA_PORT, "websocket_server_port" },
-        { IDC_AUDIO_PORT, "http_server_port" },
-        { IDC_CACHE_COUNT, "transcoder_cache_count" },
-        { IDC_TRANSCODE_LIMIT, "transcoder_max_active_count" },
+        { IDC_METADATA_PORT, serverprefs::MetadataPort },
+        { IDC_AUDIO_PORT, serverprefs::AudioPort },
+        { IDC_CACHE_COUNT, serverprefs::CacheCount },
+        { IDC_TRANSCODE_LIMIT, serverprefs::ActiveTranscodeLimit },
     };
 
-    constexpr Binding Password { IDC_SERVER_PASSWORD, "password" };
+    constexpr Binding Password { IDC_SERVER_PASSWORD, serverprefs::Password };
 
     void ShowError(HWND dialog, const wchar_t* key, int control = 0) {
         MessageBoxW(dialog, Localize(key).c_str(), Localize(L"server_settings").c_str(), MB_ICONWARNING);
@@ -132,7 +132,7 @@ namespace {
             }
 
             if (!changes.empty()) {
-                if (api::WritePluginSettings(context, ServerPluginId, changes) != MC_OK) {
+                if (api::WritePluginSettings(context, serverprefs::PluginGuid, changes) != MC_OK) {
                     ShowError(dialog, L"server_save_failed");
                     return false;
                 }
@@ -141,9 +141,9 @@ namespace {
 
             // Applying restarts the listeners. Leave live connections alone on
             // an unchanged form, but allow a retry after a failed restart.
-            if (pendingApply && api::ApplyPluginSettings(context, ServerPluginId) != MC_OK) {
+            if (pendingApply && api::ApplyPluginSettings(context, serverprefs::PluginGuid) != MC_OK) {
                 ShowError(dialog, L"server_apply_failed");
-                if (auto saved = api::ReadPluginSettings(context, ServerPluginId)) {
+                if (auto saved = api::ReadPluginSettings(context, serverprefs::PluginGuid)) {
                     fields = std::move(*saved);
                 }
                 return false;
@@ -197,7 +197,7 @@ namespace {
 
 void ServerSettings(api::Context& context, HWND parent) {
     try {
-        if (auto fields = api::ReadPluginSettings(context, ServerPluginId)) {
+        if (auto fields = api::ReadPluginSettings(context, serverprefs::PluginGuid)) {
             Editor editor { context, std::move(*fields) };
             DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SERVER_SETTINGS), parent, DialogProc,
                 reinterpret_cast<LPARAM>(&editor));

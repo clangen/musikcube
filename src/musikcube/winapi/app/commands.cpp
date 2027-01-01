@@ -99,7 +99,7 @@ LRESULT MainWindow::OnTools(WORD, WORD id, HWND, BOOL&) {
         this->AppendLanguageMenu(menu);
 
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        const UINT flags = MF_STRING | (this->navigation.BrowsingRemote() ? MF_GRAYED : MF_ENABLED);
+        const UINT flags = MF_STRING | (this->connections->ActiveIsLocal() ? MF_ENABLED : MF_GRAYED);
         AppendMenuW(menu, flags, Folders, Localize(L"music_folders_action").c_str());
         AppendMenuW(menu, flags, Scan, Localize(L"scan_library").c_str());
         AppendMenuW(menu, flags, CancelScan, Localize(L"stop_scan").c_str());
@@ -217,12 +217,16 @@ LRESULT MainWindow::OnSettings(WORD, WORD id, HWND, BOOL&) {
 }
 
 LRESULT MainWindow::OnScan(WORD, WORD, HWND, BOOL&) {
-    Report(session.indexer->Schedule(MC_INDEXER_SCAN_LOCAL));
+    if (this->library && this->connections->ActiveIsLocal()) {
+        this->Report(this->library->ScheduleScan(*this->session.musikcore, MC_INDEXER_SCAN_ALL));
+    }
     return 0;
 }
 
 LRESULT MainWindow::OnCancelScan(WORD, WORD, HWND, BOOL&) {
-    Report(session.indexer->Cancel());
+    if (this->library && this->connections->ActiveIsLocal()) {
+        this->Report(this->library->CancelScan(*this->session.musikcore));
+    }
     return 0;
 }
 
@@ -448,6 +452,16 @@ void MainWindow::ShowTrackMenu(POINT point, bool keyboard) {
 }
 
 LRESULT MainWindow::OnFolders(WORD, WORD, HWND, BOOL&) {
-    ManageFolders(m_hWnd, *session.indexer);
+    try {
+        /* the modal dialog can dispatch a tab change. keep its original library alive. */
+        auto& context = *this->session.musikcore;
+        auto target = this->connections->ActiveIsLocal() ? context.GetLibrary() : context.GetDefaultLocalLibrary();
+        if (target) {
+            ManageDirectories(this->m_hWnd, context, *target);
+        }
+    }
+    catch (const api::Error& error) {
+        this->Report(error.Result());
+    }
     return 0;
 }

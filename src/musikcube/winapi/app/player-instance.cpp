@@ -124,7 +124,7 @@ LRESULT MainWindow::OnLaunch(UINT, WPARAM, LPARAM data, BOOL&) {
             this->connections->OpenHost(host);
         }
         catch (const std::exception& error) {
-            this->ConnectionError(LocalLibrary, wtl::Wide(error.what()));
+            this->ConnectionError(DefaultLocalLibrary, wtl::Wide(error.what()));
             return FALSE;
         }
     }
