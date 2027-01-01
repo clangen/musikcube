@@ -21,7 +21,7 @@ musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(const Lib
     return {};
 }
 
-mc_result musik::core::ffi::OpenWritableLibrary(mc_context&, const char*, mc_library**) {
+mc_result musik::core::ffi::OpenWritableLibrary(mc_context&, const char*, mc_library_access, mc_library**) {
     return MC_ERROR_UNSUPPORTED;
 }
 

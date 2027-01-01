@@ -215,13 +215,27 @@ namespace {
             "empty directory accepted");
         require(mc_library_open_local(a.Get(), "\xFF", MC_LIBRARY_READ_WRITE, &invalid) == MC_ERROR_INVALID_ARGUMENT && !invalid,
             "malformed UTF-8 directory accepted");
+        const auto missing = fs::u8path(second).parent_path() / "missing";
+        const auto openExisting = [&] {
+            return mc_library_open_local(a.Get(), utf8(missing).c_str(), MC_LIBRARY_READ_WRITE_EXISTING, &invalid);
+        };
+        require(openExisting() == MC_ERROR_NOT_FOUND && !invalid && !fs::exists(missing),
+            "opening a missing library created its directory");
+        fs::create_directory(missing);
+        const auto empty = missing / "musik.db";
+        require(openExisting() == MC_ERROR_NOT_FOUND && !invalid && !fs::exists(empty),
+            "opening a missing library created a database");
+        std::ofstream(empty).close();
+        require(openExisting() == MC_ERROR_UNSUPPORTED && !invalid && fs::file_size(empty) == 0,
+            "opening an empty file initialized a library");
+
         const auto linked = fs::u8path(second).parent_path() / "linked";
         fs::create_directory(linked);
         fs::create_hard_link(fs::u8path(first) / "musik.db", linked / "musik.db");
         require(mc_library_open_local(a.Get(), utf8(linked).c_str(), MC_LIBRARY_READ_WRITE, &invalid) == MC_ERROR_UNSUPPORTED && !invalid,
             "writable hard link accepted");
         fs::remove(linked / "musik.db");
-        auto leftLibrary = Library::OpenLocal(a, first, LibraryAccess::ReadWrite);
+        auto leftLibrary = Library::OpenLocal(a, first, LibraryAccess::ReadWriteExisting);
         require(!a.GetLibrary(), "opening a writer unexpectedly selected it");
         a.SetLibrary(leftLibrary);
         auto rightLibrary = Library::OpenLocal(b, second, LibraryAccess::ReadWrite);

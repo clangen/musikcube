@@ -37,6 +37,7 @@ namespace musik { namespace core { namespace api {
     enum class LibraryAccess : uint32_t {
         ReadOnly = MC_LIBRARY_READ_ONLY, /**< Inspect an existing library. */
         ReadWrite = MC_LIBRARY_READ_WRITE, /**< Allow creation, migration and edits. */
+        ReadWriteExisting = MC_LIBRARY_READ_WRITE_EXISTING, /**< Edit or migrate an existing library. */
     };
 
     /**
@@ -48,7 +49,8 @@ namespace musik { namespace core { namespace api {
         /**
          * Open a local library for this context without changing its selection.
          * Choose ReadOnly to inspect an existing library on first read, or ReadWrite
-         * to allow creation, migration and edits. The context keeps each writer and
+         * to allow creation, migration and edits. Use ReadWriteExisting to reject a
+         * missing or empty database. The context keeps each writer and
          * optional indexer until shutdown. Throws Error on failure.
          * @thread_any
          */

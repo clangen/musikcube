@@ -151,7 +151,8 @@ MC_API mc_result MC_CALL mc_library_list_sources_async(mc_context* context, cons
 /** Choose whether a local library can create or modify its database. */
 typedef enum mc_library_access MC_ENUM_BASE {
     MC_LIBRARY_READ_ONLY, /**< Inspect an existing database without migrating it. */
-    MC_LIBRARY_READ_WRITE /**< Open or create the database and migrate older libraries. */
+    MC_LIBRARY_READ_WRITE, /**< Open or create the database and migrate older libraries. */
+    MC_LIBRARY_READ_WRITE_EXISTING /**< Edit or migrate an existing library without creating one. */
 } mc_library_access;
 MC_CHECK_ENUM(mc_library_access);
 
@@ -178,7 +179,9 @@ MC_CHECK_ENUM(mc_library_access);
  * Each open has independent browsing filters. Writable opens of the same file
  * share one writer in the opening context. Another context cannot open it for
  * writing until the opening context shuts down.
- * Keep the database in place while open.
+ * MC_LIBRARY_READ_WRITE_EXISTING never creates the directory or database. A
+ * missing file returns MC_ERROR_NOT_FOUND and an empty database returns
+ * MC_ERROR_UNSUPPORTED. Keep the database in place while open.
  * @owner_caller{Library handle, release with mc_library_destroy()}
  * @thread_any
  */

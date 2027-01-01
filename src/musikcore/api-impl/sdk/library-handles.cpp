@@ -21,10 +21,12 @@ musik::core::library::Library::Shared musik::core::ffi::CreateLibrary(
     return {};
 }
 
-mc_result musik::core::ffi::OpenWritableLibrary(mc_context& context, const char* directory, mc_library** out) {
+mc_result musik::core::ffi::OpenWritableLibrary(
+    mc_context& context, const char* directory, mc_library_access access, mc_library** out)
+{
     try {
         auto handle = std::make_unique<mc_library>();
-        handle->instance = context.localLibraries.Open(directory);
+        handle->instance = context.localLibraries.Open(directory, access);
         if (context.services & MC_SERVICE_PLAYBACK) {
             context.managed->RestorePlaybackSource(handle->instance);
         }
@@ -32,6 +34,9 @@ mc_result musik::core::ffi::OpenWritableLibrary(mc_context& context, const char*
         return MC_OK;
     }
     catch (const std::system_error& error) {
+        if (error.code() == std::errc::no_such_file_or_directory) {
+            return MC_ERROR_NOT_FOUND;
+        }
         if (error.code() == std::errc::not_supported) {
             return MC_ERROR_UNSUPPORTED;
         }

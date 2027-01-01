@@ -55,7 +55,10 @@ Connection::~Connection() {
 
 int Connection::Open(const std::string& database, unsigned int options, unsigned int cache) {
     const bool readOnly = (options & ReadOnly) != 0;
-    const int flags = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
+    int flags = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE;
+    if (!readOnly && !(options & NoCreate)) {
+        flags |= SQLITE_OPEN_CREATE;
+    }
     const int result = sqlite3_open_v2(database.c_str(), &this->connection, flags | SQLITE_OPEN_PRIVATECACHE, nullptr);
     if (result != SQLITE_OK) {
         return result;

@@ -451,9 +451,11 @@ service. Plugins use the C provider ABI and are built with the same release.
   passed on macOS arm64 in Release, along with
   `musikcore.integration.runtime.serial_file_scan` and
   `musikcore.integration.runtime.parallel_file_scan`. The relocated SDK
-  components passed separately. The full install in
-  `musikcore.integration.api.installed_sdk` still requires the TUI build.
-  Linux and Windows acceptance, bindings and application builds remain open.
+  components and `musikcore.integration.api.installed_sdk` passed on macOS
+  arm64. The additive `MC_LIBRARY_READ_WRITE_EXISTING` mode keeps the same
+  enum width, existing values and function signatures. The isolated contexts
+  test verifies edits, missing directories, missing files and empty databases.
+  Linux and Windows acceptance and the remaining bindings are open.
 
 - [ ] **LIBRARY-SETTINGS** Replace the experimental
   `mc_remote_library_settings_*` calls with `mc_library_settings_read()` and

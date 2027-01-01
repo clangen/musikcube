@@ -62,10 +62,10 @@ namespace musik { namespace core { namespace db {
             Connection() noexcept;
             ~Connection();
 
-            enum OpenOption : unsigned int { ReadOnly = 1U, NoWait = 2U };
+            enum OpenOption : unsigned int { ReadOnly = 1U, NoWait = 2U, NoCreate = 4U };
             static constexpr int DefaultBusyTimeoutMs = 10000;
 
-            /* defaults to read-write/create; ReadOnly opens an existing database. */
+            /* by default a writable open creates a missing database. */
             int Open(const std::string &database, unsigned int options = 0, unsigned int cache = 0);
             int Close() noexcept;
             int Execute(const char* sql);

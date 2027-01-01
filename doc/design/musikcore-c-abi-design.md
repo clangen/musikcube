@@ -408,9 +408,14 @@ filters. The caller owns the returned handle.
 
 - `MC_LIBRARY_READ_ONLY` defers file access until the first read.
 - `MC_LIBRARY_READ_WRITE` can create or migrate the database before returning.
-  Views of one file share its writer, query worker and optional indexer until
-  context shutdown. A different writer in the same context cannot claim its
-  UUID. Another context can open its own read-only view of the file.
+- `MC_LIBRARY_READ_WRITE_EXISTING` allows edits and migrations. Use it for
+  saved libraries so a missing drive cannot cause a new database to appear
+  at the old path. A missing database returns `MC_ERROR_NOT_FOUND`. An empty
+  database returns `MC_ERROR_UNSUPPORTED`.
+
+Writable views of one file share its writer, query worker and optional indexer
+until context shutdown. A different writer in the same context cannot claim its
+UUID. Another context can open its own read-only view of the file.
 
 Resolve file aliases when opening the database so the reader and writer
 use the same file. Reject writable opens on files with multiple hard links.

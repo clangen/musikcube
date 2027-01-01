@@ -39,6 +39,7 @@
 #include <musikcore/config.h>
 #include <musikcore/db/Connection.h>
 
+#include <musikcore/library.h>
 #include <musikcore/library/LibraryService.h>
 #include <musikcore/library/IQuery.h>
 #include <musikcore/library/QueryBase.h>
@@ -74,7 +75,8 @@ namespace musik { namespace core { namespace library {
         ~LocalLibraryService() override;
 
         static Shared Open(
-            const char* directory, DispatcherPtr owner, bool enableIndexer, std::span<const Shared> writers);
+            const char* directory, mc_library_access access, DispatcherPtr owner, bool enableIndexer,
+            std::span<const Shared> writers);
         static std::filesystem::path DefaultDirectory(Settings& settings);
         static Shared OpenConfigured(DispatcherPtr owner, Scope scope, bool enableIndexer);
 
@@ -107,7 +109,8 @@ namespace musik { namespace core { namespace library {
         std::string GetDatabaseFilename();
         const std::shared_ptr<const query::SqliteTrackReader>& Reader() const { return this->reader; }
         const std::string& Uuid() const { return this->uuid; }
-        static std::string CreateDatabase(db::Connection& db, std::span<const Shared> writers = {});
+        static std::string CreateDatabase(db::Connection& db, std::span<const Shared> writers = {},
+            mc_library_access access = MC_LIBRARY_READ_WRITE);
 
         /* indexes */
         static bool CreateIndexes(db::Connection& db);
@@ -117,7 +120,8 @@ namespace musik { namespace core { namespace library {
         class QueryCompletedMessage;
         class Writer;
 
-        LocalLibraryService(std::string name, std::string filename, DispatcherPtr owner, Scope scope);
+        LocalLibraryService(
+            std::string name, std::string filename, DispatcherPtr owner, Scope scope, mc_library_access access);
 
         void Start(bool enableIndexer);
 

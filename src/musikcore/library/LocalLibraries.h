@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/library.h>
 #include <musikcore/runtime/Dispatcher.h>
 #include <memory>
 #include <mutex>
@@ -19,7 +20,7 @@ namespace musik { namespace core { namespace library {
         , enableIndexer(enableIndexer) {}
 
         std::shared_ptr<LocalLibraryService> OpenDefault();
-        std::shared_ptr<const Library> Open(const char* directory);
+        std::shared_ptr<const Library> Open(const char* directory, mc_library_access access);
         void Shutdown(const LocalLibraryService* defaultLocal);
 
     private:

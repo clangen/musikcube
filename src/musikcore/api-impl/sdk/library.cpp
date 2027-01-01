@@ -174,7 +174,8 @@ mc_result MC_CALL mc_library_open_local(
     mc_context* context, const char* directory, mc_library_access access, mc_library** out_library)
 {
     if (!context || !validLibraryDirectory(directory, out_library) ||
-        (access != MC_LIBRARY_READ_ONLY && access != MC_LIBRARY_READ_WRITE))
+        (access != MC_LIBRARY_READ_ONLY && access != MC_LIBRARY_READ_WRITE &&
+            access != MC_LIBRARY_READ_WRITE_EXISTING))
     {
         return MC_ERROR_INVALID_ARGUMENT;
     }
@@ -182,8 +183,8 @@ mc_result MC_CALL mc_library_open_local(
         if (context->mainDispatcher->IsStopping()) {
             return MC_ERROR_BUSY;
         }
-        if (access == MC_LIBRARY_READ_WRITE) {
-            auto open = [&] { return musik::core::ffi::OpenWritableLibrary(*context, directory, out_library); };
+        if (access != MC_LIBRARY_READ_ONLY) {
+            auto open = [&] { return musik::core::ffi::OpenWritableLibrary(*context, directory, access, out_library); };
             return context->services == MC_SERVICE_NONE ? open() : context->mainDispatcher->Call(open);
         }
         auto instance = std::make_shared<musik::core::library::Library>(directory, context->mainDispatcher);

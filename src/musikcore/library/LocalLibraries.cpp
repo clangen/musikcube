@@ -16,14 +16,14 @@ library::LocalLibraryService::Shared library::LocalLibraries::OpenDefault() {
     return local;
 }
 
-library::Library::Shared library::LocalLibraries::Open(const char* directory) {
+library::Library::Shared library::LocalLibraries::Open(const char* directory, mc_library_access access) {
     /* a context without managed services can open libraries before binding
     a dispatcher. serialize those opens with each other and shutdown. */
     std::lock_guard lock(this->mutex);
     if (!this->owner) {
         throw std::system_error(std::make_error_code(std::errc::device_or_resource_busy), "Context has stopped");
     }
-    auto local = LocalLibraryService::Open(directory, this->owner, this->enableIndexer, this->writers);
+    auto local = LocalLibraryService::Open(directory, access, this->owner, this->enableIndexer, this->writers);
     if (std::find(this->writers.begin(), this->writers.end(), local) != this->writers.end()) {
         return std::make_shared<Library>(local);
     }

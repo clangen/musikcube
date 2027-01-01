@@ -123,8 +123,10 @@ private:
     decltype(files)::iterator entry;
 };
 
-static fs::path databaseFile(const fs::path& directory) {
-    fs::create_directories(directory);
+static fs::path databaseFile(const fs::path& directory, mc_library_access access) {
+    if (access == MC_LIBRARY_READ_WRITE) {
+        fs::create_directories(directory);
+    }
     const auto file = fs::weakly_canonical(directory / "musik.db");
     /* hard links give the same database separate SQLite journals. check even
     when this context already owns the writer under a different name. */
@@ -135,9 +137,10 @@ static fs::path databaseFile(const fs::path& directory) {
 }
 
 LocalLibraryService::Shared LocalLibraryService::Open(
-    const char* directory, DispatcherPtr owner, bool enableIndexer, std::span<const Shared> writers)
+    const char* directory, mc_library_access access, DispatcherPtr owner, bool enableIndexer,
+    std::span<const Shared> writers)
 {
-    const auto file = databaseFile(fs::absolute(sdk::fs::pathFromUtf8(directory)));
+    const auto file = databaseFile(fs::absolute(sdk::fs::pathFromUtf8(directory)), access);
     if (fs::exists(file)) {
         for (const auto& writer : writers) {
             if (fs::equivalent(sdk::fs::pathFromUtf8(writer->filename), file)) {
@@ -145,10 +148,12 @@ LocalLibraryService::Shared LocalLibraryService::Open(
             }
         }
     }
+    else if (access == MC_LIBRARY_READ_WRITE_EXISTING) {
+        throw std::system_error(std::make_error_code(std::errc::no_such_file_or_directory), "Missing library");
+    }
+    auto local = Shared(new LocalLibraryService(directory, pathToUtf8(file), std::move(owner), Scope::Context, access));
 
-    auto local = Shared(new LocalLibraryService(directory, pathToUtf8(file), std::move(owner), Scope::Context));
-
-    local->uuid = CreateDatabase(local->db, writers);
+    local->uuid = CreateDatabase(local->db, writers, access);
     local->Start(enableIndexer);
     return local;
 }
@@ -160,21 +165,26 @@ fs::path LocalLibraryService::DefaultDirectory(Settings& settings) {
 
 LocalLibraryService::Shared LocalLibraryService::OpenConfigured(DispatcherPtr owner, Scope scope, bool enableIndexer) {
     const auto settings = Settings::ForComponent(prefs::components::Settings);
-    const auto file = databaseFile(DefaultDirectory(*settings));
-    auto local = Shared(new LocalLibraryService("default-local-library", pathToUtf8(file), std::move(owner), scope));
+    const auto file = databaseFile(DefaultDirectory(*settings), MC_LIBRARY_READ_WRITE);
+    auto local = Shared(new LocalLibraryService(
+        "default-local-library", pathToUtf8(file), std::move(owner), scope, MC_LIBRARY_READ_WRITE));
     local->uuid = CreateDatabase(local->db);
     local->Start(enableIndexer);
     return local;
 }
 
 LocalLibraryService::LocalLibraryService(
-    std::string name, std::string filename, DispatcherPtr owner, Scope scope)
+    std::string name, std::string filename, DispatcherPtr owner, Scope scope, mc_library_access access)
 : LibraryService(owner->Queue().get(), scope)
 , owner(std::move(owner))
 , filename(std::move(filename))
 , name(std::move(name))
 {
-    if (this->db.Open(this->filename, db::Connection::NoWait) != db::Okay ||
+    unsigned options = db::Connection::NoWait;
+    if (access == MC_LIBRARY_READ_WRITE_EXISTING) {
+        options |= db::Connection::NoCreate;
+    }
+    if (this->db.Open(this->filename, options) != db::Okay ||
         sqlite3_db_readonly(this->db.NativeHandle(), "main") != 0)
     {
         throw fs::filesystem_error("Could not open writable library database", sdk::fs::pathFromUtf8(this->filename),
@@ -484,11 +494,14 @@ static void setVersion(db::Connection& db, int version) {
     requireSchema(stmt.Step() == db::Done);
 }
 
-static int schemaVersion(db::Connection& db) {
+static int schemaVersion(db::Connection& db, mc_library_access access = MC_LIBRARY_READ_WRITE) {
     {
         db::Statement existing("SELECT 1 FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' LIMIT 1", db);
         const auto step = existing.Step();
         if (step == db::Done) {
+            if (access == MC_LIBRARY_READ_WRITE_EXISTING) {
+                throw std::system_error(std::make_error_code(std::errc::not_supported), "Empty library database");
+            }
             return DATABASE_VERSION;
         }
         requireSchema(step == db::Row);
@@ -888,11 +901,13 @@ static std::string databaseUuid(db::Connection& db) {
     return uuid;
 }
 
-std::string LocalLibraryService::CreateDatabase(db::Connection& db, std::span<const Shared> writers) {
+std::string LocalLibraryService::CreateDatabase(
+    db::Connection& db, std::span<const Shared> writers, mc_library_access access)
+{
     std::string uuid;
     try {
         /* check the schema before changing persistent settings such as WAL mode. */
-        schemaVersion(db);
+        schemaVersion(db, access);
         requireSchema(sqlite3_exec(db.NativeHandle(),
             "PRAGMA page_size=4096; PRAGMA auto_vacuum=0; PRAGMA journal_mode=WAL;",
             nullptr, nullptr, nullptr) == SQLITE_OK);
