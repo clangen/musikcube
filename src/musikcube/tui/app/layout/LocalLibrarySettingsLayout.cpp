@@ -65,7 +65,7 @@ namespace {
         if (window->GetScrollPosition().logicalIndex != index) {
             return Color::Default;
         }
-        return window->IsFocused() ? Color::ListItemHighlighted : Color::ListItemSelected;
+        return window->IsFocused() ? Color::ListItemHighlighted : Color::ListItemHighlightedUnfocused;
     }
 
     class LocalLibraryEditor final : public OverlayBase {

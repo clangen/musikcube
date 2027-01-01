@@ -142,6 +142,14 @@
       "hex": "#fdf6e3",
       "palette": 230
     },
+    "list_item_highlighted_unfocused_background": {
+      "hex": "#073642",
+      "palette": 235
+    },
+    "list_item_highlighted_unfocused_foreground": {
+      "hex": "#fdf6e3",
+      "palette": 230
+    },
     "list_item_active_background": {
       "hex": "#586e75",
       "palette": 240

@@ -100,7 +100,7 @@ RemoteLibrariesOverlay::RemoteLibrariesOverlay(LibraryConnections& connections, 
         if (index != this->list->GetSelectedIndex() || (this->connections.Remotes().empty() && !this->editingFrom)) {
             return Color::OverlayContent;
         }
-        return this->editingFrom ? Color::TabDefault : Color::ButtonHighlighted;
+        return this->editingFrom ? Color::ListItemHighlightedUnfocused : Color::ButtonHighlighted;
     });
     this->list->SetFocusOrder(0);
     this->editor->SetFocusOrder(1);

@@ -91,6 +91,9 @@ indices we'll use to store them */
 #define THEME_COLOR_FOOTER_FOREGROUND 52
 #define THEME_COLOR_HEADER_BACKGROUND 53
 #define THEME_COLOR_HEADER_FOREGROUND 54
+#define THEME_COLOR_LIST_ITEM_HIGHLIGHTED_UNFOCUSED_BACKGROUND 55
+#define THEME_COLOR_LIST_ITEM_HIGHLIGHTED_UNFOCUSED_FOREGROUND 56
+#define THEME_COLOR_LAST THEME_COLOR_LIST_ITEM_HIGHLIGHTED_UNFOCUSED_FOREGROUND
 
 /* user-readable names for the color identifiers above. these are
 used as key names in the config files */
@@ -129,6 +132,8 @@ used as key names in the config files */
 #define JSON_KEY_COLOR_LIST_HEADER_HIGHLIGHTED_FOREGROUND "list_header_highlighted_foreground"
 #define JSON_KEY_COLOR_LIST_ITEM_HIGHLIGHTED_BACKGROUND "list_item_highlighted_background"
 #define JSON_KEY_COLOR_LIST_ITEM_HIGHLIGHTED_FOREGROUND "list_item_highlighted_foreground"
+#define JSON_KEY_COLOR_LIST_ITEM_HIGHLIGHTED_UNFOCUSED_BACKGROUND "list_item_highlighted_unfocused_background"
+#define JSON_KEY_COLOR_LIST_ITEM_HIGHLIGHTED_UNFOCUSED_FOREGROUND "list_item_highlighted_unfocused_foreground"
 #define JSON_KEY_COLOR_LIST_ITEM_ACTIVE_BACKGROUND "list_item_active_background"
 #define JSON_KEY_COLOR_LIST_ITEM_ACTIVE_FOREGROUND "list_item_active_foreground"
 #define JSON_KEY_COLOR_LIST_ITEM_ACTIVE_HIGHLIGHTED_BACKGROUND "list_item_active_highlighted_background"
@@ -302,6 +307,8 @@ struct Theme {
         listHeaderHighlightedForeground.Set(THEME_COLOR_LIST_HEADER_HIGHLIGHTED_FOREGROUND, 36, 36, 31, COLOR_BLACK);
         listHighlightedBackground.Set(THEME_COLOR_LIST_ITEM_HIGHLIGHTED_BACKGROUND, 166, 226, 46, COLOR_256_GREEN);
         listHighlightedForeground.Set(THEME_COLOR_LIST_ITEM_HIGHLIGHTED_FOREGROUND, 24, 24, 20, COLOR_BLACK);
+        listUnfocusedBackground.Set(THEME_COLOR_LIST_ITEM_HIGHLIGHTED_UNFOCUSED_BACKGROUND, 48, 48, 48, COLOR_256_DARK_GRAY);
+        listUnfocusedForeground.Set(THEME_COLOR_LIST_ITEM_HIGHLIGHTED_UNFOCUSED_FOREGROUND, 198, 198, 198, COLOR_256_OFFWHITE);
         listActiveBackground.Set(THEME_COLOR_LIST_ITEM_ACTIVE_BACKGROUND, 66, 66, 56, COLOR_256_MEDIUM_GRAY);
         listActiveForeground.Set(THEME_COLOR_LIST_ITEM_ACTIVE_FOREGROUND, 230, 220, 116, COLOR_256_YELLOW);
         listActiveHighlightedBackground.Set(THEME_COLOR_LIST_ITEM_ACTIVE_HIGHLIGHTED_BACKGROUND, 230, 220, 116, COLOR_256_YELLOW);
@@ -362,6 +369,8 @@ struct Theme {
                     this->listHeaderHighlightedForeground.Set(colors.value(JSON_KEY_COLOR_LIST_HEADER_HIGHLIGHTED_FOREGROUND, unset));
                     this->listHighlightedBackground.Set(colors.value(JSON_KEY_COLOR_LIST_ITEM_HIGHLIGHTED_BACKGROUND, unset));
                     this->listHighlightedForeground.Set(colors.value(JSON_KEY_COLOR_LIST_ITEM_HIGHLIGHTED_FOREGROUND, unset));
+                    this->listUnfocusedBackground.Set(colors.value(JSON_KEY_COLOR_LIST_ITEM_HIGHLIGHTED_UNFOCUSED_BACKGROUND, unset));
+                    this->listUnfocusedForeground.Set(colors.value(JSON_KEY_COLOR_LIST_ITEM_HIGHLIGHTED_UNFOCUSED_FOREGROUND, unset));
                     this->listActiveBackground.Set(colors.value(JSON_KEY_COLOR_LIST_ITEM_ACTIVE_BACKGROUND, unset));
                     this->listActiveForeground.Set(colors.value(JSON_KEY_COLOR_LIST_ITEM_ACTIVE_FOREGROUND, unset));
                     this->listActiveHighlightedBackground.Set(colors.value(JSON_KEY_COLOR_LIST_ITEM_ACTIVE_HIGHLIGHTED_BACKGROUND, unset));
@@ -463,10 +472,6 @@ struct Theme {
         init_pair(Color::LibraryTabConnected, textActive.Id(mode, COLOR_GREEN), shortcutsBgId);
         init_pair(Color::LibraryTabDisconnected, textError.Id(mode, COLOR_RED), shortcutsBgId);
 
-        init_pair(Color::TabDefault,
-            mode == Colors::Basic ? COLOR_WHITE : COLOR_256_OFFWHITE,
-            mode == Colors::Basic ? COLOR_BLACK : COLOR_256_DARK_GRAY);
-
         /* header */
         init_pair(
             Color::Header,
@@ -505,6 +510,11 @@ struct Theme {
             Color::ListItemHighlighted,
             listHighlightedForeground.Id(mode, COLOR_BLACK),
             listHighlightedBackground.Id(mode, COLOR_GREEN));
+
+        init_pair(
+            Color::ListItemHighlightedUnfocused,
+            listUnfocusedForeground.Id(mode, COLOR_WHITE),
+            listUnfocusedBackground.Id(mode, COLOR_BLACK));
 
         init_pair(
             Color::ListItemHighlightedSelected,
@@ -572,6 +582,8 @@ struct Theme {
     ThemeColor listHeaderHighlightedForeground;
     ThemeColor listHighlightedBackground;
     ThemeColor listHighlightedForeground;
+    ThemeColor listUnfocusedBackground;
+    ThemeColor listUnfocusedForeground;
     ThemeColor listActiveForeground;
     ThemeColor listActiveBackground;
     ThemeColor listActiveHighlightedBackground;
@@ -680,7 +692,7 @@ int Colors::PaletteIndex(uint32_t rgb) {
     auto& index = indices[custom][(red << 10) | (green << 5) | blue];
     if (!index) {
         index = closestPaletteColor(
-            red * 255 / 31, green * 255 / 31, blue * 255 / 31, custom ? THEME_COLOR_HEADER_FOREGROUND + 1 : 16);
+            red * 255 / 31, green * 255 / 31, blue * 255 / 31, custom ? THEME_COLOR_LAST + 1 : 16);
     }
     return index;
 }
