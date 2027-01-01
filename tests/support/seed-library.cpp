@@ -2,13 +2,14 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <string_view>
 
 namespace {
     using namespace musik::core::api;
 
     bool seed(const char* media, int64_t expected, std::string_view action) {
-        mc_result scanResult = MC_ERROR_INTERNAL;
+        std::optional<mc_result> scanResult;
         mc_result result = MC_ERROR_INTERNAL;
         size_t count = 0;
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
@@ -17,6 +18,24 @@ namespace {
         options.services = MC_SERVICE_INDEXER;
         Context context(options);
         auto library = context.GetDefaultLocalLibrary();
+
+        /* each fixture starts with a fresh library. `AddIndexerPath()` queues
+        its scan, so scheduling another can run the analyzers twice. */
+        if (!library.IndexerPaths(context).empty()) {
+            std::fputs("Expected a fresh fixture library\n", stderr);
+            return false;
+        }
+        auto listener = library.RegisterIndexerListener(context, [&](const mc_indexer_event& event) {
+            if (event.type == MC_INDEXER_FINISHED) {
+                scanResult = MC_OK;
+            }
+            else if (event.type == MC_INDEXER_CANCELLED) {
+                scanResult = MC_ERROR_CANCELLED;
+            }
+            else if (event.type == MC_INDEXER_FAILED) {
+                scanResult = event.payload.result;
+            }
+        });
         if (library.AddIndexerPath(context, media) != MC_OK) {
             return false;
         }
@@ -29,31 +48,23 @@ namespace {
             if (action == "shutdown") {
                 return context.Close() == MC_OK;
             }
-            if (action == "cancel") {
-                bool cancelled = false;
-                auto listener = library.RegisterIndexerListener(context, [&](const mc_indexer_event& event) {
-                    cancelled |= event.type == MC_INDEXER_CANCELLED;
-                });
-                if (library.CancelScan(context) != MC_OK) {
-                    return false;
-                }
-                std::puts("cancel-sent");
-                std::fflush(stdout);
-                while (!cancelled) {
-                    if (context.WaitAndDispatch() != MC_OK) {
-                        return false;
-                    }
-                }
-                return context.Close() == MC_OK;
+            if (action != "cancel" || library.CancelScan(context) != MC_OK) {
+                return false;
             }
-            return false;
+            std::puts("cancel-sent");
+            std::fflush(stdout);
         }
 
-        /* wait for this request even if an earlier migration scan finishes first. */
-        const auto scan = library.ScheduleScan(context, MC_INDEXER_SCAN_ALL,
-            [&](mc_result status, std::string_view) { scanResult = status; });
-        if (context.Wait(scan) != MC_OK || scanResult != MC_OK) {
-            std::fprintf(stderr, "Fixture scan failed (%d)\n", scanResult);
+        while (!scanResult) {
+            if (context.WaitAndDispatch() != MC_OK) {
+                return false;
+            }
+        }
+        if (action == "cancel") {
+            return *scanResult == MC_ERROR_CANCELLED && context.Close() == MC_OK;
+        }
+        if (*scanResult != MC_OK) {
+            std::fprintf(stderr, "Fixture scan failed (%d)\n", *scanResult);
             return false;
         }
 
