@@ -68,8 +68,8 @@ mc_result musik::core::ffi::set_context_library(mc_context& context,
     std::shared_ptr<const musik::core::library::Library> library, LibraryStatus status)
 {
     if (context.services & MC_SERVICE_LIBRARY) {
-        return context.CallOnContextThread([&](ContextRuntime& runtime) {
-            return library ? runtime.SetLibrary(library) : MC_ERROR_UNSUPPORTED;
+        return context.CallOnContextThread([&](auto& services) {
+            return library ? services.SetLibrary(library) : MC_ERROR_UNSUPPORTED;
         });
     }
     return update_library(context, std::move(library), std::move(status), false, true);
@@ -80,13 +80,6 @@ mc_result musik::core::ffi::publish_library_selection(mc_context& context,
 {
     return update_library(context, std::move(library), std::move(status), true, selectionChanged);
 }
-
-namespace musik { namespace core { namespace ffi {
-
-    const TrackQueryLimits &context_track_query_limits(const mc_context &context) {
-        return context.track_query_limits;
-    }
-} } }
 
 mc_result MC_CALL mc_library_register_listener(
     mc_context* context, mc_library_changed_fn callback, void* data, mc_subscription** out)

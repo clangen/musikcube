@@ -1,15 +1,15 @@
 #include "context-internal.h"
 
-void musik::core::ffi::publish_equalizer_event(mc_context& context) {
+void mc_context::PublishEqualizerEvent() {
     {
-        std::lock_guard<std::mutex> lock(context.mutex);
-        auto listeners = context.equalizer.subscribers.Capture();
-        if (context.mainDispatcher->IsStopping() || !listeners) {
+        std::lock_guard<std::mutex> lock(this->mutex);
+        auto listeners = this->equalizer.subscribers.Capture();
+        if (this->mainDispatcher->IsStopping() || !listeners) {
             return;
         }
-        context.equalizer.pending = std::move(listeners);
+        this->equalizer.pending = std::move(listeners);
     }
-    context.mainDispatcher->Wake();
+    this->mainDispatcher->Wake();
 }
 
 mc_result MC_CALL mc_equalizer_register_listener(

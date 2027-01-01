@@ -5,7 +5,6 @@
 #include "playback-handles.h"
 #include "play-queue.h"
 #include "library-handles.h"
-#include "request.h"
 
 #include "../common/error.h"
 #include <cmath>

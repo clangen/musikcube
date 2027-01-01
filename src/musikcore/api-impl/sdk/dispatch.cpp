@@ -192,12 +192,7 @@ mc_result MC_CALL mc_context_shutdown(mc_context* context) {
                     notification->Deactivate();
                 }
             }
-            if (context->runtime) {
-                context->runtime->Stop();
-            }
-            else {
-                context->localLibraries.Shutdown(nullptr);
-            }
+            context->StopServices();
             ServiceEvents events;
             events.Collect(*context);
             events.Notify(*context);

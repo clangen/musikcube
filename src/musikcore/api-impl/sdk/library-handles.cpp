@@ -26,7 +26,7 @@ mc_result musik::core::ffi::OpenWritableLibrary(mc_context& context, const char*
         auto handle = std::make_unique<mc_library>();
         handle->instance = context.localLibraries.Open(directory);
         if (context.services & MC_SERVICE_PLAYBACK) {
-            context.runtime->RestorePlaybackSource(handle->instance);
+            context.managed->RestorePlaybackSource(handle->instance);
         }
         *out = handle.release();
         return MC_OK;

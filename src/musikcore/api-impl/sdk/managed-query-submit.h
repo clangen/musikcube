@@ -1,7 +1,6 @@
 #pragma once
 
 #include "async-library-read.h"
-#include "request.h"
 #include "../common/error.h"
 #include <musikcore/library/QueryBase.h>
 

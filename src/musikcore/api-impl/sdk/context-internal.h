@@ -6,10 +6,12 @@
 #include <musikcore/context.h>
 #include <musikcore/library/LocalLibraries.h>
 #include <musikcore/equalizer.h>
-#include "request.h"
+#include <musikcore/indexer.h>
+#include <musikcore/player.h>
 #include <musikcore/runtime/Dispatcher.h>
+#include <musikcore/runtime/ContextManagedServices.h>
 #include <atomic>
-#include <condition_variable>
+#include <functional>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -19,9 +21,30 @@
 #include <utility>
 #include <vector>
 
+namespace musik { namespace core { namespace ffi {
+    /* routes a coalesced external event to its context's dispatcher. publishers
+    may outlive the context; deactivation discards queued delivery. */
+    class ContextNotification {
+    public:
+        virtual ~ContextNotification() = default;
+        virtual void Notify() = 0;
+        virtual void Deactivate() = 0;
+        virtual void Deliver() = 0;
+    };
+
+    mc_result create_context_notification(mc_context* context, std::function<void()> callback,
+        std::shared_ptr<ContextNotification>& notification);
+} } }
+
 struct mc_context {
+    struct TrackQueryLimits {
+        size_t default_limit;
+        size_t max_limit;
+        size_t max_fields;
+    };
+
     mc_context(std::string plugins, mc_wakeup_fn signal, void *signal_data,
-        musik::core::ffi::TrackQueryLimits query_limits, mc_services services)
+        TrackQueryLimits query_limits, mc_services services)
     : plugin_directory(std::move(plugins))
     , track_query_limits(query_limits)
     , services(services)
@@ -32,7 +55,7 @@ struct mc_context {
     }
 
     std::string plugin_directory;
-    const musik::core::ffi::TrackQueryLimits track_query_limits;
+    const TrackQueryLimits track_query_limits;
     const mc_services services;
     mutable std::mutex mutex;
     /* Runs on the thread the host binds to this context. */
@@ -73,31 +96,33 @@ struct mc_context {
         decltype(subscribers)::Delivery pending;
     } equalizer;
 
-    std::unique_ptr<musik::core::ffi::ContextRuntime> runtime;
+    void PublishEqualizerEvent();
 
-    /* a remote controller needs the context's queue
-    without starting the application engine. call on the dispatcher. */
-    mc_result EnsureRuntime() {
-        if (!this->runtime) {
-            auto controller = musik::core::ffi::make_context_runtime();
-            if (!controller) {
-                return MC_ERROR_UNSUPPORTED;
-            }
-            controller->Start(*this, {}, MC_SERVICE_NONE, 0, nullptr, nullptr);
-            this->runtime = std::move(controller);
+#ifndef MUSIKCORE_ABI_TEST_WITHOUT_MANAGED_SERVICES
+    std::unique_ptr<musik::core::ffi::ContextManagedServices> managed;
+#endif
+
+    void StopServices() {
+#ifndef MUSIKCORE_ABI_TEST_WITHOUT_MANAGED_SERVICES
+        if (this->managed) {
+            this->managed->Stop();
+            return;
         }
-        return MC_OK;
+#endif
+        this->localLibraries.Shutdown(nullptr);
     }
 
-    /* Pass the runtime to the operation on the context thread and return its result.
-       A context without a bound dispatcher or runtime returns MC_ERROR_UNSUPPORTED. */
     template<class Operation>
     mc_result CallOnContextThread(const Operation& operation) const {
         if (!this->mainDispatcher->IsBound()) {
             return MC_ERROR_UNSUPPORTED;
         }
         return this->mainDispatcher->Call([&] {
-            return this->runtime ? operation(*this->runtime) : MC_ERROR_UNSUPPORTED;
+#ifdef MUSIKCORE_ABI_TEST_WITHOUT_MANAGED_SERVICES
+            return MC_ERROR_UNSUPPORTED;
+#else
+            return this->managed ? operation(*this->managed) : MC_ERROR_UNSUPPORTED;
+#endif
         });
     }
 };

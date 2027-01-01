@@ -4,16 +4,16 @@ mc_result MC_CALL mc_player_create(mc_context* context, mc_player** out_player) 
     if (!context || !out_player || *out_player) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return context->CallOnContextThread([&](auto& runtime) {
-        return runtime.CreatePlayer(out_player);
+    return context->CallOnContextThread([&](auto& services) {
+        return services.CreatePlayer(out_player);
     });
 }
 
 mc_result musik::core::ffi::create_media_stream(mc_context* context, const char* uri,
     mc_media_open_flags flags, mc_media_stream** output, mc_error** error)
 {
-    return context->CallOnContextThread([&](auto& runtime) {
-        return runtime.CreateMediaStream(uri, flags, output, error);
+    return context->CallOnContextThread([&](auto& services) {
+        return services.CreateMediaStream(uri, flags, output, error);
     });
 }
 
@@ -30,16 +30,21 @@ mc_result MC_CALL mc_context_configure_playback_destination(
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return context->mainDispatcher->Call([&]() -> mc_result {
+#ifdef MUSIKCORE_ABI_TEST_WITHOUT_MANAGED_SERVICES
+        return MC_ERROR_UNSUPPORTED;
+#else
         const auto library = server_library ? server_library->instance : musik::core::ffi::context_library(*context);
-        if (!context->runtime) {
+        if (!context->managed) {
             if (destination == MC_PLAYBACK_DESTINATION_LOCAL || !library || library->Kind() != LibraryService::Type::Remote) {
                 return MC_ERROR_UNSUPPORTED;
             }
-            if (const auto status = context->EnsureRuntime(); status != MC_OK) {
-                return status;
-            }
+            /* a remote controller needs the host queue without starting a local engine. */
+            auto controller = std::make_unique<musik::core::ffi::ContextManagedServices>(*context);
+            controller->Start(0, nullptr, nullptr);
+            context->managed = std::move(controller);
         }
-        return context->runtime->ConfigurePlaybackDestination(destination, library);
+        return context->managed->ConfigurePlaybackDestination(destination, library);
+#endif
     });
 }
 
@@ -47,7 +52,7 @@ mc_result MC_CALL mc_context_get_playback(const mc_context* context, mc_playback
     if (!context || !out_playback || *out_playback) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return context->CallOnContextThread([&](auto& runtime) {
-        return runtime.OpenPlayback(out_playback);
+    return context->CallOnContextThread([&](auto& services) {
+        return services.OpenPlayback(out_playback);
     });
 }

@@ -41,6 +41,7 @@ add_executable(musikcore_abi_dispatch_test
   support/abi0/runtime-stubs.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp"
 )
+target_compile_definitions(musikcore_abi_dispatch_test PRIVATE MUSIKCORE_ABI_TEST_WITHOUT_MANAGED_SERVICES)
 target_include_directories(musikcore_abi_dispatch_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include"
   "${PROJECT_SOURCE_DIR}/src"

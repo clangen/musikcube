@@ -1,7 +1,6 @@
 #include "library-operations.h"
 #include "library-track-reads.h"
 #include "async-library-read.h"
-#include "request.h"
 #include "../common/error.h"
 #include "../common/primitives.h"
 #include <map>

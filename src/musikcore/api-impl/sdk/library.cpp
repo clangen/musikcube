@@ -5,7 +5,7 @@
 #include "scoped-library-request.h"
 #include "../common/subscription-handle.h"
 
-#include "request.h"
+#include "library-track-reads.h"
 #include "../common/error.h"
 #include "../common/primitives.h"
 #include "../common/library-filter.h"
@@ -720,7 +720,7 @@ mc_result MC_CALL mc_library_query_tracks_async(mc_context* context, const mc_li
         }
 
         /* Validate the requested projection before copying inputs for the worker. */
-        const auto& limits = context_track_query_limits(*context);
+        const auto& limits = context->track_query_limits;
         const auto browse = read_option(query, &mc_track_query::filter, offsetof(mc_track_query, filter));
         const auto count = read_option(query, &mc_track_query::field_count, offsetof(mc_track_query, field_count));
         const auto fields = read_option(query, &mc_track_query::fields, offsetof(mc_track_query, fields));
@@ -841,12 +841,12 @@ mc_result musik::core::ffi::read_track_list_scoped(mc_context* context, const mc
             return MC_ERROR_INVALID_ARGUMENT;
         }
 
-        static const TrackQueryLimits pluginLimits {
-            MC_TRACK_QUERY_DEFAULT_LIMIT,
-            MC_TRACK_QUERY_MAX_LIMIT,
-            MC_TRACK_QUERY_MAX_FIELDS,
+        static constexpr mc_context::TrackQueryLimits pluginLimits {
+            .default_limit = MC_TRACK_QUERY_DEFAULT_LIMIT,
+            .max_limit = MC_TRACK_QUERY_MAX_LIMIT,
+            .max_fields = MC_TRACK_QUERY_MAX_FIELDS,
         };
-        const auto& limits = owner.stop_possible() ? pluginLimits : context_track_query_limits(*context);
+        const auto& limits = owner.stop_possible() ? pluginLimits : context->track_query_limits;
         const auto offset = range->offset;
         const auto limit = range->limit;
         const auto count = range->field_count;
@@ -940,7 +940,7 @@ mc_result MC_CALL mc_track_ref_read_async(mc_context* context, const mc_track_re
             return MC_ERROR_INVALID_ARGUMENT;
         }
         std::vector<std::string> names;
-        if (!copyFields(fields, field_count, context_track_query_limits(*context).max_fields, names)) {
+        if (!copyFields(fields, field_count, context->track_query_limits.max_fields, names)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
 

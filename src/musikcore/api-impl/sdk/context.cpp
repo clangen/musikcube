@@ -84,6 +84,9 @@ mc_result MC_CALL mc_context_create(
             { std::min(default_rows, row_cap), row_cap, field_cap }, services
         });
         if (services != MC_SERVICE_NONE) {
+#ifdef MUSIKCORE_ABI_TEST_WITHOUT_MANAGED_SERVICES
+            return fail(MC_ERROR_UNSUPPORTED, "This build has no managed services", out_error);
+#else
             if (defaultEngineActive.exchange(true)) {
                 return fail(MC_ERROR_BUSY, "The default engine is already active", out_error);
             }
@@ -93,16 +96,12 @@ mc_result MC_CALL mc_context_create(
                 musik::contract::Assert(status == MC_OK, "failed to stop a partially started context");
             };
             try {
-                context->runtime = musik::core::ffi::make_context_runtime();
-                if (!context->runtime) {
-                    defaultEngineActive.store(false);
-                    return fail(MC_ERROR_UNSUPPORTED, "This build has no managed runtime", out_error);
-                }
                 context->mainDispatcher->Bind();
                 const auto log = read_option(options, &mc_context_options::log, offsetof(mc_context_options, log));
                 const auto logData = read_option(options, &mc_context_options::log_user_data,
                     offsetof(mc_context_options, log_user_data));
-                context->runtime->Start(*context, context->plugin_directory, services, flags, log, logData);
+                context->managed = std::make_unique<musik::core::ffi::ContextManagedServices>(*context);
+                context->managed->Start(flags, log, logData);
             }
             catch (const std::system_error& error) {
                 rollback();
@@ -120,6 +119,7 @@ mc_result MC_CALL mc_context_create(
                 rollback();
                 throw;
             }
+#endif
         }
 
         *out_context = context.release();

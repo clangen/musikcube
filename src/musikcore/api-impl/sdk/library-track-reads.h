@@ -9,6 +9,13 @@ namespace musik { namespace core { namespace library {
     }
 } } }
 
+namespace musik { namespace core { namespace ffi {
+    /* use normal track projection with explicit plugin ownership and limits. */
+    mc_result read_track_list_scoped(mc_context* context, const mc_track_list* tracks,
+        const mc_track_range* range, mc_track_query_completion_fn completion, void* user_data,
+        mc_request_id* request, std::stop_token owner);
+} } }
+
 namespace musik { namespace core { namespace ffi { namespace detail {
     mc_result QueryRemoteTracks(const musik::core::ffi::LibraryRequestContext& requestContext,
         const library::query::TrackPageQuery& query, mc_track_query_completion_fn completion, void* data,

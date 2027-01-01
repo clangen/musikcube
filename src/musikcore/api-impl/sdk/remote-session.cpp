@@ -4,7 +4,6 @@
 #include "../common/primitives.h"
 
 #include "context-internal.h"
-#include "request.h"
 
 #include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/common/version.h>
@@ -256,7 +255,7 @@ mc_result MC_CALL mc_remote_session_connect_async(mc_context *context, mc_remote
                     if (auto owner = dispatcher.lock()) {
                         owner->Notify([context, source] {
                             if (auto library = source.lock()) {
-                                context->runtime->RestorePlaybackSource(CreateLibrary(library));
+                                context->managed->RestorePlaybackSource(CreateLibrary(library));
                             }
                         });
                     }

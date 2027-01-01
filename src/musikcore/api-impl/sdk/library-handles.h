@@ -79,7 +79,19 @@ struct mc_library_scope_snapshot {
 };
 
 namespace musik { namespace core { namespace ffi {
-    struct LibraryStatus;
+    struct LibraryStatus {
+        mc_library_kind kind = MC_LIBRARY_NONE;
+        mc_library_connection_state state = MC_LIBRARY_DISCONNECTED;
+        mc_library_connection_error error = MC_LIBRARY_CONNECTION_OK;
+        bool configured = false;
+        std::string endpoint;
+        std::string serverVersion;
+    };
+
+    library::Library::Shared context_library(const mc_context& context);
+    mc_result set_context_library(mc_context& context, library::Library::Shared library, LibraryStatus status);
+    mc_result publish_library_selection(
+        mc_context& context, library::Library::Shared library, LibraryStatus status, bool selectionChanged);
 
     /* create the shared state behind a handle, choosing local or remote execution.
     existing results retain this instance when the app selects another library. */
