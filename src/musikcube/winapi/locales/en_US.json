@@ -128,6 +128,7 @@
     "folders_stale": "Libraries saved. These folders changed elsewhere. Review the updated list before applying again.",
     "folders_save_failed": "Libraries saved. Could not save the selected library’s folders. Try again.",
     "music_folders": "Music folders",
+    "indexing_tracks": "Indexing · Tracks processed:",
     "scan_library": "Rescan Library",
     "stop_scan": "Stop Scan",
     "show_genres": "Show genres",

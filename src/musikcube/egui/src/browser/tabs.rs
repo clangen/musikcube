@@ -1,6 +1,7 @@
 use super::*;
 use crate::libraries::LOCAL;
 use eframe::egui::{Painter, Shape};
+use std::hash::{BuildHasher, RandomState};
 
 const WIDTH: f32 = 144.0;
 const HEIGHT: f32 = 32.0;
@@ -33,6 +34,7 @@ pub(super) struct TabStrip {
     wheel: f32,
     repeat: Option<(f64, bool)>,
     drag: Option<(usize, f64)>,
+    scan_phases: Vec<(f64, u64)>,
 }
 
 /* trace AppKit's open outline from the left foot to the right foot.
@@ -96,7 +98,64 @@ fn surface(p: &Painter, rect: Rect, selected: bool, hot: bool) {
     ));
 }
 
+fn scan_underline(ui: &Ui, tab: Rect, offset: f64, now: f64, reduced: bool) {
+    let accent = palette(ui.ctx()).accent;
+    let track = tab.shrink2(vec2(11., 0.));
+    let rail = Rect::from_min_size(pos2(track.left(), tab.bottom() - 4.), vec2(track.width(), 2.));
+    let p = ui.painter();
+    p.rect_filled(rail, 1, accent.gamma_multiply(0.16));
+    let segment = |from: f32, to: f32| {
+        let left = rail.left() + rail.width() * from;
+        let right = rail.left() + rail.width() * to;
+        let rect = Rect::from_min_max(pos2(left, rail.top()), pos2(right, rail.bottom()));
+        p.add(egui::epaint::RectShape::filled(rect, 1, accent).with_round_to_pixels(false));
+    };
+    if reduced {
+        segment(0.31, 0.69);
+        return;
+    }
+
+    /* blend linear travel with smoothstep to keep both ends moving through the wrap. */
+    ui.ctx().request_repaint();
+    let period = (1.1 + 0.004 * f64::from(rail.width())).clamp(1.35, 1.85);
+    let phase = (now / period + offset).fract() as f32;
+    let ease = |t: f32| 0.5 * t + 0.5 * t * t * (3. - 2. * t);
+    let head = phase + 0.28;
+    segment(ease(phase), ease(head.min(1.)));
+    if head > 1. {
+        segment(0., ease(head - 1.));
+    }
+}
+
 impl TabStrip {
+    fn scan_phase(&mut self, id: u64) -> f64 {
+        let phases = &mut self.scan_phases;
+        if let Some(&(phase, _)) = phases.iter().find(|&&(_, key)| key == id) {
+            return phase;
+        }
+
+        /* split the largest gap, including the gap across the end of the cycle.
+        a little variation keeps simultaneous scans from moving in lockstep. */
+        let random = RandomState::new().hash_one(id) as f64 / u64::MAX as f64;
+        let phase = if let Some(&(last, _)) = phases.last() {
+            let mut start = last;
+            let mut gap = 1. + phases[0].0 - last;
+            for pair in phases.windows(2) {
+                let width = pair[1].0 - pair[0].0;
+                if width > gap {
+                    start = pair[0].0;
+                    gap = width;
+                }
+            }
+            (start + gap * (0.4 + 0.2 * random)).fract()
+        } else {
+            random
+        };
+        phases.push((phase, id));
+        phases.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        phase
+    }
+
     fn offset(&self, now: f64, reduced: bool) -> f32 {
         let t = ((now - self.began) / 0.17).clamp(0., 1.) as f32;
         if reduced || t >= 1. {
@@ -157,6 +216,8 @@ impl TabStrip {
         let colors = palette(ui.ctx());
         let settings = library.settings();
         let tabs = &settings.tabs;
+        self.scan_phases
+            .retain(|&(_, id)| tabs.contains(&id) && library.scan_updates(id).is_some());
         let active = tabs.iter().position(|id| *id == settings.selected).unwrap();
         let step = self.layout(width, tabs.len(), active);
         let max = tabs.len() - self.capacity;
@@ -264,6 +325,10 @@ impl TabStrip {
             });
             let p = ui.painter();
             surface(p, tab, i == active, hit.hovered() || hit.has_focus());
+            let scan = library.scan_updates(id);
+            if scan.is_some() {
+                scan_underline(ui, tab, self.scan_phase(id), now, reduced);
+            }
             let color = if offline.is_some() {
                 colors.muted
             } else {
@@ -358,7 +423,10 @@ impl TabStrip {
                 }
             }
             hit.on_hover_text(offline.map_or_else(
-                || label.into(),
+                || match scan {
+                    Some(count) => format!("Indexing {label}\nTracks processed: {count}"),
+                    None => label.into(),
+                },
                 |error| {
                     let action = if remote {
                         "Right-click to reconnect."

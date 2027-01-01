@@ -212,7 +212,8 @@ private:
     void CreatePlayerControls();
     void AttachDockHeading(HWND heading);
     void ListenForUpdates();
-    void ListenForScans();
+    void OnScan(LibraryId id, const mc_indexer_event& event);
+    std::wstring ScanActivity(LibraryId id) const;
     LRESULT OnMinimum(UINT, WPARAM, LPARAM l, BOOL&);
     LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnLaunch(UINT, WPARAM, LPARAM, BOOL&);

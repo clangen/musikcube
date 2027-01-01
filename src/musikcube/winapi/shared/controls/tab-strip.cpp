@@ -9,9 +9,14 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <optional>
+#include <random>
 
 namespace wtl {
     namespace {
+        constexpr UINT_PTR ActivityTimer = 0x574D;
         constexpr UINT_PTR DragScrollTimer = 0x574C;
         constexpr UINT DragScrollIntervalMs = 240;
         constexpr UINT SlideDurationMs = 170;
@@ -24,6 +29,47 @@ namespace wtl {
             return Gdiplus::Color(alpha, GetRValue(value), GetGValue(value), GetBValue(value));
         }
 
+        void CALLBACK ActivityReady(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT) {
+            PostMessageW(static_cast<HWND>(context), WM_TIMER, ActivityTimer, 0);
+        }
+
+        void DrawActivity(HDC dc, RECT rail, DisplayScale scale, ActivitySweep sweep) {
+            const auto accent = Theme::Current().accent;
+            const int width = rail.right - rail.left;
+            const float left = float(rail.left);
+            const float thickness = float(scale.Pixels(2));
+            const float radius = thickness / 2;
+            /* GDI+ centers pixels on integers. align the top edge between rows
+            for both odd and even stroke widths, leaving horizontal travel smooth. */
+            const int gap = std::max(3, scale.Pixels(3));
+            const float y = float(rail.bottom - gap) - radius - 0.5f;
+            Gdiplus::Graphics graphics(dc);
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            Gdiplus::Pen pen(TabColor(accent, 41), thickness);
+            pen.SetLineCap(Gdiplus::LineCapRound, Gdiplus::LineCapRound, Gdiplus::DashCapFlat);
+            graphics.DrawLine(&pen, left + radius, y, left + width - radius, y);
+            pen.SetColor(TabColor(accent));
+
+            const auto segment = [&](float from, float to) {
+                const float x = left + width * from;
+                const float length = width * (to - from);
+                if (length > thickness) {
+                    graphics.DrawLine(&pen, x + radius, y, x + length - radius, y);
+                }
+                else if (length > 0) {
+                    Gdiplus::SolidBrush brush(TabColor(accent));
+                    graphics.FillEllipse(&brush, x, y - radius, length, thickness);
+                }
+            };
+            if (sweep.head < sweep.tail) {
+                segment(sweep.tail, 1);
+                segment(0, sweep.head);
+            }
+            else {
+                segment(sweep.tail, sweep.head);
+            }
+        }
+
         COLORREF InactiveTabColor(const Theme::Palette& palette) {
             // Use a third of the contrast between the strip and the selected tab.
             const auto strip = palette.tabStrip;
@@ -31,6 +77,36 @@ namespace wtl {
             return RGB((2 * GetRValue(strip) + GetRValue(page)) / 3, (2 * GetGValue(strip) + GetGValue(page)) / 3,
                 (2 * GetBValue(strip) + GetBValue(page)) / 3);
         }
+    }
+
+    double ActivityPhases::For(int key) {
+        for (const auto& [phase, id] : this->phases) {
+            if (id == key) {
+                return phase;
+            }
+        }
+
+        /* split the largest gap, including the gap across the end of the cycle. */
+        static thread_local std::minstd_rand engine(
+            static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count()));
+        const double random = std::uniform_real_distribution<double>()(engine);
+        double phase = random;
+        if (!this->phases.empty()) {
+            double start = this->phases.back().first;
+            double gap = 1 + this->phases.front().first - start;
+            for (size_t i = 1; i < this->phases.size(); ++i) {
+                const double left = this->phases[i - 1].first;
+                const double width = this->phases[i].first - left;
+                if (width > gap) {
+                    start = left;
+                    gap = width;
+                }
+            }
+            phase = std::fmod(start + gap * (0.4 + 0.2 * random), 1.0);
+        }
+        this->phases.emplace_back(phase, key);
+        std::sort(this->phases.begin(), this->phases.end());
+        return phase;
     }
 
     void TabStrip::Attach(HWND tabs, std::function<void(int)> onClose, std::function<void(int)> onSelect,
@@ -62,6 +138,57 @@ namespace wtl {
     void TabStrip::StopPaging() {
         paging.Stop();
         slide.Stop();
+    }
+
+    std::optional<double> TabStrip::ActivityTime() {
+        BOOL animate = FALSE;
+        if (!IsWindowVisible(this->window) || IsIconic(GetAncestor(this->window, GA_ROOT)) ||
+            !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0) || !animate)
+        {
+            return std::nullopt;
+        }
+
+        using namespace std::chrono;
+        const auto now = steady_clock::now().time_since_epoch();
+        if (!this->activityPending) {
+            if (!this->activityTimer) {
+                this->activityTimer = CreateWaitableTimerExW(
+                    nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_MODIFY_STATE | SYNCHRONIZE);
+                if (this->activityTimer) {
+                    this->activityWait = CreateThreadpoolWait(ActivityReady, this->window, nullptr);
+                }
+            }
+
+            /* follow a fixed 60 Hz clock so a delayed paint cannot push back
+            every subsequent frame. keep at most one wakeup outstanding. */
+            constexpr auto frame = nanoseconds(1'000'000'000 / 60);
+            const auto delay = frame - now % frame;
+            LARGE_INTEGER due {};
+            due.QuadPart = -std::max<LONGLONG>(1, delay.count() / 100);
+            if (this->activityWait && SetWaitableTimer(this->activityTimer, &due, 0, nullptr, nullptr, FALSE)) {
+                SetThreadpoolWait(this->activityWait, this->activityTimer, nullptr);
+            }
+            else if (!SetTimer(this->window, ActivityTimer, 15, nullptr)) {
+                return std::nullopt;
+            }
+            this->activityPending = true;
+        }
+        return duration<double>(now).count();
+    }
+
+    void TabStrip::StopActivityTimer() {
+        KillTimer(this->window, ActivityTimer);
+        if (this->activityWait) {
+            SetThreadpoolWait(this->activityWait, nullptr, nullptr);
+            WaitForThreadpoolWaitCallbacks(this->activityWait, TRUE);
+            CloseThreadpoolWait(this->activityWait);
+            this->activityWait = nullptr;
+        }
+        if (this->activityTimer) {
+            CloseHandle(this->activityTimer);
+            this->activityTimer = nullptr;
+        }
+        this->activityPending = false;
     }
 
     void TabStrip::Invalidate() {
@@ -99,12 +226,33 @@ namespace wtl {
             }
         }
 
-        items = std::move(updated);
+        this->activityChanged = true;
+        this->items = std::move(updated);
         if (TabCtrl_GetCurSel(window) != selected) {
             TabCtrl_SetCurSel(window, selected);
         }
         UpdatePager();
         Invalidate();
+    }
+
+    void TabStrip::SetActivity(size_t index, std::wstring activity) {
+        auto& item = this->items.at(index);
+        if (item.activity == activity) {
+            return;
+        }
+        const bool changed = item.activity.empty() != activity.empty();
+        item.activity = std::move(activity);
+        if (changed) {
+            this->activityChanged = true;
+            this->slide.Invalidate();
+            if (!this->activityPending) {
+                InvalidateRect(this->window, nullptr, FALSE);
+            }
+        }
+        const auto tooltip = TabCtrl_GetToolTips(this->window);
+        if (tooltip && IsWindowVisible(tooltip)) {
+            SendMessageW(tooltip, TTM_UPDATE, 0, 0);
+        }
     }
 
     int TabStrip::Scale(int logical) const {
@@ -277,12 +425,27 @@ namespace wtl {
             if (info->hdr.code == TTN_GETDISPINFOW && info->hdr.hwndFrom == TabCtrl_GetToolTips(hwnd) &&
                 info->hdr.idFrom < self.items.size())
             {
-                info->lpszText = self.items[info->hdr.idFrom].text.data();
+                const auto& item = self.items[info->hdr.idFrom];
+                self.tip = item.text;
+                if (!item.activity.empty()) {
+                    self.tip += L" \u2014 " + item.activity;
+                }
+                info->lpszText = self.tip.data();
                 return 0;
             }
         }
 
+        if (message == WM_TIMER && w == ActivityTimer) {
+            /* only painting a visible busy tab requests another frame. */
+            KillTimer(hwnd, ActivityTimer);
+            self.activityPending = false;
+            /* paint before queued library refreshes can delay this frame. */
+            RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_NOCHILDREN);
+            return 0;
+        }
+
         if (message == WM_NCDESTROY) {
+            self.StopActivityTimer();
             self.StopPaging();
             return DefSubclassProc(hwnd, message, w, l);
         }
@@ -465,6 +628,19 @@ namespace wtl {
             RECT client {};
             ::GetClientRect(hwnd, &client);
 
+            /* a path scan can start in the same dispatch that ends a source
+            scan. retire offsets only for tabs still idle at the next paint. */
+            if (message == WM_PAINT && self.activityChanged) {
+                self.activityPhases.Retain([&](int key) {
+                    return std::any_of(self.items.begin(), self.items.end(), [key](const Item& item) {
+                        return item.activityKey == key && !item.activity.empty();
+                    });
+                });
+                self.activityChanged = false;
+            }
+
+            std::optional<double> cycle;
+            bool startActivity = message == WM_PAINT;
             const auto drawRow = [&](HDC dc, const RECT& bounds) {
                 const auto& palette = Theme::Current();
                 const COLORREF page = palette.tabSurface;
@@ -637,6 +813,20 @@ namespace wtl {
                     }
 
                     DrawTextW(dc, label, -1, &textRect, textFlags);
+                    if (!item.activity.empty()) {
+                        const auto display = DisplayScale::For(hwnd, self.zoomPercent);
+                        RECT rail = rect;
+                        InflateRect(&rail, -display.Pixels(11), 0);
+                        if (startActivity) {
+                            if (const auto seconds = self.ActivityTime()) {
+                                cycle = self.activityPhases.Advance(*seconds, display.Logical(rail.right - rail.left));
+                            }
+                            startActivity = false;
+                        }
+                        const auto sweep = cycle ? ActivitySweep::At(*cycle + self.activityPhases.For(item.activityKey))
+                                                 : ActivitySweep {};
+                        DrawActivity(dc, rail, display, sweep);
+                    }
                 }
 
                 RECT destination {};

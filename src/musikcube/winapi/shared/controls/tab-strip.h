@@ -1,7 +1,9 @@
 #pragma once
+#include "animation/activity-sweep.h"
 #include "animation/bitmap-slide.h"
 #include "animation/animation.h"
 #include <windows.h>
+#include <optional>
 #include <string>
 #include <functional>
 #include <vector>
@@ -17,11 +19,14 @@ namespace wtl {
             std::wstring icon;
             bool closable = false;
             bool muted = false;
+            std::wstring activity;
+            int activityKey = 0;
         };
 
         void Attach(HWND tabs, std::function<void(int)> close, std::function<void(int)> select,
             std::function<void(int, int)> move, std::function<void(int)> configure);
         void SetItems(std::vector<Item> items, int selected);
+        void SetActivity(size_t index, std::wstring activity);
         void Invalidate();
         void SetMetrics(int zoomPercent, int paneEdge);
         bool FitItems();
@@ -50,11 +55,19 @@ namespace wtl {
         void UpdatePager() const;
         void SlidePage(int distance);
         void StopPaging();
+        std::optional<double> ActivityTime();
+        void StopActivityTimer();
         void ScrollDuringDrag();
         int CloseAt(POINT point, int offset, Press gesture) const;
 
         HWND window = nullptr;
         std::vector<Item> items;
+        ActivityPhases activityPhases;
+        HANDLE activityTimer = nullptr;
+        PTP_WAIT activityWait = nullptr;
+        bool activityPending = false;
+        bool activityChanged = false;
+        std::wstring tip;
         std::function<void(int)> close;
         std::function<void(int)> select;
         std::function<void(int, int)> move;

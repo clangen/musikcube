@@ -102,6 +102,7 @@
     "plugins_action": "Plugins…",
     "advanced_settings_action": "Erweitert…",
     "music_folders": "Musikverzeichnis auswählen",
+    "indexing_tracks": "Indizierung · Verarbeitete Titel:",
     "scan_library": "Bibliothek neu einlesen",
     "stop_scan": "Scan stoppen"
   }

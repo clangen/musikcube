@@ -78,19 +78,21 @@ impl Library {
                             false,
                         );
                     }
+                    // Background tabs keep their count without refreshing the visible results.
+                    let Some(Ok(local)) = self.locals.get_mut(&id) else {
+                        continue;
+                    };
+                    local.scan_updates = match event {
+                        ::musikcore::IndexerEvent::Started(n)
+                        | ::musikcore::IndexerEvent::Progress(n) => Some(n),
+                        ::musikcore::IndexerEvent::Finished(_)
+                        | ::musikcore::IndexerEvent::Cancelled(_)
+                        | ::musikcore::IndexerEvent::Failed(_) => None,
+                        ::musikcore::IndexerEvent::Unknown(..) => continue,
+                    };
                     if self.connections.bound != Tab::Local(id) {
                         continue;
                     }
-                    let count = match event {
-                        ::musikcore::IndexerEvent::Failed(_) => self.index_updates,
-                        ::musikcore::IndexerEvent::Started(n)
-                        | ::musikcore::IndexerEvent::Progress(n)
-                        | ::musikcore::IndexerEvent::Finished(n)
-                        | ::musikcore::IndexerEvent::Cancelled(n)
-                        | ::musikcore::IndexerEvent::Unknown(_, n) => n,
-                    };
-                    self.index_updates = count;
-                    self.refresh_index();
                     if matches!(event, ::musikcore::IndexerEvent::Started(_)) {
                         self.saw_index_progress = false;
                     } else {

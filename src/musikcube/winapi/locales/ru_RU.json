@@ -102,6 +102,7 @@
     "plugins_action": "Плагины…",
     "advanced_settings_action": "Дополнительно…",
     "music_folders": "Выбрать папку с музыкой",
+    "indexing_tracks": "Индексация · Обработано треков:",
     "scan_library": "Пересканировать медиатеку",
     "stop_scan": "Остановить сканирование"
   }

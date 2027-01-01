@@ -7,6 +7,11 @@ pub(crate) fn cached_row(c: &mut Library, index: usize) -> &mut Row {
     c.window.rows.get_mut(&index).unwrap()
 }
 
+/* hold a scan open across deterministic UI frames. */
+pub(crate) fn index_event(c: &mut Library, id: u64, event: ::musikcore::IndexerEvent) {
+    c.requests.inbox.borrow_mut().push(Event::Index(id, event));
+}
+
 /* drain owner-thread delivery with a bound, including cancelled request cleanup. */
 fn until(c: &mut Library, ui: &egui::Context, predicate: impl Fn(&Library) -> bool) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -62,10 +67,7 @@ pub(crate) fn run(c: &mut Library, ui: &egui::Context) -> Result<()> {
     c.window.rows.get_mut(&0).unwrap().title = "Old cached title".into();
     /* simulate the indexer's committed-batch signal, retaining visible metadata
     while a fresh typed query/page read replaces it. no music file is modified. */
-    c.requests
-        .inbox
-        .borrow_mut()
-        .push(Event::Index(crate::libraries::LOCAL, ::musikcore::IndexerEvent::Progress(72)));
+    index_event(c, LOCAL, ::musikcore::IndexerEvent::Progress(72));
     c.dispatch(ui)?;
     if c.row(0).is_none_or(|r| r.title != "Old cached title") {
         return Err(
@@ -84,6 +86,9 @@ pub(crate) fn run(c: &mut Library, ui: &egui::Context) -> Result<()> {
         }
         std::thread::park_timeout(Duration::from_millis(2));
     }
+    index_event(c, LOCAL, ::musikcore::IndexerEvent::Finished(72));
+    c.dispatch(ui)?;
+    assert_eq!(c.scan_updates(LOCAL), None);
     println!("ok: index updates replace stale metadata without clearing visible rows");
 
     /* hold an already delivered SDK completion before Library processes it.

@@ -15,7 +15,6 @@ public:
     std::unique_ptr<musik::core::api::Playback> playback;
     musik::core::api::Listener playbackListener;
     musik::core::api::Listener queueListener;
-    musik::core::api::Listener indexerListener;
     musik::core::api::Listener playlistListener;
 
 private:

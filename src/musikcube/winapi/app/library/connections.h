@@ -11,10 +11,11 @@
 class Connections {
 public:
     using Changed = std::function<void()>;
+    using ScanChanged = std::function<void(LibraryId, const mc_indexer_event&)>;
     using Failure = std::function<void(LibraryId, const std::wstring&)>;
 
     Connections(musik::core::api::Context& context, musik::core::api::Playback& playback, Changed tabsChanged,
-        Changed libraryChanged, Failure failure);
+        Changed libraryChanged, Failure failure, ScanChanged scanChanged);
 
     void Restore(const std::wstring& host = {});
     void OpenHost(const std::wstring& host);
@@ -38,6 +39,7 @@ public:
     musik::core::api::Library OpenRemoteLibrary() const;
     bool IsOpen(LibraryId id) const;
     bool IsConnecting(LibraryId id) const;
+    std::optional<int> ScanUpdates(LibraryId id) const;
     std::wstring LibraryTitle(const musik::core::api::Library& trackLibrary);
 
 private:
@@ -48,6 +50,14 @@ private:
         musik::core::api::Listener listener;
         uint64_t attempt = 0;
         Status status = Status::Offline;
+    };
+
+    struct Local {
+        Local(musik::core::api::Library view, Connections& owner, LibraryId id);
+
+        musik::core::api::Library view;
+        std::optional<int> updates;
+        musik::core::api::Listener listener;
     };
 
     enum class Selection { Background, WhenConnected, Immediate };
@@ -69,7 +79,8 @@ private:
     Changed libraryChanged;
     Failure failure;
     LibrarySettings saved;
-    std::map<LibraryId, musik::core::api::Library> locals;
+    ScanChanged scanChanged;
+    std::map<LibraryId, Local> locals;
     std::map<LibraryId, Tab> tabs;
     LibraryId pending = DefaultLocalLibrary;
     LibraryId active = DefaultLocalLibrary;

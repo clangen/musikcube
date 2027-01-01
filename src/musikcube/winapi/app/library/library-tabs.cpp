@@ -1,6 +1,44 @@
 #include "app/main-window.h"
 #include "app/dialogs/dialogs.h"
 #include "shared/theme/menu.h"
+#include <algorithm>
+
+std::wstring MainWindow::ScanActivity(LibraryId id) const {
+    if (const auto count = this->connections->ScanUpdates(id)) {
+        return Localize(L"indexing_tracks") + L" " + std::to_wstring(*count);
+    }
+    return {};
+}
+
+void MainWindow::OnScan(LibraryId id, const mc_indexer_event& event) {
+    if (this->closing) {
+        return;
+    }
+
+    const auto tab = std::find(this->libraryTabs.begin(), this->libraryTabs.end(), id);
+    if (tab != this->libraryTabs.end()) {
+        this->tabs.SetActivity(tab - this->libraryTabs.begin(), this->ScanActivity(id));
+    }
+    if (event.type == MC_INDEXER_STARTED || event.type == MC_INDEXER_PROGRESS) {
+        return;
+    }
+    if (event.type == MC_INDEXER_FAILED) {
+        this->Report(event.payload.result);
+    }
+    if (!this->library || id != this->connections->Active()) {
+        return;
+    }
+
+    /* even a cancelled or failed scan can commit earlier batches. */
+    this->previousAllTracks.reset();
+    this->RefreshCategories();
+    if (this->navigation.selectedPlaylist) {
+        this->OpenSelectedPlaylist();
+    }
+    else {
+        this->Refresh();
+    }
+}
 
 void MainWindow::SyncLibraryTabs() {
     std::vector<wtl::TabStrip::Item> items;
@@ -25,7 +63,7 @@ void MainWindow::SyncLibraryTabs() {
         }
 
         if (id == DefaultLocalLibrary) {
-            items.push_back({ Localize(L"local"), L"computer", order.size() > 1 });
+            items.push_back({ Localize(L"local"), L"computer", order.size() > 1, false, this->ScanActivity(id), id });
             continue;
         }
 
@@ -34,7 +72,7 @@ void MainWindow::SyncLibraryTabs() {
         if (!profile) {
             for (const auto& local : saved.locals) {
                 if (local.id == id) {
-                    items.push_back({ wtl::Wide(local.name), L"computer", true });
+                    items.push_back({ wtl::Wide(local.name), L"computer", true, false, this->ScanActivity(id), id });
                     break;
                 }
             }

@@ -102,6 +102,7 @@
     "plugins_action": "Plugins…",
     "advanced_settings_action": "Opciones avanzadas…",
     "music_folders": "Seleccionar carpeta de música",
+    "indexing_tracks": "Indexando · Pistas procesadas:",
     "scan_library": "Volver a analizar la biblioteca",
     "stop_scan": "Detener análisis"
   }

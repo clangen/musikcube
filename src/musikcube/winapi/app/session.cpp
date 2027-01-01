@@ -57,7 +57,6 @@ void PlayerSession::Close() {
     // Stop callbacks before tearing down the objects their handlers reference.
     playbackListener.UnregisterListener();
     queueListener.UnregisterListener();
-    indexerListener.UnregisterListener();
     playlistListener.UnregisterListener();
 
     playback.reset();

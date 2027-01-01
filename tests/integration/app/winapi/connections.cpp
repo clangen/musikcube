@@ -89,6 +89,8 @@ namespace {
         std::wstring failure;
         LibraryId failed = DefaultLocalLibrary;
         int reloads = 0;
+        std::optional<LibraryId> watched;
+        bool started = false, finished = false;
         Connections manager(
             context, playback,
             [] {
@@ -99,6 +101,12 @@ namespace {
             [&](LibraryId id, const std::wstring& error) {
                 failed = id;
                 failure = error;
+            },
+            [&](LibraryId id, const mc_indexer_event& event) {
+                if (id == watched) {
+                    started |= event.type == MC_INDEXER_STARTED;
+                    finished |= event.type == MC_INDEXER_FINISHED;
+                }
             });
 
         auto wait = [&] {
@@ -314,9 +322,17 @@ namespace {
             const auto directory = std::filesystem::u8path(fresh.directory);
             const auto music = directory / "Music";
             std::filesystem::create_directory(music);
+            watched = fresh.id;
             Check(manager.SetLocalFolders(fresh.id, { music.u8string() }) == MC_OK &&
                     manager.LocalFolders(fresh.id).size() == 1 && manager.LocalFolders(named.id).empty(),
                 "save music folders only for the edited library");
+
+            /* a source scan and a path scan can arrive in the same dispatch. */
+            while (!finished || manager.ScanUpdates(fresh.id)) {
+                Check(context.WaitAndDispatch() == MC_OK, "dispatch background scan");
+            }
+            Check(started && manager.Active() == Studio && !manager.ScanUpdates(Studio),
+                "a background scan starts and clears on its own local tab");
 
             manager.Select(fresh.id);
             const auto live = context.GetLibrary();

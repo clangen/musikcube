@@ -102,6 +102,7 @@
     "plugins_action": "插件…",
     "advanced_settings_action": "高级…",
     "music_folders": "选择音乐目录",
+    "indexing_tracks": "正在索引 · 已处理曲目数：",
     "scan_library": "重新扫描音乐库",
     "stop_scan": "停止扫描"
   }

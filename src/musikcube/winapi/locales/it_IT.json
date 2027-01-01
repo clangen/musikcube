@@ -102,6 +102,7 @@
     "plugins_action": "Plugin…",
     "advanced_settings_action": "Opzioni avanzate…",
     "music_folders": "Seleziona la root directory",
+    "indexing_tracks": "Indicizzazione · Brani elaborati:",
     "scan_library": "Ripeti scansione libreria",
     "stop_scan": "Interrompi scansione"
   }

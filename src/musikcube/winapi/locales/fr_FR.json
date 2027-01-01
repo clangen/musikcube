@@ -102,6 +102,7 @@
     "plugins_action": "Plugins…",
     "advanced_settings_action": "Options avancées…",
     "music_folders": "Dossiers de musique",
+    "indexing_tracks": "Indexation · Pistes traitées :",
     "scan_library": "Réanalyser la bibliothèque",
     "stop_scan": "Arrêter l’analyse"
   }

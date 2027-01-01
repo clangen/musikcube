@@ -102,6 +102,7 @@
     "plugins_action": "Rozšíření…",
     "advanced_settings_action": "Pokročilé…",
     "music_folders": "Vyberte adresář s hudbou",
+    "indexing_tracks": "Indexování · Zpracované skladby:",
     "scan_library": "Znovu prohledat knihovnu",
     "stop_scan": "Zastavit prohledávání"
   }

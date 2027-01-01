@@ -209,8 +209,6 @@ pub struct Library {
     queue_snapshot: Option<Queue>,
     pub notice: Option<Notice>,
     pub activity: crate::activity_log::ActivityLog,
-    pub index_state: ::musikcore::IndexerState,
-    pub index_updates: i32,
     index_dirty: bool,
     next_index_refresh: Instant,
     pub playing: Row,
@@ -239,8 +237,6 @@ impl Library {
             queue_snapshot: None,
             notice: None,
             activity: Default::default(),
-            index_state: ::musikcore::IndexerState::Idle,
-            index_updates: 0,
             index_dirty: false,
             next_index_refresh: Instant::now(),
             playing: Row::default(),
@@ -255,7 +251,6 @@ impl Library {
             c.set_daemon_mode(true)?;
         }
         c.load_settings();
-        c.refresh_index();
         c.update_player();
         c.refresh_lists()?;
         c.refresh()?;

@@ -102,6 +102,7 @@
     "plugins_action": "プラグイン…",
     "advanced_settings_action": "詳細設定…",
     "music_folders": "ルート ディレクトリーの選択",
+    "indexing_tracks": "インデックス作成中 · 処理済みの曲数：",
     "scan_library": "ライブラリを再スキャン",
     "stop_scan": "スキャンを停止"
   }

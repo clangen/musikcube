@@ -6,14 +6,20 @@ use ::musikcore::{
 pub(super) struct Local {
     pub(super) view: ::musikcore::Library,
     pub(super) indexer: Indexer,
+    pub(super) scan_updates: Option<i32>,
 }
 
 impl Local {
     pub(super) fn new(core: &Context, view: ::musikcore::Library) -> Result<Self> {
         let indexer = view.indexer(core).map_err(|e| e.to_string())?;
+        // A migration scan can already be running when we subscribe.
+        let scan_updates =
+            matches!(indexer.state(), Ok(IndexerState::Indexing | IndexerState::Stopping))
+                .then_some(0);
         Ok(Self {
             view,
             indexer,
+            scan_updates,
         })
     }
 
@@ -83,23 +89,19 @@ impl Library {
         self.locals.get(&id)?.as_ref().ok()?.indexer.state().ok()
     }
 
-    pub(super) fn refresh_index(&mut self) {
-        self.index_state = match self.connections.bound {
-            Tab::Local(id) => self.local_state(id).unwrap_or(IndexerState::Idle),
-            Tab::Remote(_) => IndexerState::Idle,
-        };
+    pub fn scan_updates(&self, id: u64) -> Option<i32> {
+        if id == LOCAL && self.daemon_mode() {
+            return None;
+        }
+        self.locals.get(&id)?.as_ref().ok()?.scan_updates
     }
 
     pub fn scan_local(&mut self, id: u64) -> Result<()> {
-        self.indexer(id)?.schedule(::musikcore::Scan::All).map_err(|e| e.to_string())?;
-        self.refresh_index();
-        Ok(())
+        self.indexer(id)?.schedule(::musikcore::Scan::All).map_err(|e| e.to_string())
     }
 
     pub fn cancel_local_scan(&mut self, id: u64) -> Result<()> {
-        self.indexer(id)?.cancel().map_err(|e| e.to_string())?;
-        self.refresh_index();
-        Ok(())
+        self.indexer(id)?.cancel().map_err(|e| e.to_string())
     }
 
     pub(super) fn scan_on_startup(&mut self) {
@@ -201,7 +203,6 @@ impl Library {
                 ));
             }
         }
-        self.refresh_index();
         Ok(())
     }
 }

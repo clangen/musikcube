@@ -23,23 +23,54 @@ api::Library Connections::OpenRemoteLibrary() const {
     return tab->second.session->OpenLibrary();
 }
 
-Connections::Connections(
-    api::Context& context, api::Playback& playback, Changed tabsChanged, Changed libraryChanged, Failure failure)
+Connections::Connections(api::Context& context, api::Playback& playback, Changed tabsChanged, Changed libraryChanged,
+    Failure failure, ScanChanged scanChanged)
 : context(context)
 , playback(playback)
 , tabsChanged(std::move(tabsChanged))
 , libraryChanged(std::move(libraryChanged))
-, failure(std::move(failure)) {
-    this->locals.emplace(DefaultLocalLibrary, context.GetDefaultLocalLibrary());
+, failure(std::move(failure))
+, scanChanged(std::move(scanChanged)) {
+    this->locals.try_emplace(DefaultLocalLibrary, context.GetDefaultLocalLibrary(), *this, DefaultLocalLibrary);
+}
+
+Connections::Local::Local(api::Library view, Connections& owner, LibraryId id)
+: view(std::move(view)) {
+    /* keep observing this library when another tab becomes active. */
+    this->listener =
+        this->view.RegisterIndexerListener(owner.context, [this, &owner, id](const mc_indexer_event& event) {
+            if (event.type == MC_INDEXER_STARTED || event.type == MC_INDEXER_PROGRESS) {
+                this->updates = event.payload.updates;
+            }
+            else if (event.type == MC_INDEXER_FINISHED || event.type == MC_INDEXER_CANCELLED ||
+                event.type == MC_INDEXER_FAILED)
+            {
+                this->updates.reset();
+            }
+            else {
+                return;
+            }
+            owner.scanChanged(id, event);
+        });
+    /* a migration may have started before registration. */
+    const auto state = this->view.IndexerState(owner.context);
+    if (state == MC_INDEXER_INDEXING || state == MC_INDEXER_STOPPING) {
+        this->updates = 0;
+    }
+}
+
+std::optional<int> Connections::ScanUpdates(LibraryId id) const {
+    const auto found = this->locals.find(id);
+    return found == this->locals.end() ? std::nullopt : found->second.updates;
 }
 
 api::Library& Connections::OpenLocalLibrary(LibraryId id) {
     if (auto found = this->locals.find(id); found != this->locals.end()) {
-        return found->second;
+        return found->second.view;
     }
     for (const auto& local : this->saved.locals) {
         if (local.id == id) {
-            return this->locals.emplace(id, this->OpenLocalView(local)).first->second;
+            return this->locals.try_emplace(id, this->OpenLocalView(local), *this, id).first->second.view;
         }
     }
     throw api::Error(MC_ERROR_NOT_FOUND);
@@ -48,7 +79,7 @@ api::Library& Connections::OpenLocalLibrary(LibraryId id) {
 api::Library Connections::OpenLocalView(const musik::cube::SavedLocalLibrary& local) {
     auto view = local.Open(this->context);
     for (const auto& existing : this->locals) {
-        if (view.SameLibrary(existing.second)) {
+        if (view.SameLibrary(existing.second.view)) {
             throw api::Error(MC_ERROR_INVALID_ARGUMENT);
         }
     }
@@ -83,7 +114,7 @@ void Connections::SaveTabs(LibrarySettings& draft) {
 void Connections::ApplyLocalLibraries(LibrarySettings& draft) {
     /* open additions even if unchecked. after saving, the database must
     exist and subsequent opens must never create a missing database. */
-    std::map<LibraryId, api::Library> opened;
+    std::map<LibraryId, Local> opened;
     for (const auto& local : draft.locals) {
         const bool added = !this->saved.IsLocal(local.id);
         const bool reopening = draft.IsOpen(local.id) && !this->saved.IsOpen(local.id);
@@ -92,11 +123,11 @@ void Connections::ApplyLocalLibraries(LibrarySettings& draft) {
         }
         auto view = this->OpenLocalView(local);
         for (const auto& other : opened) {
-            if (view.SameLibrary(other.second)) {
+            if (view.SameLibrary(other.second.view)) {
                 throw api::Error(MC_ERROR_INVALID_ARGUMENT);
             }
         }
-        opened.emplace(local.id, std::move(view));
+        opened.try_emplace(local.id, std::move(view), *this, local.id);
     }
 
     /* a failed save must leave the live tabs and their identities intact. */
@@ -108,7 +139,7 @@ void Connections::ApplyLocalLibraries(LibrarySettings& draft) {
             ++it;
             continue;
         }
-        const auto result = it->second.CancelScan(this->context);
+        const auto result = it->second.view.CancelScan(this->context);
         if (result != MC_OK) {
             this->failure(it->first, wtl::Wide(api::Error(result).what()));
         }
@@ -139,7 +170,7 @@ bool Connections::IsConnecting(LibraryId id) const {
 std::wstring Connections::LibraryTitle(const api::Library& trackLibrary) {
     for (const auto& local : this->saved.locals) {
         const auto found = this->locals.find(local.id);
-        if (found != this->locals.end() && found->second.SameLibrary(trackLibrary)) {
+        if (found != this->locals.end() && found->second.view.SameLibrary(trackLibrary)) {
             return wtl::Wide(local.name);
         }
     }
@@ -300,7 +331,7 @@ void Connections::Apply(LibrarySettings draft) {
 
 void Connections::UseDefaultLocalLibrary() {
     Check(this->context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL));
-    this->context.SetLibrary(this->locals.at(DefaultLocalLibrary));
+    this->context.SetLibrary(this->locals.at(DefaultLocalLibrary).view);
 }
 
 void Connections::Select(LibraryId id) {

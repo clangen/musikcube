@@ -519,8 +519,6 @@ impl Library {
         self.connections.bound = id;
         self.index_dirty = false;
         self.saw_index_progress = false;
-        self.index_updates = 0;
-        self.refresh_index();
         self.requests.source_revision += 1;
         self.browse = Browsing {
             page: if self.browse.page == View::Queue {

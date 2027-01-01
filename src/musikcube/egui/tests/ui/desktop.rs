@@ -1778,6 +1778,80 @@ fn check_local_tabs(d: &mut Driver) -> Result<()> {
     })?;
     let reopened = d.app.library.settings().selected;
     assert_eq!(d.app.library.local_paths(reopened)?, paths);
+
+    use crate::library::adapter_checks::index_event;
+    use ::musikcore::IndexerEvent;
+    d.until("reopened library totals", |d| d.app.library.totals().is_some())?;
+    let summary = d.app.track_summary();
+    let tab = d.ctx.read_response(egui::Id::unique(("tab", reopened))).unwrap().rect;
+    let local_tab = d.ctx.read_response(egui::Id::unique(("tab", LOCAL))).unwrap().rect;
+    let markers = |d: &Driver, tab: egui::Rect| {
+        let accent = crate::appearance::palette(&d.ctx).accent;
+        d.output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Rect(r) if r.fill == accent && tab.contains_rect(r.rect) => Some(r.rect),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let reduced = d.app.reduced_motion;
+    d.app.reduced_motion = false;
+    index_event(&mut d.app.library, reopened, IndexerEvent::Started(0));
+    index_event(&mut d.app.library, LOCAL, IndexerEvent::Started(0));
+    d.frame(vec![]);
+    assert_eq!(d.app.track_summary(), summary);
+    assert_eq!(d.app.library.scan_updates(reopened), Some(0));
+    /* follow a full sweep, including the handoff at opposite ends of the rail. */
+    let mut wrapped = false;
+    let mut previous = None;
+    for _ in 0..40 {
+        let segments = markers(d, tab);
+        let local = markers(d, local_tab);
+        let distance = (segments[0].left() - tab.left()) - (local[0].left() - local_tab.left());
+        assert!(distance.abs() > 0.3 * (tab.width() - 22.));
+        match segments.as_slice() {
+            [single] => {
+                if let Some(left) = previous {
+                    assert!(single.left() > left);
+                }
+                previous = Some(single.left());
+            }
+            [outgoing, incoming] => {
+                assert!((outgoing.right() - (tab.right() - 11.)).abs() < 0.1);
+                assert!((incoming.left() - (tab.left() + 11.)).abs() < 0.1);
+                wrapped = true;
+                previous = None;
+            }
+            _ => return Err("Expected a continuous scan underline".into()),
+        }
+        d.frame(vec![]);
+    }
+    assert!(wrapped);
+    index_event(&mut d.app.library, LOCAL, IndexerEvent::Cancelled(0));
+    d.app.reduced_motion = true;
+    d.frame(vec![]);
+    let still = markers(d, tab);
+    assert_eq!(still.len(), 1);
+    assert!((still[0].center().x - tab.center().x).abs() < 0.1);
+    d.frame(vec![]);
+    assert_eq!(markers(d, tab), still);
+    d.app.reduced_motion = reduced;
+    d.click("Local")?;
+    index_event(&mut d.app.library, reopened, IndexerEvent::Progress(17));
+    let point = d.point("Archive")?;
+    d.frame(vec![Event::PointerMoved(point)]);
+    d.until("background scan tooltip", |d| {
+        d.text("Indexing Archive\nTracks processed: 17").is_some()
+    })?;
+    assert_eq!(d.app.library.settings().selected, LOCAL);
+    assert_eq!(d.app.library.scan_updates(LOCAL), None);
+    index_event(&mut d.app.library, reopened, IndexerEvent::Cancelled(17));
+    d.frame(vec![]);
+    assert_eq!(d.app.library.scan_updates(reopened), None);
+    assert!(markers(d, tab).is_empty());
+
     d.app.library.apply_settings(original, false)?;
     d.until("restore fixture library", |d| d.app.library.count() == 72)?;
     println!("ok: named local tabs keep separate paths, scan preferences and databases on reopen");

@@ -5,12 +5,7 @@ use ::musikcore::{PlaybackCommand as Command, PlaybackTransportState, RepeatMode
 impl Browser {
     pub(super) fn track_summary(&self) -> String {
         let count = self.library.count();
-        let mut label = if matches!(
-            self.library.index_state,
-            ::musikcore::IndexerState::Indexing | ::musikcore::IndexerState::Stopping
-        ) {
-            format!("Indexing · {} tracks", self.library.index_updates)
-        } else if self.library.browse.searching && count == 0 {
+        let mut label = if self.library.browse.searching && count == 0 {
             "Loading…".to_owned()
         } else if let Some((seconds, bytes)) = self.library.totals() {
             let mut summary =

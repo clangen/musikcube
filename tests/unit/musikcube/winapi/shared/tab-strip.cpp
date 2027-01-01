@@ -1,5 +1,7 @@
+#include "animation/activity-sweep.h"
 #include "controls/tab-strip.h"
 #include "layout/child-layout.h"
+#include "layout/display-scale.h"
 #include "drawing/panel.h"
 #include "theme/theme.h"
 #include <commctrl.h>
@@ -9,7 +11,49 @@
 #include <cassert>
 
 namespace {
-    void CheckTabEdges(HWND tabs, int outlineY, int seamY) {
+    void CheckSweep() {
+        wtl::ActivityPhases phases;
+        const auto first = phases.For(0);
+        const auto next = phases.For(3);
+        const auto third = phases.For(1);
+        const auto distance = [](double a, double b) {
+            const double gap = std::abs(a - b);
+            return std::min(gap, 1 - gap);
+        };
+        assert(distance(first, next) > 0.39);
+        assert(distance(first, third) > 0.19 && distance(next, third) > 0.19);
+        phases.Retain([](int key) {
+            return key != 3;
+        });
+        assert(phases.For(1) == third && phases.For(0) == first);
+
+        /* relayout and a delayed refresh must not skip a stretch of the rail. */
+        phases.Advance(830.0, 50);
+        const auto before = phases.Advance(830.016, 50);
+        assert(phases.Advance(830.016, 188) == before);
+        const auto after = phases.Advance(830.216, 188);
+        assert(after > before && after - before < 0.02);
+
+        /* short and long tabs should each wrap once in two seconds. */
+        for (int width : { 50, 122, 188 }) {
+            wtl::ActivityPhases clock;
+            auto previous = wtl::ActivitySweep::At(clock.Advance(0, width));
+            int wraps = 0;
+            for (int frame = 1; frame <= 120; ++frame) {
+                const auto sweep = wtl::ActivitySweep::At(clock.Advance(frame / 60.0, width));
+                if (sweep.tail < previous.tail) {
+                    assert(previous.head < previous.tail);
+                    ++wraps;
+                }
+                const float length = sweep.head - sweep.tail + (sweep.head < sweep.tail ? 1 : 0);
+                assert(length > 0.18f && length < 0.35f);
+                previous = sweep;
+            }
+            assert(wraps == 1);
+        }
+    }
+
+    void CheckTabEdges(HWND tabs, int outlineY, int seamY, int zoom = 100) {
         // Render into a 32-bit buffer even on desktops without acrylic.
         RECT bounds {};
         GetClientRect(tabs, &bounds);
@@ -23,6 +67,24 @@ namespace {
         assert(TabCtrl_GetItemRect(tabs, TabCtrl_GetCurSel(tabs), &selected));
         SendMessageW(tabs, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
         assert(GetPixel(dc, (selected.left + selected.right) / 2, outlineY) == wtl::Theme::Current().tabOutline);
+
+        /* the busy tab keeps its icon and label area. the marker faces the
+        label's lower edge even when the strip is below the content. */
+        RECT first {};
+        assert(TabCtrl_GetItemRect(tabs, 0, &first));
+        const int bottom = outlineY < seamY ? seamY + 2 : outlineY + 1;
+        const int center = (first.left + first.right) / 2;
+        /* every row through the straight part of the stroke must be fully opaque. */
+        const auto scale = wtl::DisplayScale::For(tabs, zoom);
+        const int top = bottom - std::max(3, scale.Pixels(3)) - scale.Pixels(2);
+        for (int y = top; y < top + scale.Pixels(2); ++y) {
+            assert(GetPixel(dc, center, y) == wtl::Theme::Current().accent);
+        }
+        if (outlineY < seamY) {
+            /* leave a row of tab background between the underline and the seam. */
+            const auto background = GetPixel(dc, first.left + scale.Pixels(6), seamY - 1);
+            assert(GetPixel(dc, center, seamY - 1) == background);
+        }
 
         // A translucent pixel at either foot of the selected tab produces
         // a bright speck when Windows composites it over the backdrop.
@@ -44,6 +106,7 @@ namespace {
 }
 
 int main() {
+    CheckSweep();
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token {};
     assert(Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok);
@@ -80,8 +143,12 @@ int main() {
     RECT first {};
     assert(TabCtrl_GetItemRect(tabs, 0, &first));
     const int edge = first.bottom - 1;
+    strip.SetActivity(0, L"Indexing");
+    for (int zoom : { 80, 100, 150, 200 }) {
+        strip.SetMetrics(zoom, edge);
+        CheckTabEdges(tabs, first.top, edge - 1, zoom);
+    }
     strip.SetMetrics(100, edge);
-    CheckTabEdges(tabs, first.top, edge - 1);
 
     auto send = [&](UINT message, int index) {
         RECT bounds {};
@@ -124,6 +191,7 @@ int main() {
     wtl::ChildLayout layout(host);
     strip.Arrange(layout, add, { 8, 100, 592, 160 }, true);
     layout.Apply();
+    strip.SetActivity(0, L"Indexing");
     CheckTabEdges(tabs, 60 - 1 - first.top, 60 - edge);
     auto bounds = [&](HWND child) {
         RECT r {};
@@ -161,6 +229,12 @@ int main() {
     assert(tip.hdr.hwndFrom);
     SendMessageW(tabs, WM_NOTIFY, 1, reinterpret_cast<LPARAM>(&tip));
     assert(tip.lpszText && tip.lpszText == name);
+    strip.SetActivity(1, L"Indexing 123");
+    SendMessageW(tabs, WM_NOTIFY, 1, reinterpret_cast<LPARAM>(&tip));
+    assert(tip.lpszText == name + L" \u2014 Indexing 123");
+    strip.SetActivity(1, {});
+    SendMessageW(tabs, WM_NOTIFY, 1, reinterpret_cast<LPARAM>(&tip));
+    assert(tip.lpszText == name);
 
     DestroyWindow(host);
     BufferedPaintUnInit();

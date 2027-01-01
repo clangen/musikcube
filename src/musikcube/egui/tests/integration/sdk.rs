@@ -57,7 +57,10 @@ pub fn run(plugins: &Path, fixture: &Path) -> Result<()> {
     let mut draft = c.settings().clone();
     c.apply_local_settings(&mut draft, &mut [(LOCAL, vec![directory])].into())?;
     until(&mut c, &ui, "index fixture", |c| {
-        c.index_state == ::musikcore::IndexerState::Idle && c.count() == 72 && !c.browse.searching
+        c.local_state(LOCAL) == Some(::musikcore::IndexerState::Idle)
+            && c.scan_updates(LOCAL).is_none()
+            && c.count() == 72
+            && !c.browse.searching
     })?;
     println!("ok: indexer publishes 72 tagged tracks");
 
