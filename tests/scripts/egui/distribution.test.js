@@ -46,12 +46,14 @@ test('CMake discovers a private Rust toolchain outside PATH', t => {
     fs.writeFileSync(path.join(clang, 'libclang.dll'), '');
   }
 
-  /* Node supports the same --version probe. only configure the target here. */
+  /* Node supports the same --version probe. keep Unix executables beside
+  their runtime libraries, including Homebrew's libnode. */
   for (const name of ['cargo', 'rustc']) {
-    fs.copyFileSync(
-      process.execPath,
-      path.join(bin, name + (process.platform === 'win32' ? '.exe' : '')),
-    );
+    if (process.platform === 'win32') {
+      fs.copyFileSync(process.execPath, path.join(bin, name + '.exe'));
+    } else {
+      fs.symlinkSync(process.execPath, path.join(bin, name));
+    }
   }
   fs.writeFileSync(
     path.join(root, 'CMakeLists.txt'),
