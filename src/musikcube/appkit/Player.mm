@@ -406,11 +406,15 @@ static constexpr NSTimeInterval coverTransition = 0.18;
 
 - (NSMenu *)addLibraryMenu {
     NSMenu *menu = [NSMenu new];
-    addLibraryEditors(menu, self);
+    item(menu, @"New local library…", self, @selector(newLocalLibrary:));
+    item(menu, @"New remote library…", self, @selector(newRemoteLibrary:));
     return menu;
 }
 - (void)addLibrary:(NSButton *)sender {
-    [[self addLibraryMenu] popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSMaxY(sender.bounds)) inView:sender];
+    NSMenu *menu = [self addLibraryMenu];
+    NSRect button = [sender.window convertRectToScreen:[sender convertRect:sender.bounds toView:nil]];
+    CGFloat y = libraryBar.dockedAtBottom ? NSMaxY(button) + menu.size.height : NSMinY(button);
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(NSMinX(button), y) inView:nil];
 }
 - (NSMenu *)settingsMenu {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Settings"];

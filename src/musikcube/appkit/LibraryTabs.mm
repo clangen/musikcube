@@ -223,26 +223,44 @@ namespace {
     }
     __weak Browser *owner = self;
     tab.indexerListener = tab.origin.RegisterIndexerListener(*core, [owner, identity](const mc_indexer_event &event) {
-        Browser *app = owner;
-        if (!app || app->closing) {
-            return;
-        }
-        if (!app->activeRemote && app->activeLocal == identity && [app canScanLibrary]) {
-            if (event.type == MC_INDEXER_STARTED || event.type == MC_INDEXER_PROGRESS) {
-                app->status.stringValue = [NSString stringWithFormat:@"Indexing · %d tracks", event.payload.updates];
-            }
-            else {
-                [app refreshSidebar];
-                [app refresh];
-            }
-        }
-        if (event.type == MC_INDEXER_FAILED) {
-            NSString *name = appkit::LocalLibraryName(identity);
-            [app presentError:[NSString stringWithFormat:@"%@ · Scan failed. %@", name,
-                Text(api::Error(event.payload.result).what())]];
-        }
+        [owner indexerEvent:event forLibrary:identity];
     });
     return tab;
+}
+
+- (void)indexerEvent:(const mc_indexer_event &)event forLibrary:(musik::cube::LibraryId)identity {
+    if (closing) {
+        return;
+    }
+
+    const bool running = event.type == MC_INDEXER_STARTED || event.type == MC_INDEXER_PROGRESS;
+    if (identity || !daemonTab) {
+        NSString *key = identity ? @(identity).stringValue : appkit::defaultLocalTabID;
+        [libraryBar setScanCount:running ? @(event.payload.updates) : nil forLibrary:key];
+    }
+
+    const bool active = !activeRemote && activeLocal == identity && [self canScanLibrary];
+    if (active) {
+        if (event.type == MC_INDEXER_PROGRESS) {
+            [self queueScanRefresh];
+        }
+        else if (!running) {
+            [self refreshSidebar];
+            [self refresh];
+        }
+    }
+
+    if (event.type == MC_INDEXER_FAILED) {
+        NSString *name = appkit::LocalLibraryName(identity);
+        NSString *message = [NSString stringWithFormat:@"%@ · Scan failed. %@", name,
+            Text(api::Error(event.payload.result).what())];
+        if (active) {
+            [self presentError:message];
+        }
+        else {
+            [self record:message];
+        }
+    }
 }
 
 - (LocalTab)openLocalSource:(const musik::cube::SavedLocalLibrary &)saved {

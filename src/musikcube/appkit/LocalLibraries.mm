@@ -545,13 +545,21 @@ namespace {
 @end
 
 @implementation Browser (LocalLibraries)
+- (void)newLocalLibrary:(id)sender {
+    [self showLocalLibrary:activeLocal create:YES];
+}
+
 - (void)librarySettings:(id)sender {
-    if (!core || closing || window.attachedSheet) {
-        return;
-    }
     const auto selected = [sender isKindOfClass:NSMenuItem.class] && [sender representedObject]
         ? [[sender representedObject] intValue]
         : activeLocal;
+    [self showLocalLibrary:selected create:NO];
+}
+
+- (void)showLocalLibrary:(LibraryId)selected create:(BOOL)create {
+    if (!core || closing || window.attachedSheet) {
+        return;
+    }
     LocalLibraryEditor *editor = [[LocalLibraryEditor alloc] initWithBrowser:self
                                                                     selected:selected
                                                                       daemon:daemonTab != nil];
@@ -559,5 +567,8 @@ namespace {
     PrepareBackgroundWindow(editor);
 #endif
     [window beginSheet:editor completionHandler:nil];
+    if (create) {
+        [editor addLibrary:nil];
+    }
 }
 @end

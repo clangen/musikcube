@@ -1,6 +1,7 @@
 #import <Carbon/Carbon.h>
 #import <QuartzCore/QuartzCore.h>
 #import "MenuBarPlayer.h"
+#include "ScanIndicator.h"
 #import "LauncherPreferences.h"
 #import "TerminalArguments.h"
 #include "shared/fixture.h"
@@ -12,17 +13,32 @@
 constexpr int scrollPlaylistCount = 24;
 
 std::optional<double> sidebarTestTime;
+std::optional<bool> scanTestReduceMotion;
 @interface SourceTable (TestFrames)
 - (void)advanceFrame;
 @end
 
+@interface Browser (ScanTests)
+- (void)indexerEvent:(const mc_indexer_event &)event forLibrary:(musik::cube::LibraryId)identity;
+@end
+
 /* the background window is always transparent. simulate exposure without taking focus. */
 @interface TestBrowser : Browser
+@property(nonatomic) BOOL holdScanFinish;
+@property(nonatomic) BOOL scanFinished;
 @property(nonatomic) BOOL obscured;
 @property(nonatomic) BOOL loadingRows;
 @property(nonatomic) NSUInteger sidebarReloads;
 @end
 @implementation TestBrowser
+- (void)indexerEvent:(const mc_indexer_event &)event forLibrary:(musik::cube::LibraryId)identity {
+    /* hold completion so the final full refresh cannot satisfy an intermediate check. */
+    if (self.holdScanFinish && !identity && event.type == MC_INDEXER_FINISHED) {
+        self.scanFinished = YES;
+        return;
+    }
+    [super indexerEvent:event forLibrary:identity];
+}
 - (TrackRow)trackRow:(NSInteger)row {
     return self.loadingRows ? TrackRow{} : [super trackRow:row];
 }
@@ -1131,7 +1147,7 @@ static void checkLibraryTabs(Browser *app) {
     [app->window layoutIfNeeded];
     NSButton *add = toolbarButton(app, @"addTab");
     check(!toolbarButton(app, @"connectionsButton") && add.action == @selector(addLibrary:) &&
-              add.toolTip.length && add.accessibilityLabel.length,
+              [add.toolTip isEqual:@"Add library"] && [add.accessibilityLabel isEqual:add.toolTip],
           "the tab strip opens the library menu and replaces the toolbar shortcut");
     check([tabs imageForSegment:1] == ThemeIcon(@"network-server") &&
               [tabs imageForSegment:0] == ThemeIcon(@"computer"),
@@ -2442,6 +2458,7 @@ static void checkTabPaging(Browser *app) {
               !next.enabled && NSMaxX(add.frame) == NSMinX(back.frame) &&
               NSMaxX(back.frame) == NSMinX(next.frame),
           "overflow reveals the last tab and groups the pager after the add button");
+    [app->libraryBar setScanCount:@7 forLibrary:@"Local"];
     NSRect group = add.frame;
     [back performClick:nil];
     waitFor(app, "paging moves one whole tab", ^bool {
@@ -2458,6 +2475,9 @@ static void checkTabPaging(Browser *app) {
     });
     [app->libraryBar displayTabs:overflow selected:0];
     check(NSMinX(visible()) == 0 && !back.enabled && next.enabled, "selection reveals the first page");
+    check([[libraryTabs(app) toolTipForSegment:0] isEqual:@"Indexing Local\nTracks processed: 7"],
+        "the offscreen count follows Local back into view");
+    [app->libraryBar setScanCount:nil forLibrary:@"Local"];
     NSRect original = app->window.frame;
     NSRect narrow = original;
     narrow.size.width = app->window.minSize.width;
@@ -2505,6 +2525,182 @@ static bool centeredLibraryLabel(NSTableView *table, NSInteger column, NSInteger
     return std::abs(NSMidY(bounds) - NSMidY([table rectOfRow:row])) <= 1;
 }
 
+static void checkScanIndicator(Browser *app) {
+    check(std::abs(appkit::ScanPeriod(66) - 1.364) < 0.001 &&
+        std::abs(appkit::ScanPeriod(108) - 1.532) < 0.001 &&
+        appkit::ScanPeriod(10) == 1.35 && appkit::ScanPeriod(500) == 1.85, "rail width sets the bounded period");
+    auto wrap = appkit::ScanSegment(0.86, false);
+    auto middle = appkit::ScanSegment(0.36, false);
+    auto still = appkit::ScanSegment(0.86, true);
+    check(wrap.tail > 0.9 && std::abs(1 - wrap.tail - wrap.head) < 0.001 &&
+        middle.head - middle.tail > 0.34 && still.tail == 0.31 && still.head == 0.69,
+        "the moving stroke stretches, wraps and centers under Reduce Motion");
+    check(std::abs(appkit::ScanOffset({ 0.35, 0.65 }, 0.5)) < 0.001 &&
+        std::abs(appkit::ScanOffset({ 0.9, 0.1 }, 0.) - 0.42) < 0.001,
+        "offsets split the largest gap including the wrap");
+
+    NSSegmentedControl *tabs = libraryTabs(app);
+    check(tabs.segmentCount == 1, "single Local tab");
+    auto capture = [&] {
+        auto *image = [tabs bitmapImageRepForCachingDisplayInRect:tabs.bounds];
+        [tabs cacheDisplayInRect:tabs.bounds toBitmapImageRep:image];
+        return image;
+    };
+    for (NSString *name in @[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]) {
+        app->window.appearance = [NSAppearance appearanceNamed:name];
+        for (BOOL bottom : { YES, NO }) {
+            [app dockTabsAtBottom:bottom];
+            [app->window layoutIfNeeded];
+            scanTestReduceMotion = false;
+            auto *before = capture();
+            NSString *summary = app->status.stringValue;
+            mc_indexer_event event = MC_INDEXER_EVENT_DEFAULT;
+            [app indexerEvent:event forLibrary:0];
+            check([[tabs toolTipForSegment:0] isEqual:@"Indexing Local\nTracks processed: 0"] &&
+                [summary isEqual:app->status.stringValue], "scan start belongs to Local and preserves the summary");
+            auto *during = capture();
+            auto changed = [&](NSInteger x, NSInteger y) {
+                x = x * before.pixelsWide / NSWidth(tabs.bounds);
+                y = y * before.pixelsHigh / NSHeight(tabs.bounds);
+                return ![[before colorAtX:x y:y] isEqual:[during colorAtX:x y:y]];
+            };
+            check(changed(17, 24) && changed(78, 23) && !changed(14, 24) && !changed(81, 24) &&
+                !changed(45, 22) && !changed(45, 25), "the lone tab rail stays below its label in both docks");
+            scanTestReduceMotion = true;
+            [NSWorkspace.sharedWorkspace.notificationCenter
+                postNotificationName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+            auto *still = capture();
+            auto pixel = [&](NSInteger x) {
+                return [still colorAtX:x * still.pixelsWide / NSWidth(tabs.bounds)
+                    y:24 * still.pixelsHigh / NSHeight(tabs.bounds)];
+            };
+            check([pixel(37) isEqual:pixel(58)] && ![pixel(37) isEqual:pixel(34)] && [pixel(34) isEqual:pixel(62)],
+                "Reduce Motion centers a fixed segment while the scan is running");
+            [app->libraryBar setScanCount:@17 forLibrary:appkit::defaultLocalTabID];
+            check([[tabs toolTipForSegment:0] hasSuffix:@"17"] &&
+                [still.TIFFRepresentation isEqual:capture().TIFFRepresentation],
+                "count changes leave the stationary segment in place");
+            [app->libraryBar setScanCount:nil forLibrary:appkit::defaultLocalTabID];
+            check([[tabs toolTipForSegment:0] isEqual:@"Local"] &&
+                [before.TIFFRepresentation isEqual:capture().TIFFRepresentation],
+                "ending a scan restores the entire tab");
+        }
+    }
+    scanTestReduceMotion.reset();
+    app->window.appearance = nil;
+
+    std::vector<LibraryTab> items {
+        { appkit::defaultLocalTabID, @"Local" },
+        { @"2", @"Archive" },
+        { @"3", @"Office", @"No network", TabKind::RemoteStream },
+    };
+    LibraryBar *bar = app->libraryBar;
+    [bar displayTabs:items selected:2];
+    [bar setScanCount:@0 forLibrary:appkit::defaultLocalTabID];
+    mc_indexer_event event = MC_INDEXER_EVENT_DEFAULT;
+    event.type = MC_INDEXER_PROGRESS;
+    event.payload.updates = 1248;
+    [app indexerEvent:event forLibrary:2];
+    check(app->scanRefresh == ScanRefresh::None, "background progress leaves the selected lists alone");
+    NSString *count = [NSNumberFormatter localizedStringFromNumber:@1248 numberStyle:NSNumberFormatterDecimalStyle];
+    NSString *archive = [@"Indexing Archive\nTracks processed: " stringByAppendingString:count];
+    tabs = libraryTabs(app);
+    check([[tabs toolTipForSegment:1] isEqual:archive] && [[tabs toolTipForSegment:2] containsString:@"No network"] &&
+        [[tabs.superview viewWithTag:1].toolTip isEqual:@"Close Archive"],
+        "background scans preserve close and remote hints");
+    std::swap(items[1], items[2]);
+    [bar displayTabs:items selected:1];
+    tabs = libraryTabs(app);
+    check([[tabs toolTipForSegment:2] isEqual:archive] && [[tabs toolTipForSegment:0] hasPrefix:@"Indexing Local"],
+        "both scans survive reordering while a remote tab is selected");
+    event.type = MC_INDEXER_CANCELLED;
+    [app indexerEvent:event forLibrary:2];
+    check([[tabs toolTipForSegment:2] isEqual:@"Archive"] && [[tabs toolTipForSegment:0] hasPrefix:@"Indexing Local"],
+        "cancelling one scan leaves the other running");
+    [bar setScanCount:@1 forLibrary:@"2"];
+    [bar setScanCount:nil forLibrary:appkit::defaultLocalTabID];
+    [app syncTabs];
+    [bar displayTabs:items selected:1];
+    check([[libraryTabs(app) toolTipForSegment:2] isEqual:@"Archive"], "closing drops the count before reopening");
+    [app syncTabs];
+}
+
+static void checkScanBatches(TestBrowser *test) {
+    Browser *app = test;
+    auto ready = ^bool {
+        return !app->rows.pending && !app->rows.refreshingForScan && app->scanRefresh == ScanRefresh::None &&
+            std::all_of(app->categoryStates.begin(), app->categoryStates.end(),
+                [](const auto &pane) { return pane.count && pane.pending.empty(); });
+    };
+    waitFor(app, "initial categories", ready);
+    test.holdScanFinish = YES;
+    auto batch = [&](int number) {
+        test.scanFinished = NO;
+        NSString *path = [NSString stringWithFormat:@"%@/batch%d", Text(getenv("XDG_CONFIG_HOME")), number];
+        check(app->library->AddIndexerPath(*app->core, path.fileSystemRepresentation) == MC_OK, "scan one batch");
+        waitFor(app, "committed batch", ^bool { return test.scanFinished; });
+    };
+    auto *tracks = app->tracks;
+    [tracks scrollRowToVisible:100];
+    CGFloat y = NSMinY(tracks.visibleRect);
+    batch(0);
+    waitFor(app, "progress alone grows All Tracks", ^bool {
+        return app->rows.count == 151 && ready();
+    });
+    check(NSMinY(tracks.visibleRect) == y, "live results retain the scroll position");
+    auto version = app->rows.generation;
+    auto title = trackCell(app, @"Title", 100);
+    mc_indexer_event progress = MC_INDEXER_EVENT_DEFAULT;
+    progress.type = MC_INDEXER_PROGRESS;
+    progress.payload.updates = 7;
+    [app indexerEvent:progress forLibrary:0];
+    [app resumeScanRefresh];
+    check(app->rows.refreshingForScan && title.length && [title isEqual:trackCell(app, @"Title", 100)] &&
+        app->categoryStates[1].pages.count(0), "old tracks and artist labels stay available while reading");
+    auto pending = app->categoryStates[1].pending;
+    for (int i = 0; i < 3; ++i) {
+        [app indexerEvent:progress forLibrary:0];
+    }
+    [app resumeScanRefresh];
+    check(pending == app->categoryStates[1].pending && app->rows.generation == version,
+        "progress bursts leave the pending read alone");
+    [tracks selectRowIndexes:[NSIndexSet indexSetWithIndex:100] byExtendingSelection:NO];
+    waitFor(app, "selection during a scan read", ready);
+    check(tracks.selectedRow == 100 && app->rows.generation == version,
+        "a new selection prevents both pending and queued track replacements");
+    auto genres = app->categoryStates[0].count;
+    auto artists = app->categoryStates[1].count;
+    auto albums = app->categoryStates[2].count;
+    batch(1);
+    waitFor(app, "all categories grow around a selected track", ^bool {
+        return app->categoryStates[0].count > genres && app->categoryStates[1].count > artists &&
+            app->categoryStates[2].count > albums && ready();
+    });
+    check(tracks.selectedRow == 100 && app->rows.generation == version && app->rows.count == 151,
+        "a selected track holds the current list");
+    [tracks deselectAll:nil];
+    batch(2);
+    waitFor(app, "the next batch resumes tracks", ^bool { return app->rows.count == 153 && ready(); });
+    auto *artistPane = app->panes[1];
+    [artistPane selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+    waitFor(app, "artist filter", ^bool { return ready() && app->rows.count < 153; });
+    version = app->rows.generation;
+    [app indexerEvent:progress forLibrary:0];
+    [app resumeScanRefresh];
+    check(ready() && app->rows.generation == version && artistPane.selectedRow == 1, "artist filters pause both reads");
+    [app resetFiltersFromCategory:artistPane];
+    waitFor(app, "back to All Tracks", ^bool { return ready() && app->rows.count == 153; });
+    [app indexerEvent:progress forLibrary:0];
+    [app resumeScanRefresh];
+    check(app->rows.refreshingForScan, "progress resumes after clearing the artist filter");
+    test.holdScanFinish = NO;
+    mc_indexer_event event = MC_INDEXER_EVENT_DEFAULT;
+    event.type = MC_INDEXER_CANCELLED;
+    [app indexerEvent:event forLibrary:0];
+    check([[libraryTabs(app) toolTipForSegment:0] isEqual:@"Local"] && app->rows.pending,
+        "cancellation restores the tooltip and requests the final refresh");
+}
+
 static void checkLocalLibraries(Browser *app, const char *fixture) {
     auto editor = [&] { return app->window.attachedSheet; };
     auto field = [&](NSString *key) {
@@ -2531,12 +2727,28 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
         check(nameField().currentEditor == text, "validation keeps the inline field editor active");
     };
     auto open = [&] {
-        NSMenuItem *entry = [[app addLibraryMenu] itemWithTitle:@"Local Libraries…"];
+        NSMenuItem *entry = [[app settingsMenu] itemWithTitle:@"Local Libraries…"];
         check([NSApp sendAction:entry.action to:entry.target from:entry], "open local library editor");
         [editor() layoutIfNeeded];
         check([editor().title isEqual:@"Local Libraries"] && centered(editor(), app->window),
             "local library sheet opens over the browser");
     };
+    NSMenu *menu = [app addLibraryMenu];
+    check(menu.numberOfItems == 2 && [[menu itemAtIndex:0].title isEqual:@"New local library…"] &&
+        [[menu itemAtIndex:1].title isEqual:@"New remote library…"],
+        "the add menu offers local then remote creation");
+    auto create = [&] {
+        NSMenuItem *entry = [[app addLibraryMenu] itemAtIndex:0];
+        check([NSApp sendAction:entry.action to:entry.target from:entry], "add a local library from the strip");
+        [editor() layoutIfNeeded];
+        check(list().numberOfRows == appkit::SavedLibraries().locals.size() + 2 &&
+            list().selectedRow == list().numberOfRows - 1 && !field(@"apply").enabled,
+            "the add menu selects one unsaved local row");
+    };
+    create();
+    rename(@"Discard");
+    finish(@"cancel");
+    check(appkit::SavedLibraries().locals.empty() && !app->activeLocal, "cancel leaves Local alone");
     open();
     auto scan = [&] { return (NSButton *)field(@"scanOnStartup"); };
     auto cleanup = [&] { return (NSButton *)field(@"removeMissingFiles"); };
@@ -2566,7 +2778,8 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
     open();
     check(scan().state && cleanup().state, "Cancel discards changes to both scan options");
     [scan() performClick:nil];
-    press(@"new");
+    finish(@"apply");
+    create();
     NSString *title = @"Recordings from the very long concert tour";
     rename(title);
     sendKey(editor(), @"\r", 0, kVK_Return);
@@ -2645,6 +2858,11 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
         saved.locals[0].options.scan_on_startup && !saved.locals[0].options.remove_missing_files,
         "the named library's settings do not affect the default library");
 
+    create();
+    rename(@"Discard another");
+    finish(@"cancel");
+    check(app->activeLocal == saved.selected && appkit::SavedLibraries().locals.size() == 1,
+        "cancel leaves the active named library selected");
     open();
     check(list().selectedRow == 1 && scan().state && !cleanup().state,
         "the sheet opens with the selected library's scan options");
@@ -2705,6 +2923,7 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
     NSString *offline = [directory stringByAppendingString:@"-offline"];
     auto *files = NSFileManager.defaultManager;
     check([files moveItemAtPath:directory toPath:offline error:nullptr], "take the hidden library offline");
+    NSString *summary = app->status.stringValue;
     auto completed = std::make_shared<bool>(false);
     app->localTabs.at(saved.locals.front().id).origin.ScheduleScan(*app->core, MC_INDEXER_SCAN_ALL,
         [completed](mc_result result, std::string_view) {
@@ -2714,7 +2933,8 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
     waitFor(app, "background scan completion", ^bool { return *completed; });
     check([files moveItemAtPath:offline toPath:directory error:nullptr], "restore the hidden library");
     check([app->activity.lastObject containsString:@"Concert tapes"], "report the failed background library");
-    check(!app->activeLocal && app->tracks.numberOfRows == 0, "the failure leaves Local selected");
+    check(!app->activeLocal && app->tracks.numberOfRows == 0 && [app->status.stringValue isEqual:summary],
+        "the background failure leaves Local selected with its own summary");
     auto forget = [&] {
         open();
         [list() selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
@@ -2772,7 +2992,7 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     };
     auto list = [&] { return (NSTableView *)field(@"connections"); };
     auto openEditor = [&] {
-        NSMenuItem *entry = [[app addLibraryMenu] itemWithTitle:@"Remote Libraries…"];
+        NSMenuItem *entry = [[app settingsMenu] itemWithTitle:@"Remote Libraries…"];
         check([NSApp sendAction:entry.action to:entry.target from:entry], "open remote connections");
         NSWindow *sheet = app->window.attachedSheet;
         [sheet layoutIfNeeded];
@@ -2829,6 +3049,21 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     NSArray *saved = appkit::RemoteConnections();
     check(saved.count == 1 && [saved[0][@"password"] isEqual:@"test-only"],
           "load the closed connection and password from the shared library settings");
+    auto create = [&] {
+        NSMenuItem *entry = [[app addLibraryMenu] itemAtIndex:1];
+        check([NSApp sendAction:entry.action to:entry.target from:entry], "add a remote library from the strip");
+        [app->window.attachedSheet layoutIfNeeded];
+        auto *name = (NSTextField *)field(@"name");
+        check(list().numberOfRows == appkit::RemoteConnections().count + 1 &&
+            list().selectedRow == list().numberOfRows - 1 && name.currentEditor &&
+            name.window.firstResponder == name.currentEditor && [field(@"host").stringValue isEqual:@"localhost"],
+            "the add menu focuses exactly one new connection with the usual defaults");
+        [(NSTextView *)name.currentEditor insertText:@"Draft" replacementRange:NSMakeRange(0, 0)];
+        check([name.stringValue isEqual:@"Draft"], "typing immediately edits the connection name");
+    };
+    create();
+    finish(@"cancel");
+    check([saved isEqual:appkit::RemoteConnections()] && !app->activeRemote, "cancel discards the new connection");
     openEditor();
     check(list().numberOfRows == 1 && [field(@"password").stringValue isEqual:@"test-only"],
           "the saved server can be edited without connecting");
@@ -2972,7 +3207,7 @@ static void checkConnections(TestBrowser *test, bool interactive) {
         check([field(@"password").stringValue isEqual:Text(getenv(passwordKey))],
               "a new connection can be filled in from top to bottom");
     };
-    openEditor();
+    create();
     configure(@"Studio", "APPKIT_TEST_STUDIO_PORT", "APPKIT_TEST_STUDIO_PASSWORD");
     press(@"playback");
     check(!field(@"transcode").enabled && !field(@"bitrate").enabled && !field(@"format").enabled,
@@ -3420,9 +3655,34 @@ static void checkTerminalArguments() {
               "long running times show weeks and remaining days, hours, minutes and seconds");
         TestBrowser *test = [TestBrowser new];
         Browser *app = test;
-        [app applicationDidFinishLaunching:[NSNotification
-                                               notificationWithName:NSApplicationDidFinishLaunchingNotification
-                                                             object:application]];
+        NSNotification *launch = [NSNotification notificationWithName:NSApplicationDidFinishLaunchingNotification
+            object:application];
+        if (std::string_view(fixture) == "--scan-batches") {
+            __weak NSWindow *player;
+            NSString *frame;
+            @autoreleasepool {
+                [app applicationDidFinishLaunching:launch];
+                checkScanIndicator(app);
+                auto music = std::string(getenv("XDG_CONFIG_HOME")) + "/Music";
+                check(app->library->SetIndexerPaths(*app->core, { music }) == MC_OK, "seed the scan test");
+                waitFor(app, "initial tracks", ^bool {
+                    return app->rows.count == 150 && [[libraryTabs(app) toolTipForSegment:0] isEqual:@"Local"];
+                });
+                checkScanBatches(test);
+                player = app->window;
+                frame = app->window.stringWithSavedFrame;
+            }
+            /* drain the close event's autorelease pool before the delegate saves the frame. */
+            @autoreleasepool {
+                [app->window performClose:nil];
+            }
+            check(player && !player.visible, "the browser still owns the closed player when saving its frame");
+            [app applicationWillTerminate:[NSNotification notificationWithName:NSApplicationWillTerminateNotification
+                object:application]];
+            check([appkit::Preferences()[@"WindowFrame"] isEqual:frame], "quit saves the closed window's frame");
+            return 0;
+        }
+        [app applicationDidFinishLaunching:launch];
         if (std::string_view(fixture) == "--restore-scans") {
             check(!app->activeLocal && libraryTabs(app).segmentCount == 2, "restore both local tabs");
             libraryTabs(app).selectedSegment = 1;

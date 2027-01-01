@@ -484,6 +484,8 @@ static NSVisualEffectView *addBackdrop(NSView *pane, NSView *content, NSString *
                                                    NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
                                            backing:NSBackingStoreBuffered
                                              defer:NO];
+    /* the browser still needs the frame after closing the last window triggers quit. */
+    window.releasedWhenClosed = NO;
     /* the close animation would stall while audio fades on exit. */
     window.animationBehavior = NSWindowAnimationBehaviorNone;
     window.delegate = self;

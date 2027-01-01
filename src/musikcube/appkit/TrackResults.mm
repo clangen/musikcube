@@ -57,10 +57,10 @@ struct SortRead {
     api::Context *core;
     NSTableView *table;
     NSTextField *status;
-    std::unique_ptr<api::TrackListWindow> rows, sortedWindow;
+    std::unique_ptr<api::TrackListWindow> rows, sortedWindow, incoming;
     std::vector<size_t> displayOrder;
     std::vector<api::Track> displayRows;
-    mc_request_id searchRequest, summaryRequest, sortRequest;
+    mc_request_id searchRequest, summaryRequest, sortRequest, scanRequest;
     uint64_t searchGeneration, summaryGeneration, sortGeneration;
 }
 
@@ -90,12 +90,19 @@ struct SortRead {
 - (BOOL)pending {
     return searchRequest != 0;
 }
+- (BOOL)refreshingForScan {
+    return scanRequest || incoming;
+}
 - (BOOL)sorting {
     return sortRequest != 0;
 }
 
 - (void)cancelSearch {
     ++searchGeneration;
+    incoming.reset();
+    if (scanRequest) {
+        core->Cancel(std::exchange(scanRequest, 0));
+    }
     if (searchRequest) {
         core->Cancel(std::exchange(searchRequest, 0));
     }
@@ -123,15 +130,23 @@ struct SortRead {
     _reversed = NO;
 }
 
-- (std::unique_ptr<api::TrackListWindow>)windowFor:(api::TrackList)list {
+- (std::unique_ptr<api::TrackListWindow>)windowFor:(api::TrackList)list staging:(bool)staging {
     std::vector<std::string> fields = {MC_TRACK_FIELD_TITLE,     MC_TRACK_FIELD_ARTIST,   MC_TRACK_FIELD_ALBUM,
                                        MC_TRACK_FIELD_GENRE,     MC_TRACK_FIELD_DURATION, MC_TRACK_FIELD_RATING,
                                        MC_TRACK_FIELD_SOURCE_ID, MC_TRACK_FIELD_TRACK};
     __weak TrackResults *weakSelf = self;
     return std::make_unique<api::TrackListWindow>(
-        *core, std::move(list), std::move(fields), [weakSelf](size_t offset, size_t count, mc_result result) {
+        *core, std::move(list), std::move(fields),
+        [weakSelf, staging](size_t offset, size_t count, mc_result result) mutable {
             TrackResults *current = weakSelf;
             if (!current) {
+                return;
+            }
+            if (staging) {
+                if (result != MC_OK || !current->incoming->Pending()) {
+                    staging = false;
+                    [current finishScanRead:result];
+                }
                 return;
             }
             if (result != MC_OK) {
@@ -169,6 +184,65 @@ struct SortRead {
     searchRequest = library.OpenTrackSearch(*core, query, [self beginSearchReversed:reversed]);
 }
 
+/* keep the displayed window usable for playback and selection until the new viewport is ready. */
+- (void)refreshForScan:(const api::Library &)library order:(mc_track_search_order)order {
+    api::TrackSearch query;
+    query.order = order;
+    try {
+        scanRequest = library.OpenTrackSearch(*core, query,
+            [self, ticket = searchGeneration](mc_result result, api::TrackList found, std::string_view) {
+                if (ticket != searchGeneration) {
+                    return;
+                }
+                scanRequest = 0;
+                if (result != MC_OK || ![owner canRefreshScanTracks]) {
+                    [self finishScanRead:result];
+                    return;
+                }
+                incoming = [self windowFor:std::move(found) staging:true];
+                [self loadScanViewport];
+            });
+    }
+    catch (const api::Error &error) {
+        [self finishScanRead:error.Result()];
+    }
+}
+
+- (void)loadScanViewport {
+    size_t count = incoming->Result().Size();
+    mc_result result = MC_OK;
+    if (count) {
+        NSRange visible = [table rowsInRect:table.visibleRect];
+        size_t first = visible.length ? std::min(visible.location, count - 1) : 0;
+        size_t size = std::max(pageSize, (size_t)visible.length);
+        size_t last = std::min(count, first + size) - 1;
+        if (_reversed) {
+            std::tie(first, last) = std::make_pair(count - last - 1, count - first - 1);
+        }
+        incoming->SetViewport(first, last, size);
+        result = incoming->Load();
+    }
+    if (result != MC_OK || !incoming->Pending()) {
+        [self finishScanRead:result];
+    }
+}
+
+- (void)finishScanRead:(mc_result)result {
+    auto ready = std::move(incoming);
+    if (result != MC_OK || !ready || ![owner canRefreshScanTracks]) {
+        [owner report:result];
+        [owner resumeScanRefresh];
+        return;
+    }
+    const BOOL reversed = _reversed;
+    [self clear];
+    _reversed = reversed;
+    rows = std::move(ready);
+    /* the final refresh computes duration and size once instead of rereading the entire import per batch. */
+    status.stringValue = [NSString stringWithFormat:@"%zu tracks", self.count];
+    [owner trackResultsChanged];
+}
+
 - (void)openPlaylist:(int64_t)playlist inLibrary:(const api::Library &)library {
     searchRequest = library.OpenPlaylist(*core, playlist, [self beginSearchReversed:NO]);
 }
@@ -181,7 +255,7 @@ struct SortRead {
     [self clear];
     if (found) {
         _reversed = reversed;
-        rows = [self windowFor:std::move(found)];
+        rows = [self windowFor:std::move(found) staging:false];
     }
     status.stringValue = [NSString stringWithFormat:@"%zu tracks", self.count];
     [self summaryFrom:0 seconds:0 bytes:0];
@@ -220,6 +294,9 @@ struct SortRead {
     return _reversed ? (NSInteger)rows->Result().Size() - 1 - row : row;
 }
 - (void)updateViewport {
+    if (incoming) {
+        [self loadScanViewport];
+    }
     if (!rows || !displayRows.empty()) {
         return;
     }
@@ -372,7 +449,7 @@ struct SortRead {
     } else if (count) {
         try {
             auto ordered = rows->Result().CopyRows(order.data(), order.size());
-            sortedWindow = [self windowFor:std::move(ordered)];
+            sortedWindow = [self windowFor:std::move(ordered) staging:false];
         } catch (const api::Error &error) {
             [owner report:error.Result()];
             return;

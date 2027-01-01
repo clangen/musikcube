@@ -103,6 +103,20 @@ with tempfile.TemporaryDirectory(prefix='musikcube-appkit-') as root:
         (plugins / filename).symlink_to(built.parent / 'musikcore' / 'plugins' / filename)
     for name in ('musikcube-projectm', 'projectM'):
         (plugins / name).symlink_to(built.parent / 'musikcore' / 'plugins' / name)
+    if sys.argv[2:] == ['--scan-batches']:
+        for i in range(3):
+            batch = Path(root) / f'batch{i}'
+            batch.mkdir()
+            # each small batch adds a distinct genre, artist and album.
+            tags = [(b'INAM', 'New track'), (b'IART', 'New artist'), (b'IPRD', 'New album'), (b'IGNR', 'New genre')]
+            info = b'INFO' + b''.join(chunk(key, f'{value} {i}'.encode() + b'\0') for key, value in tags)
+            wav = b'WAVE' + chunk(b'fmt ', fmt) + chunk(b'LIST', info) + chunk(b'data', bytes(1600))
+            (batch / 'new.wav').write_bytes(chunk(b'RIFF', wav))
+        env = {**os.environ, 'XDG_CONFIG_HOME': root}
+        env.pop('MUSIKCUBE_GUI_CONFIG', None)
+        subprocess.run([str(executable), '--scan-batches'], env=env, check=True, timeout=10)
+        sys.exit(0)
+
     studio_dir = Path(root) / 'studio'
     with ExitStack() as servers:
         home_dir = Path(root) / 'home'

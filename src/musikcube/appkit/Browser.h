@@ -159,6 +159,8 @@ struct SourcePaneRow {
 
     auto Key() const { return std::make_tuple(this->kind, this->id, this->indented); }
 };
+enum class ScanRefresh { None, Categories, All };
+
 struct Category {
     std::string field;
     size_t count = 0;
@@ -276,6 +278,7 @@ struct TrackRow {
     bool revealSavedPlaylist;
     bool nestedPlaylist, restoringView;
     std::array<Category, appkit::categoryCount> categoryStates;
+    ScanRefresh scanRefresh;
     std::vector<SourcePaneRow> sourcePaneRows;
     std::vector<api::PlaylistEntry> playlists;
     std::vector<api::SourceEntry> sources;
@@ -340,6 +343,9 @@ struct TrackRow {
 - (void)prepareForSearch;
 - (void)refresh;
 - (void)refreshTracks;
+- (void)queueScanRefresh;
+- (void)resumeScanRefresh;
+- (BOOL)canRefreshScanTracks;
 - (void)clearTracks;
 
 - (void)trackResultsChanged;
@@ -409,6 +415,7 @@ struct TrackRow {
 @interface Browser (RemoteLibraries)
 - (NSString *)serverName:(const api::Library &)origin;
 - (void)shutdownRemoteLibraries;
+- (void)newRemoteLibrary:(id)sender;
 - (void)showRemoteLibraries:(id)sender;
 - (void)toggleLocalDaemon:(id)sender;
 - (void)startLocalDaemon;
@@ -470,6 +477,7 @@ struct TrackRow {
 @end
 
 @interface Browser (LocalLibraries)
+- (void)newLocalLibrary:(id)sender;
 - (void)librarySettings:(id)sender;
 @end
 

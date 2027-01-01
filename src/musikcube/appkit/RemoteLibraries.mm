@@ -90,7 +90,7 @@ static NSDictionary *connectionWithID(NSArray<NSDictionary *> *remotes, NSString
     NSPopUpButton *transcode, *bitrate, *format;
 }
 
-- (instancetype)initWithSelection:(NSString *)key error:(NSString *)error;
+- (instancetype)initWithSelection:(NSString *)key error:(NSString *)error create:(BOOL)create;
 @property(nonatomic, readonly) NSArray<NSDictionary *> *remotes;
 @property(nonatomic, readonly) NSSet<NSString *> *checked;
 @end
@@ -113,7 +113,7 @@ static NSDictionary *connectionWithID(NSArray<NSDictionary *> *remotes, NSString
     return field;
 }
 
-- (instancetype)initWithSelection:(NSString *)key error:(NSString *)error {
+- (instancetype)initWithSelection:(NSString *)key error:(NSString *)error create:(BOOL)create {
     self = [super initWithContentRect:NSRect{NSZeroPoint, initialEditorSize}
                             styleMask:NSWindowStyleMaskTitled
                               backing:NSBackingStoreBuffered
@@ -245,7 +245,7 @@ static NSDictionary *connectionWithID(NSArray<NSDictionary *> *remotes, NSString
         [footer.topAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:sectionSpacing]
     ]];
     [list reloadData];
-    if (!remotes.count) {
+    if (create || !remotes.count) {
         [self addConnection:nil];
     } else {
         NSInteger row = [remotes indexOfObject:connectionWithID(remotes, key)];
@@ -414,6 +414,7 @@ static NSDictionary *connectionWithID(NSArray<NSDictionary *> *remotes, NSString
     [checked addObject:key];
     [list reloadData];
     [self selectRow:remotes.count - 1];
+    self.initialFirstResponder = name;
     [self makeFirstResponder:name];
 }
 
@@ -553,6 +554,10 @@ static NSDictionary *connectionWithID(NSArray<NSDictionary *> *remotes, NSString
     return nil;
 }
 
+- (void)newRemoteLibrary:(id)sender {
+    [self showRemoteLibrariesForTab:nil create:YES];
+}
+
 - (void)showRemoteLibraries:(id)sender {
     RemoteTab *selection = activeRemote == daemonTab ? nil : activeRemote;
     if (!selection) {
@@ -563,16 +568,17 @@ static NSDictionary *connectionWithID(NSArray<NSDictionary *> *remotes, NSString
             }
         }
     }
-    [self showRemoteLibrariesForTab:selection];
+    [self showRemoteLibrariesForTab:selection create:NO];
 }
 
-- (void)showRemoteLibrariesForTab:(RemoteTab *)selection {
+- (void)showRemoteLibrariesForTab:(RemoteTab *)selection create:(BOOL)create {
     if (!core || closing || window.attachedSheet || (selection && ![remoteTabs containsObject:selection])) {
         return;
     }
     RemoteLibraryEditor *editor =
         [[RemoteLibraryEditor alloc] initWithSelection:selection ? selection->connection[appkit::remoteKey::identifier] : nil
-                                              error:selection ? selection->failure : nil];
+                                                error:selection ? selection->failure : nil
+                                               create:create];
 #ifdef APPKIT_TEST
     PrepareBackgroundWindow(editor);
 #endif
@@ -742,7 +748,7 @@ static NSDictionary *connectionWithID(NSArray<NSDictionary *> *remotes, NSString
 }
 
 - (void)editConnection:(NSMenuItem *)sender {
-    [self showRemoteLibrariesForTab:sender.representedObject];
+    [self showRemoteLibrariesForTab:sender.representedObject create:NO];
 }
 
 - (void)disconnectLibrary:(NSMenuItem *)sender {

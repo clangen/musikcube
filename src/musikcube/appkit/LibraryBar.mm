@@ -1,10 +1,24 @@
 #import "Browser.h"
+#include "ScanIndicator.h"
 #import <QuartzCore/QuartzCore.h>
 #include <algorithm>
 #include <cmath>
 #include <numeric>
 
+#ifdef APPKIT_TEST
+extern std::optional<bool> scanTestReduceMotion;
+#endif
+
 namespace {
+bool reduceScanMotion() {
+#ifdef APPKIT_TEST
+    if (scanTestReduceMotion) {
+        return *scanTestReduceMotion;
+    }
+#endif
+    return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+}
+
 constexpr CGFloat toolbarButtonSize = 24;
 constexpr CGFloat toolbarGap = 3;
 constexpr CGFloat toolbarOuterInset = 3;
@@ -31,7 +45,16 @@ constexpr CGFloat tabPageInset = 4;
 constexpr CGFloat buttonSize = 18;
 constexpr CGFloat tabHeight = 27;
 constexpr CGFloat tabFoot = 4;
+constexpr CGFloat railInset = 11;
+constexpr CGFloat railHeight = 2;
+constexpr CGFloat railBottomGap = 2;
+constexpr NSTimeInterval frameInterval = 1. / 60;
 constexpr CGFloat toolbarHeight = toolbarOuterInset + tabHeight + tabPageInset;
+
+NSRect scanRail(NSRect tab) {
+    return NSMakeRect(NSMinX(tab) + railInset, NSMaxY(tab) - railBottomGap - railHeight,
+        NSWidth(tab) - 2 * railInset, railHeight);
+}
 } // namespace
 
 static NSImage *offlineIcon(NSString *name) {
@@ -138,8 +161,16 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
     return [[RoundButton alloc] initWithSymbol:ButtonSymbol::Add label:label target:target action:action];
 }
 
+@interface TabScan : NSObject
+@property(nonatomic) double offset;
+@property(nonatomic, strong) NSNumber *count;
+@end
+@implementation TabScan
+@end
+
 @interface LibraryBar ()
 - (void)pageDuringDrag:(NSPoint)location;
+- (void)drawScanForTab:(NSInteger)index inRect:(NSRect)rect;
 @end
 
 /* retain AppKit's keyboard navigation and accessibility. */
@@ -350,15 +381,18 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
                  hints:nil];
     [label drawInRect:NSMakeRect(x + step, floor(NSMidY(tab) - size.height / 2), ceil(width), ceil(size.height))
         withAttributes:style];
+    [self.bar drawScanForTab:index inRect:tab];
 }
 - (void)drawRect:(NSRect)dirty {
     /* the selected tab's flared corners overlap its neighbor. */
     for (NSInteger index = 0; index < self.segmentCount; ++index) {
-        if (index != self.selectedSegment) {
+        if (index != self.selectedSegment && [self needsToDrawRect:NSInsetRect([self tabRect:index], -tabFoot, 0)]) {
             [self drawTab:index];
         }
     }
-    if (self.selectedSegment >= 0) {
+    if (self.selectedSegment >= 0 &&
+        [self needsToDrawRect:NSInsetRect([self tabRect:self.selectedSegment], -tabFoot, 0)])
+    {
         [self drawTab:self.selectedSegment];
     }
     if (dropX) {
@@ -379,6 +413,9 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
     CGFloat scrollDistance;
     NSString *selection;
     LibraryTabs *tabs;
+    NSMutableDictionary<NSString *, TabScan *> *scans;
+    NSTimer *scanTimer;
+    double cycleStart;
 }
 
 - (instancetype)initWithTarget:(Browser *)browser buttons:(NSArray<NSButton *> *)buttons {
@@ -387,6 +424,11 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
         return nil;
     }
     target = browser;
+    scans = [NSMutableDictionary dictionary];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
+        selector:@selector(scanDisplayChanged:)
+        name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+        object:nil];
     strip = [NSView new];
     [strip.heightAnchor constraintEqualToConstant:tabHeight].active = YES;
     viewport = [NSView new];
@@ -395,7 +437,7 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
     viewport.clipsToBounds = YES;
     [strip addSubview:viewport];
 
-    add = MakeAddButton(@"Manage libraries", browser, @selector(addLibrary:));
+    add = MakeAddButton(@"Add library", browser, @selector(addLibrary:));
     previous = [[RoundButton alloc] initWithSymbol:ButtonSymbol::Previous
                                              label:@"Scroll tabs left"
                                             target:self
@@ -431,6 +473,124 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
     return self;
 }
 
+- (void)dealloc {
+    [scanTimer invalidate];
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
+    if (self.window) {
+        [center addObserver:self selector:@selector(scanDisplayChanged:)
+            name:NSWindowDidChangeOcclusionStateNotification object:self.window];
+    }
+    [self updateScanAnimation];
+}
+
+- (void)scanDisplayChanged:(NSNotification *)notification {
+    [self updateScanAnimation];
+}
+
+- (void)updateScanAnimation {
+    BOOL visible = NO;
+    for (NSInteger i = first; i < first + capacity && i < tabs.segmentCount; ++i) {
+        TabScan *scan = scans[tabs.identifiers[i]];
+        if (scan) {
+            [tabs setNeedsDisplayInRect:scanRail([tabs tabRect:i])];
+            visible |= scan.count != nil;
+        }
+    }
+    if (!visible || !(self.window.occlusionState & NSWindowOcclusionStateVisible) || reduceScanMotion()) {
+        [scanTimer invalidate];
+        scanTimer = nil;
+    }
+    else if (!scanTimer) {
+        __weak LibraryBar *bar = self;
+        scanTimer = [NSTimer timerWithTimeInterval:frameInterval repeats:YES block:^(NSTimer *) {
+            [bar updateScanAnimation];
+        }];
+        [NSRunLoop.mainRunLoop addTimer:scanTimer forMode:NSRunLoopCommonModes];
+    }
+}
+
+- (NSString *)scanHint:(NSInteger)index {
+    NSNumber *updates = scans[tabs.identifiers[index]].count;
+    if (!updates) {
+        return nil;
+    }
+    NSString *count = [NSNumberFormatter localizedStringFromNumber:updates numberStyle:NSNumberFormatterDecimalStyle];
+    return [NSString stringWithFormat:@"Indexing %@\nTracks processed: %@", [tabs labelForSegment:index], count];
+}
+
+- (void)setScanCount:(NSNumber *)count forLibrary:(NSString *)identifier {
+    NSInteger index = [tabs.identifiers indexOfObject:identifier];
+    if (index == NSNotFound) {
+        return;
+    }
+    TabScan *scan = scans[identifier];
+    if (!scan) {
+        if (!count) {
+            return;
+        }
+        std::vector<double> offsets;
+        for (TabScan *other in scans.allValues) {
+            if (other.count) {
+                offsets.push_back(other.offset);
+            }
+        }
+        scan = [TabScan new];
+        scan.offset = appkit::ScanOffset(std::move(offsets), arc4random() / (UINT32_MAX + 1.));
+        scans[identifier] = scan;
+    }
+    scan.count = count;
+    if (!count && (index < first || index >= first + capacity)) {
+        /* the clipped document can still have the last frame in its backing layer. */
+        [tabs setNeedsDisplayInRect:scanRail([tabs tabRect:index])];
+        [scans removeObjectForKey:identifier];
+    }
+    [tabs setToolTip:[self scanHint:index] ?: [tabs labelForSegment:index] forSegment:index];
+    [self updateScanAnimation];
+}
+
+- (void)drawScanForTab:(NSInteger)index inRect:(NSRect)rect {
+    NSString *identifier = tabs.identifiers[index];
+    TabScan *scan = scans[identifier];
+    NSRect rail = scanRail(rect);
+    if (!scan || ![tabs needsToDrawRect:rail]) {
+        return;
+    }
+    if (!scan.count) {
+        /* a second stage can start before AppKit paints the first stage's removal. */
+        [scans removeObjectForKey:identifier];
+        return;
+    }
+    const double phase = (CACurrentMediaTime() - cycleStart) / appkit::ScanPeriod(NSWidth(rail));
+    auto stroke = appkit::ScanSegment(phase + scan.offset, reduceScanMotion());
+    auto fill = [&](double left, double right) {
+        CGFloat width = (right - left) * NSWidth(rail);
+        if (width > 0) {
+            NSRect piece = NSMakeRect(NSMinX(rail) + left * NSWidth(rail), NSMinY(rail), width, railHeight);
+            [[NSBezierPath bezierPathWithRoundedRect:piece xRadius:railHeight / 2 yRadius:railHeight / 2] fill];
+        }
+    };
+    NSColor *accent = ThemeColor(@"accent");
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:rail xRadius:railHeight / 2 yRadius:railHeight / 2];
+    [[accent colorWithAlphaComponent:0.16] setFill];
+    [path fill];
+    [NSGraphicsContext saveGraphicsState];
+    [path addClip];
+    [accent setFill];
+    if (stroke.head < stroke.tail) {
+        fill(stroke.tail, 1);
+        fill(0, stroke.head);
+    }
+    else {
+        fill(stroke.tail, stroke.head);
+    }
+    [NSGraphicsContext restoreGraphicsState];
+}
+
 - (void)installDragHandle:(NSView *)handle {
     [dragHandle removeFromSuperview];
     dragHandle = handle;
@@ -446,6 +606,7 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
 }
 - (void)positionTabs:(BOOL)animated {
     first = std::clamp<NSInteger>(first, 0, tabs.segmentCount - capacity);
+    [self updateScanAnimation];
     previous.enabled = first > 0;
     next.enabled = first + capacity < tabs.segmentCount;
     NSPoint origin = NSMakePoint(-first * NSWidth([tabs tabRect:0]), 0);
@@ -569,6 +730,11 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
         rebuild = [tabs tagForSegment:i] != indices[i];
     }
     if (rebuild) {
+        const auto now = CACurrentMediaTime();
+        /* changing between one and many tabs changes the rail width and period. */
+        double phase = tabs
+            ? std::fmod((now - cycleStart) / appkit::ScanPeriod(NSWidth(scanRail([tabs tabRect:0]))), 1.)
+            : 0;
         [tabs.superview removeFromSuperview];
         tabs = [LibraryTabs segmentedControlWithLabels:labels
                                           trackingMode:NSSegmentSwitchTrackingSelectOne
@@ -577,6 +743,12 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
         tabs.bar = self;
         tabs.identifier = @"libraryTabs";
         tabs.identifiers = identifiers;
+        cycleStart = now - phase * appkit::ScanPeriod(NSWidth(scanRail([tabs tabRect:0])));
+        for (NSString *key in scans.allKeys) {
+            if (![identifiers containsObject:key]) {
+                [scans removeObjectForKey:key];
+            }
+        }
         tabs.segmentStyle = NSSegmentStyleSmallSquare;
         tabs.segmentDistribution = NSSegmentDistributionFillEqually;
         CGFloat width = NSMaxX([tabs tabRect:tabs.segmentCount - 1]) + tabFoot;
@@ -629,7 +801,7 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
                 break;
         }
         NSImage *icon = reason ? offlineIcon(name) : ThemeIcon(name);
-        NSString *hint = labels[i];
+        NSString *hint = [self scanHint:i] ?: labels[i];
         if (reason) {
             NSString *action = indices[i] ? @"Right-click to reconnect." : @"Click to reconnect.";
             hint = [NSString stringWithFormat:@"%@ — Offline. %@\n%@", labels[i], action, reason];

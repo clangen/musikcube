@@ -341,6 +341,7 @@ id TrackRow::Value(NSString *column) const {
     [sidebar resetAnimations];
     searchOrigin.reset();
     ++libraryGeneration;
+    scanRefresh = ScanRefresh::None;
     library = std::move(selection);
     revealSavedPlaylist = false;
     libraryCapabilities = 0;
@@ -874,6 +875,83 @@ the keys for every matching value, including those outside the visible page. */
     }
     return result;
 }
+- (BOOL)showingAllTracks {
+    if (closing || !library || activeRemote || restoringView || source || playlist || showingQueue ||
+        search.stringValue.length || !filterText.empty())
+    {
+        return NO;
+    }
+    return std::all_of(categoryStates.begin(), categoryStates.end(), [](const Category &category) {
+        return category.selection.empty() && category.nameFilter.empty();
+    });
+}
+
+- (BOOL)canRefreshScanTracks {
+    return tracks.selectedRow < 0 && [self showingAllTracks];
+}
+
+- (void)queueScanRefresh {
+    if (![self showingAllTracks]) {
+        return;
+    }
+    /* one dispatch can deliver several commits, including progress followed by completion. */
+    if (scanRefresh == ScanRefresh::None) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self resumeScanRefresh];
+        });
+    }
+    scanRefresh = tracks.selectedRow < 0 ? ScanRefresh::All : ScanRefresh::Categories;
+}
+
+- (void)resumeScanRefresh {
+    if (scanRefresh == ScanRefresh::None) {
+        return;
+    }
+    if (![self showingAllTracks]) {
+        scanRefresh = ScanRefresh::None;
+        return;
+    }
+
+    /* the last outstanding read will try again. don't cancel an earlier batch to start this one. */
+    if (rows.pending || rows.refreshingForScan) {
+        return;
+    }
+    for (const auto &category : categoryStates) {
+        if (!category.pending.empty()) {
+            return;
+        }
+    }
+
+    const auto refresh = std::exchange(scanRefresh, ScanRefresh::None);
+    if (refresh == ScanRefresh::All && tracks.selectedRow < 0) {
+        [rows refreshForScan:*library order:order];
+    }
+    for (NSUInteger i = 0; i < panes.count; ++i) {
+        [self refreshVisibleCategory:i];
+    }
+}
+
+- (void)refreshVisibleCategory:(NSUInteger)i {
+    auto &state = categoryStates[i];
+    auto *table = panes[i];
+    NSRange visible = [table rowsInRect:table.visibleRect];
+    /* row zero is the All row. keep the visible pages until each replacement arrives. */
+    size_t first = visible.length && visible.location ? visible.location - 1 : 0;
+    size_t last = visible.length && NSMaxRange(visible) > 1 ? NSMaxRange(visible) - 2 : first;
+    first -= first % categoryPageSize;
+    for (auto it = state.pages.begin(); it != state.pages.end();) {
+        if (it->first < first || it->first > last) {
+            it = state.pages.erase(it);
+        }
+        else {
+            ++it;
+        }
+    }
+    for (size_t offset = first; offset <= last; offset += categoryPageSize) {
+        [self loadCategory:i offset:offset refreshing:YES];
+    }
+}
+
 - (void)resetCategory:(NSUInteger)i {
     auto &c = categoryStates[i];
     ++c.generation;
@@ -884,11 +962,13 @@ the keys for every matching value, including those outside the visible page. */
     c.pages.clear();
     c.count = 0;
     panes[i].headerView.needsDisplay = YES;
-    [self loadCategory:i offset:0];
+    [self loadCategory:i offset:0 refreshing:NO];
 }
-- (void)loadCategory:(NSUInteger)i offset:(size_t)offset {
+- (void)loadCategory:(NSUInteger)i offset:(size_t)offset refreshing:(BOOL)refreshing {
     auto &c = categoryStates[i];
-    if (c.pending.count(offset) || c.pages.count(offset) || !library || closing || [self resolvingFilters]) {
+    if (c.pending.count(offset) || (!refreshing && c.pages.count(offset)) || !library || closing ||
+        [self resolvingFilters])
+    {
         return;
     }
     auto filter = [self filterExcept:i];
@@ -917,7 +997,7 @@ the keys for every matching value, including those outside the visible page. */
     auto version = c.generation;
     auto request = std::make_shared<mc_request_id>(0);
     *request = library->GetRelatedCategories(*core, query,
-        [self, i, version, offset, request](mc_result r, api::CategoryPage page, std::string_view) {
+        [self, i, version, offset, request, refreshing](mc_result r, api::CategoryPage page, std::string_view) {
             auto &state = categoryStates[i];
             if (closing || version != state.generation) {
                 return;
@@ -927,8 +1007,9 @@ the keys for every matching value, including those outside the visible page. */
                 return;
             }
             state.pending.erase(pending);
-            if (r != MC_OK) {
+            if (r != MC_OK || (refreshing && ![self showingAllTracks])) {
                 [self report:r];
+                [self resumeScanRefresh];
                 return;
             }
             state.count = page.total;
@@ -963,10 +1044,12 @@ the keys for every matching value, including those outside the visible page. */
             }
             [table selectRowIndexes:selected byExtendingSelection:NO];
             suppress = false;
+            [self resumeScanRefresh];
         });
     c.pending.emplace(offset, *request);
 }
 - (void)refresh {
+    scanRefresh = ScanRefresh::None;
     if (!core || !library || closing) {
         return;
     }
@@ -996,6 +1079,7 @@ the keys for every matching value, including those outside the visible page. */
     internalDrag = NO;
 }
 - (void)refreshTracks {
+    scanRefresh = ScanRefresh::None;
     if (!library || closing) {
         return;
     }
@@ -1102,6 +1186,7 @@ the keys for every matching value, including those outside the visible page. */
     } else {
         [self restoreSelection];
     }
+    [self resumeScanRefresh];
 }
 - (void)trackOrderChanged {
     if (!draggedPlaylist && dragCategory < 0) {
@@ -1175,7 +1260,7 @@ the keys for every matching value, including those outside the visible page. */
         auto &c = categoryStates[pane];
         auto it = c.pages.find(offset);
         if (it == c.pages.end()) {
-            [self loadCategory:pane offset:offset];
+            [self loadCategory:pane offset:offset refreshing:NO];
             return @"";
         }
         auto j = index - offset;
@@ -1269,7 +1354,11 @@ the keys for every matching value, including those outside the visible page. */
         }
         queue.reset();
         [self refresh];
-    } else if (table != tracks) {
+    } else if (table == tracks) {
+        if (tracks.selectedRow >= 0 && scanRefresh == ScanRefresh::All) {
+            scanRefresh = ScanRefresh::Categories;
+        }
+    } else {
         auto i = [panes indexOfObjectIdenticalTo:table];
         if (i >= categoryStates.size()) {
             return;

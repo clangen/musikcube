@@ -191,7 +191,10 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     add_test(NAME appkit.library
         COMMAND python3 "${root}/tests/scripts/appkit.py" "$<TARGET_FILE:appkit-check>"
     )
-    set_tests_properties(appkit.library PROPERTIES TIMEOUT 60 LABELS "ui;appkit")
+    add_test(NAME appkit.scan
+        COMMAND python3 "${root}/tests/scripts/appkit.py" "$<TARGET_FILE:appkit-check>" --scan-batches
+    )
+    set_tests_properties(appkit.library appkit.scan PROPERTIES TIMEOUT 60 LABELS "ui;appkit")
     if(EXISTS "${runtime}/musikcubed")
         find_program(node_executable node)
         if(node_executable)

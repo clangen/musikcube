@@ -19,5 +19,7 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action);
 @property(nonatomic) BOOL dockedAtBottom;
 - (void)installDragHandle:(NSView *)handle;
 - (instancetype)initWithTarget:(Browser *)browser buttons:(NSArray<NSButton *> *)buttons;
+/* zero starts a scan. nil restores the ordinary tab. */
+- (void)setScanCount:(NSNumber *)count forLibrary:(NSString *)identifier;
 - (void)displayTabs:(const std::vector<LibraryTab> &)items selected:(NSInteger)selected;
 @end
