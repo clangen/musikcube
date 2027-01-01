@@ -16,7 +16,7 @@
 
 namespace wtl {
     namespace {
-        constexpr UINT_PTR ActivityTimer = 0x574D;
+        constexpr UINT_PTR FrameTimer = 0x574D;
         constexpr UINT_PTR DragScrollTimer = 0x574C;
         constexpr UINT DragScrollIntervalMs = 240;
         constexpr UINT SlideDurationMs = 170;
@@ -29,8 +29,8 @@ namespace wtl {
             return Gdiplus::Color(alpha, GetRValue(value), GetGValue(value), GetBValue(value));
         }
 
-        void CALLBACK ActivityReady(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT) {
-            PostMessageW(static_cast<HWND>(context), WM_TIMER, ActivityTimer, 0);
+        void CALLBACK FrameReady(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT) {
+            PostMessageW(static_cast<HWND>(context), WM_TIMER, FrameTimer, 0);
         }
 
         void DrawActivity(HDC dc, RECT rail, DisplayScale scale, ActivitySweep sweep) {
@@ -120,27 +120,12 @@ namespace wtl {
     }
 
     void TabStrip::SlidePage(int distance) {
-        paging.Stop();
-        if (!slide.Start(distance)) {
-            return;
+        if (this->slide.Start(distance)) {
+            this->slideStart = std::chrono::steady_clock::now();
         }
-        paging.Start(window, SlideDurationMs, Easing::Smooth, [this](double progress) {
-            if (!slide.Advance(progress)) {
-                StopPaging();
-                InvalidateRect(window, nullptr, FALSE);
-                return;
-            }
-            const RECT view = SlideBounds();
-            InvalidateRect(window, &view, FALSE);
-        });
     }
 
-    void TabStrip::StopPaging() {
-        paging.Stop();
-        slide.Stop();
-    }
-
-    std::optional<double> TabStrip::ActivityTime() {
+    std::optional<double> TabStrip::RequestFrame() {
         BOOL animate = FALSE;
         if (!IsWindowVisible(this->window) || IsIconic(GetAncestor(this->window, GA_ROOT)) ||
             !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0) || !animate)
@@ -150,12 +135,12 @@ namespace wtl {
 
         using namespace std::chrono;
         const auto now = steady_clock::now().time_since_epoch();
-        if (!this->activityPending) {
-            if (!this->activityTimer) {
-                this->activityTimer = CreateWaitableTimerExW(
+        if (!this->framePending) {
+            if (!this->frameTimer) {
+                this->frameTimer = CreateWaitableTimerExW(
                     nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_MODIFY_STATE | SYNCHRONIZE);
-                if (this->activityTimer) {
-                    this->activityWait = CreateThreadpoolWait(ActivityReady, this->window, nullptr);
+                if (this->frameTimer) {
+                    this->frameWait = CreateThreadpoolWait(FrameReady, this->window, nullptr);
                 }
             }
 
@@ -165,30 +150,30 @@ namespace wtl {
             const auto delay = frame - now % frame;
             LARGE_INTEGER due {};
             due.QuadPart = -std::max<LONGLONG>(1, delay.count() / 100);
-            if (this->activityWait && SetWaitableTimer(this->activityTimer, &due, 0, nullptr, nullptr, FALSE)) {
-                SetThreadpoolWait(this->activityWait, this->activityTimer, nullptr);
+            if (this->frameWait && SetWaitableTimer(this->frameTimer, &due, 0, nullptr, nullptr, FALSE)) {
+                SetThreadpoolWait(this->frameWait, this->frameTimer, nullptr);
             }
-            else if (!SetTimer(this->window, ActivityTimer, 15, nullptr)) {
+            else if (!SetTimer(this->window, FrameTimer, 15, nullptr)) {
                 return std::nullopt;
             }
-            this->activityPending = true;
+            this->framePending = true;
         }
         return duration<double>(now).count();
     }
 
-    void TabStrip::StopActivityTimer() {
-        KillTimer(this->window, ActivityTimer);
-        if (this->activityWait) {
-            SetThreadpoolWait(this->activityWait, nullptr, nullptr);
-            WaitForThreadpoolWaitCallbacks(this->activityWait, TRUE);
-            CloseThreadpoolWait(this->activityWait);
-            this->activityWait = nullptr;
+    void TabStrip::StopFrameTimer() {
+        KillTimer(this->window, FrameTimer);
+        if (this->frameWait) {
+            SetThreadpoolWait(this->frameWait, nullptr, nullptr);
+            WaitForThreadpoolWaitCallbacks(this->frameWait, TRUE);
+            CloseThreadpoolWait(this->frameWait);
+            this->frameWait = nullptr;
         }
-        if (this->activityTimer) {
-            CloseHandle(this->activityTimer);
-            this->activityTimer = nullptr;
+        if (this->frameTimer) {
+            CloseHandle(this->frameTimer);
+            this->frameTimer = nullptr;
         }
-        this->activityPending = false;
+        this->framePending = false;
     }
 
     void TabStrip::Invalidate() {
@@ -198,7 +183,7 @@ namespace wtl {
 
     void TabStrip::SetItems(std::vector<Item> updated, int selected) {
         if (updated.size() != items.size()) {
-            StopPaging();
+            this->slide.Stop();
         }
 
         // Keep native tab selection, keyboard navigation and overflow scrolling.
@@ -245,7 +230,7 @@ namespace wtl {
         if (changed) {
             this->activityChanged = true;
             this->slide.Invalidate();
-            if (!this->activityPending) {
+            if (!this->framePending) {
                 InvalidateRect(this->window, nullptr, FALSE);
             }
         }
@@ -435,18 +420,23 @@ namespace wtl {
             }
         }
 
-        if (message == WM_TIMER && w == ActivityTimer) {
-            /* only painting a visible busy tab requests another frame. */
-            KillTimer(hwnd, ActivityTimer);
-            self.activityPending = false;
+        if (message == WM_TIMER && w == FrameTimer) {
+            /* the slide and indexing indicators share one paint per frame. */
+            KillTimer(hwnd, FrameTimer);
+            self.framePending = false;
+            if (self.slide.Offset()) {
+                using namespace std::chrono;
+                const auto elapsed = duration_cast<milliseconds>(steady_clock::now() - self.slideStart);
+                self.slide.Advance(Animation::Progress(elapsed.count(), SlideDurationMs, Easing::Smooth));
+            }
             /* paint before queued library refreshes can delay this frame. */
             RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_NOCHILDREN);
             return 0;
         }
 
         if (message == WM_NCDESTROY) {
-            self.StopActivityTimer();
-            self.StopPaging();
+            self.StopFrameTimer();
+            self.slide.Stop();
             return DefSubclassProc(hwnd, message, w, l);
         }
 
@@ -538,7 +528,7 @@ namespace wtl {
                     std::abs(point.y - self.origin.y) >= GetSystemMetricsForDpi(SM_CYDRAG, dpi))
                 {
                     if (!self.dragging) {
-                        self.StopPaging();
+                        self.slide.Stop();
                         self.dragging = true;
                         SetTimer(hwnd, DragScrollTimer, DragScrollIntervalMs, nullptr);
                     }
@@ -593,7 +583,7 @@ namespace wtl {
             message == WM_ENABLE)
         {
             if (layoutChanged || message == WM_THEMECHANGED) {
-                self.StopPaging();
+                self.slide.Stop();
             }
             else if (message != WM_MOUSELEAVE) {
                 self.slide.Invalidate();
@@ -639,8 +629,13 @@ namespace wtl {
                 self.activityChanged = false;
             }
 
+            if (message == WM_PAINT && self.slide.Offset() && !self.RequestFrame()) {
+                self.slide.Stop();
+            }
             std::optional<double> cycle;
-            bool startActivity = message == WM_PAINT;
+            /* live resize paints via WM_PRINTCLIENT. use the same clock so
+            previews never replace running sweeps with the reduced-motion bar. */
+            bool startActivity = true;
             const auto drawRow = [&](HDC dc, const RECT& bounds) {
                 const auto& palette = Theme::Current();
                 const COLORREF page = palette.tabSurface;
@@ -818,7 +813,7 @@ namespace wtl {
                         RECT rail = rect;
                         InflateRect(&rail, -display.Pixels(11), 0);
                         if (startActivity) {
-                            if (const auto seconds = self.ActivityTime()) {
+                            if (const auto seconds = self.RequestFrame()) {
                                 cycle = self.activityPhases.Advance(*seconds, display.Logical(rail.right - rail.left));
                             }
                             startActivity = false;
@@ -850,6 +845,10 @@ namespace wtl {
                     const RECT view = self.SlideBounds();
                     copied = self.slide.Paint(buffer, view, drawRow);
                     if (copied) {
+                        /* recapture a moving underline on the next frame. */
+                        if (cycle) {
+                            self.slide.Invalidate();
+                        }
                         const RECT tools { view.right, client.top, client.right, client.bottom };
                         if (RectVisible(buffer, &tools)) {
                             const auto previous = GetDCBrushColor(buffer);
@@ -858,7 +857,7 @@ namespace wtl {
                         }
                     }
                     else {
-                        self.StopPaging();
+                        self.slide.Stop();
                     }
                 }
 

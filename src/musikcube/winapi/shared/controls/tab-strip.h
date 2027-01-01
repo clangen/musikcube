@@ -3,6 +3,7 @@
 #include "animation/bitmap-slide.h"
 #include "animation/animation.h"
 #include <windows.h>
+#include <chrono>
 #include <optional>
 #include <string>
 #include <functional>
@@ -54,18 +55,17 @@ namespace wtl {
         int TabEnd() const;
         void UpdatePager() const;
         void SlidePage(int distance);
-        void StopPaging();
-        std::optional<double> ActivityTime();
-        void StopActivityTimer();
+        std::optional<double> RequestFrame();
+        void StopFrameTimer();
         void ScrollDuringDrag();
         int CloseAt(POINT point, int offset, Press gesture) const;
 
         HWND window = nullptr;
         std::vector<Item> items;
         ActivityPhases activityPhases;
-        HANDLE activityTimer = nullptr;
-        PTP_WAIT activityWait = nullptr;
-        bool activityPending = false;
+        HANDLE frameTimer = nullptr;
+        PTP_WAIT frameWait = nullptr;
+        bool framePending = false;
         bool activityChanged = false;
         std::wstring tip;
         std::function<void(int)> close;
@@ -78,7 +78,7 @@ namespace wtl {
         Press gesture = Press::Tab;
         bool dragging = false;
         BitmapSlide slide;
-        Animation paging;
+        std::chrono::steady_clock::time_point slideStart;
         int zoomPercent = 100;
         int paneEdge = 0;
         bool atBottom = false;

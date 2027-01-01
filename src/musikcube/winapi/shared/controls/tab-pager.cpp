@@ -155,7 +155,7 @@ namespace wtl {
     void TabStrip::Arrange(ChildLayout& layout, HWND addButton, RECT area, bool bottom) {
         if (atBottom != bottom) {
             atBottom = bottom;
-            StopPaging();
+            this->slide.Stop();
             UpdatePager();
             Invalidate();
         }

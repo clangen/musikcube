@@ -53,6 +53,41 @@ namespace {
         }
     }
 
+    void CheckResizePreview(HWND host, HWND tabs) {
+        BOOL animate = FALSE;
+        if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0) || !animate) {
+            return;
+        }
+
+        SetWindowPos(host, nullptr, -3000, -3000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        ShowWindow(tabs, SW_SHOWNOACTIVATE);
+        ShowWindow(host, SW_SHOWNOACTIVATE);
+        RedrawWindow(tabs, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+
+        /* live resize draws via WM_PRINTCLIENT. two running sweeps must
+        keep their stagger instead of both reverting to the centered bar. */
+        RECT bounds {}, first {}, second {};
+        GetClientRect(tabs, &bounds);
+        assert(TabCtrl_GetItemRect(tabs, 0, &first));
+        assert(TabCtrl_GetItemRect(tabs, 1, &second));
+        HDC target = GetDC(tabs), dc = nullptr;
+        BP_PAINTPARAMS params { sizeof(params), BPPF_NOCLIP | BPPF_ERASE };
+        auto buffer = BeginBufferedPaint(target, &bounds, BPBF_TOPDOWNDIB, &params, &dc);
+        assert(buffer && dc);
+        SendMessageW(tabs, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+        const auto scale = wtl::DisplayScale::For(tabs, 100);
+        const int y = first.bottom - std::max(3, scale.Pixels(3)) - 1;
+        int different = 0;
+        const auto accent = wtl::Theme::Current().accent;
+        for (int x = 0; x < first.right - first.left; ++x) {
+            different += (GetPixel(dc, first.left + x, y) == accent) != (GetPixel(dc, second.left + x, y) == accent);
+        }
+        assert(different > 5);
+        EndBufferedPaint(buffer, FALSE);
+        ReleaseDC(tabs, target);
+        ShowWindow(host, SW_HIDE);
+    }
+
     void CheckTabEdges(HWND tabs, int outlineY, int seamY, int zoom = 100) {
         // Render into a 32-bit buffer even on desktops without acrylic.
         RECT bounds {};
@@ -139,7 +174,7 @@ int main() {
             menu = index;
         });
     TabCtrl_SetItemSize(tabs, 120, 28);
-    strip.SetItems({ { L"Pinned" }, { L"Active", L"", true }, { L"Offline", L"", true, true } }, 1);
+    strip.SetItems({ { L"Pinned" }, { L"Active", L"", true, false, L"", 1 }, { L"Offline", L"", true, true } }, 1);
     RECT first {};
     assert(TabCtrl_GetItemRect(tabs, 0, &first));
     const int edge = first.bottom - 1;
@@ -149,6 +184,9 @@ int main() {
         CheckTabEdges(tabs, first.top, edge - 1, zoom);
     }
     strip.SetMetrics(100, edge);
+    strip.SetActivity(1, L"Indexing");
+    CheckResizePreview(host, tabs);
+    strip.SetActivity(1, {});
 
     auto send = [&](UINT message, int index) {
         RECT bounds {};

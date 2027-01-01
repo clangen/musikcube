@@ -70,9 +70,10 @@ LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
         [this]() {
             this->Relayout();
         },
-        { this->categories.genreHeading, this->categories.artistHeading, this->categories.albumHeading,
-            this->equalizerHeading, this->status, this->transport.nowPlaying, this->transport.credits,
-            this->transport.position, this->transport.elapsed, this->transport.durationLabel });
+        { this->libraryChoice, this->connectionsButton, this->categories.genreHeading, this->categories.artistHeading,
+            this->categories.albumHeading, this->equalizerHeading, this->status, this->transport.nowPlaying,
+            this->transport.credits, this->transport.position, this->transport.elapsed,
+            this->transport.durationLabel });
     this->splitters.SetStyle(wtl::Splitter::Style::Plain);
     if (!this->splitters.Create(
             m_hWnd, nullptr,
