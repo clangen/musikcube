@@ -13,7 +13,11 @@
 #include <musikcore/api-impl/common/primitives.h>
 #include <musikcore/api-impl/sdk/request.h>
 #include <musikcore/library/Library.h>
+#include <musikcore/library/LocalLibraries.h>
 #include <musikcore/api-impl/sdk/settings-shape.h>
+
+/* the ABI fixture only supports read-only views. */
+void musik::core::library::LocalLibraries::Shutdown(const LocalLibraryService*) {}
 
 bool musik::core::library::Library::Matches(const LibraryService*) const {
     return false;

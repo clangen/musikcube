@@ -1,5 +1,6 @@
 #include "ApiHost.h"
 #include <musikcore/musikcore.hpp>
+#include <musikcore/api-impl/sdk/library-handles.h>
 #include <musikcore/common/version.h>
 #include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/library/QueryRegistry.h>
@@ -85,7 +86,11 @@ namespace {
     bool checkPlaylistCopies(const char* root) {
         using namespace musik::core;
         using library::query::SavePlaylistQuery;
-        auto writer = library::LocalLibraryService::Open(root);
+        auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
+        options.services = MC_SERVICE_NONE;
+        api::Context owner(options);
+        const auto view = api::Library::OpenLocal(owner, root, api::LibraryAccess::ReadWrite);
+        auto writer = std::static_pointer_cast<library::LocalLibraryService>(view.Get()->instance->Service());
         auto& db = writer->GetConnection();
         if (db.Execute("INSERT INTO playlists(id) VALUES(1),(2),(3),(4)") != db::Okay ||
             db.Execute(R"(INSERT INTO smart_playlists(playlist_id,definition,revision) VALUES

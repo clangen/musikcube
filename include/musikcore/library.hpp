@@ -2,6 +2,8 @@
 #define MUSIKCORE_LIBRARY_HPP
 
 #include <musikcore/detail/library-query.hpp>
+#include <musikcore/indexer.h>
+#include <optional>
 
 namespace musik { namespace core { namespace api {
     /** @addtogroup cpp_library
@@ -44,15 +46,18 @@ namespace musik { namespace core { namespace api {
     class Library {
     public:
         /**
-         * Open a library handle for use with any context. Read-only handles
-         * open on first read. Read-write opens may create or migrate the database
-         * synchronously and share a writer with other handles of the same file.
+         * Open a local library for this context without changing its selection.
+         * Read-only handles open on first read. The context keeps each writer and
+         * optional indexer until shutdown. Throws Error on failure.
          * @thread_any
          */
-        static Library OpenLocal(std::string_view directory, LibraryAccess access) {
+        static Library OpenLocal(
+            Context& context, std::string_view directory, LibraryAccess access = LibraryAccess::ReadWrite)
+        {
             const auto path = detail::checkedString(directory);
             mc_library* handle = nullptr;
-            const auto result = mc_library_open_local(path.c_str(), static_cast<mc_library_access>(access), &handle);
+            const auto result = mc_library_open_local(
+                context.Get(), path.c_str(), static_cast<mc_library_access>(access), &handle);
             if (result != MC_OK) {
                 throw Error(result);
             }
@@ -79,6 +84,98 @@ namespace musik { namespace core { namespace api {
         /** Check whether the handles share library IDs, regardless of filters. @thread_any */
         bool SameLibrary(const Library& other) const noexcept {
             return mc_library_is_same(this->Get(), other.Get());
+        }
+
+        /** Read the current scan state. Throws Error if indexing is unavailable. @thread_any */
+        mc_indexer_state IndexerState(Context& context) const {
+            mc_indexer_state state;
+            const auto status = mc_library_indexer_get_state(context.Get(), Get(), &state);
+            if (status != MC_OK) {
+                throw Error(status);
+            }
+            return state;
+        }
+
+        /** Copy this library’s configured indexer paths. Throws Error on failure. @thread_any */
+        std::vector<std::string> IndexerPaths(Context& context) const {
+            using Paths = std::vector<std::string>;
+            std::optional<Paths> paths;
+            const auto status = mc_library_indexer_read_paths(context.Get(), Get(),
+                [](void* data, const char* const* values, size_t count) noexcept {
+                    auto& output = *static_cast<std::optional<Paths>*>(data);
+                    try {
+                        auto& result = output.emplace();
+                        result.reserve(count);
+                        for (size_t i = 0; i < count; ++i) {
+                            result.emplace_back(values[i]);
+                        }
+                    }
+                    catch (const std::exception&) {
+                        /* report allocation failure after returning through the C callback. */
+                        output.reset();
+                    }
+                }, &paths);
+            if (status != MC_OK) {
+                throw Error(status);
+            }
+            if (!paths) {
+                throw Error(MC_ERROR_INTERNAL);
+            }
+            return std::move(*paths);
+        }
+
+        /** Apply path changes together and scan once if the set changed. @thread_any */
+        mc_result SetIndexerPaths(Context& context, const std::vector<std::string>& paths) {
+            std::vector<const char*> values;
+            values.reserve(paths.size());
+            for (const auto& path : paths) {
+                if (detail::hasEmbeddedNull(path)) {
+                    return MC_ERROR_INVALID_ARGUMENT;
+                }
+                values.push_back(path.c_str());
+            }
+            return mc_library_indexer_set_paths(context.Get(), Get(), values.data(), values.size());
+        }
+
+        /** Add a path and scan if it is new. @thread_any */
+        mc_result AddIndexerPath(Context& context, std::string_view path) {
+            return detail::hasEmbeddedNull(path)
+                ? MC_ERROR_INVALID_ARGUMENT
+                : mc_library_indexer_add_path(context.Get(), Get(), std::string(path).c_str());
+        }
+
+        /** Remove a path and scan if it was present. @thread_any */
+        mc_result RemoveIndexerPath(Context& context, std::string_view path) {
+            return detail::hasEmbeddedNull(path)
+                ? MC_ERROR_INVALID_ARGUMENT
+                : mc_library_indexer_remove_path(context.Get(), Get(), std::string(path).c_str());
+        }
+
+        /** Queue a scan of this library. @thread_any */
+        mc_result ScheduleScan(Context& context, mc_indexer_scan scan) {
+            return mc_library_indexer_schedule(context.Get(), Get(), scan, nullptr, nullptr, nullptr);
+        }
+
+        /** Queue a scan and receive its result on the context dispatcher. @thread_any */
+        mc_request_id ScheduleScan(Context& context, mc_indexer_scan scan, LibraryCompletion completion) {
+            return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
+                return mc_library_indexer_schedule(
+                    context.Get(), Get(), scan, detail::completeLibraryChange, state, request);
+            });
+        }
+
+        /** Cancel active and pending scans for this library. @thread_any */
+        mc_result CancelScan(Context& context) {
+            return mc_library_indexer_cancel(context.Get(), Get());
+        }
+
+        /** Watch scans even while another library is selected. Keep the listener alive. @thread_any */
+        [[nodiscard]] Listener RegisterIndexerListener(
+            Context& context, std::function<void(const mc_indexer_event&)> callback) const
+        {
+            return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
+                return mc_library_indexer_register_listener(context.Get(), Get(), invoke, data, out);
+            });
         }
 
         /** Watch this library even when another library is selected. Keep the listener alive. @thread_any */
@@ -474,6 +571,15 @@ namespace musik { namespace core { namespace api {
         if (status != MC_OK) {
             throw Error(status);
         }
+    }
+
+    inline Library Context::GetDefaultLocalLibrary() const {
+        mc_library* library = nullptr;
+        const auto status = mc_context_get_default_local_library(this->Get(), &library);
+        if (status != MC_OK) {
+            throw Error(status);
+        }
+        return Library(library);
     }
 
     inline std::optional<Library> Context::GetLibrary() const {

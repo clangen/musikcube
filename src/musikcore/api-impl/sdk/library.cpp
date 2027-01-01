@@ -93,7 +93,7 @@ musik::core::ffi::LibraryRequestContext musik::core::ffi::LibraryRequestContext:
 mc_result musik::core::ffi::LibraryRequestContext::Read(runtime::Dispatcher& worker, runtime::Dispatcher::Work read,
     runtime::Dispatcher::Completion completion, mc_request_id* id) const
 {
-    if (!ContextRuntime::Accepts(*this->context->mainDispatcher, *this->library)) {
+    if (!this->library->BelongsTo(*this->context->mainDispatcher)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     const auto status = context->mainDispatcher->Read(worker, std::move(read), ReadCompletion(std::move(completion)), id, plugin);
@@ -104,7 +104,7 @@ mc_result musik::core::ffi::LibraryRequestContext::Read(runtime::Dispatcher& wor
 mc_result musik::core::ffi::LibraryRequestContext::Read(runtime::Dispatcher::Start start,
     runtime::Dispatcher::Completion completion, mc_request_id* id) const
 {
-    if (!ContextRuntime::Accepts(*this->context->mainDispatcher, *this->library)) {
+    if (!this->library->BelongsTo(*this->context->mainDispatcher)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     const auto status = context->mainDispatcher->Read(std::move(start), ReadCompletion(std::move(completion)), id, plugin);
@@ -171,18 +171,22 @@ namespace {
 }
 
 mc_result MC_CALL mc_library_open_local(
-    const char* directory, mc_library_access access, mc_library** out_library)
+    mc_context* context, const char* directory, mc_library_access access, mc_library** out_library)
 {
-    if (!validLibraryDirectory(directory, out_library) ||
+    if (!context || !validLibraryDirectory(directory, out_library) ||
         (access != MC_LIBRARY_READ_ONLY && access != MC_LIBRARY_READ_WRITE))
     {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return exception_barrier(nullptr, [&]() -> mc_result {
-        if (access == MC_LIBRARY_READ_WRITE) {
-            return musik::core::ffi::OpenWritableLibrary(directory, out_library);
+        if (context->mainDispatcher->IsStopping()) {
+            return MC_ERROR_BUSY;
         }
-        auto instance = std::make_shared<musik::core::library::Library>(directory);
+        if (access == MC_LIBRARY_READ_WRITE) {
+            auto open = [&] { return musik::core::ffi::OpenWritableLibrary(*context, directory, out_library); };
+            return context->services == MC_SERVICE_NONE ? open() : context->mainDispatcher->Call(open);
+        }
+        auto instance = std::make_shared<musik::core::library::Library>(directory, context->mainDispatcher);
         *out_library = new mc_library { std::move(instance) };
         return MC_OK;
     });
@@ -203,7 +207,7 @@ namespace {
         status.configured = true;
         if (library->Kind() == LibraryService::Type::Local) {
             status.kind = MC_LIBRARY_LOCAL;
-            status.state = library->Dispatcher().IsStopping() ? MC_LIBRARY_DISCONNECTED : MC_LIBRARY_CONNECTED;
+            status.state = library->IsLocalOpen() ? MC_LIBRARY_CONNECTED : MC_LIBRARY_DISCONNECTED;
         }
         else {
             status.kind = MC_LIBRARY_REMOTE;
@@ -275,7 +279,7 @@ bool MC_CALL mc_library_is_same(const mc_library* first, const mc_library* secon
 }
 
 mc_result MC_CALL mc_context_set_library(mc_context* context, const mc_library* library) {
-    if (!context || (library && !musik::core::ffi::ContextRuntime::Accepts(*context->mainDispatcher, *library->instance))) {
+    if (!context || (library && !library->instance->BelongsTo(*context->mainDispatcher))) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
@@ -287,6 +291,22 @@ mc_result MC_CALL mc_context_set_library(mc_context* context, const mc_library* 
         }
         return musik::core::ffi::set_context_library(
             *context, library ? library->instance : nullptr, std::move(status));
+    });
+}
+
+mc_result MC_CALL mc_context_get_default_local_library(const mc_context* context, mc_library** out_library) {
+    if (!context || !out_library || *out_library) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    if (!context->defaultLocalLibrary) {
+        return MC_ERROR_UNSUPPORTED;
+    }
+    if (context->mainDispatcher->IsStopping()) {
+        return MC_ERROR_BUSY;
+    }
+    return musik::core::ffi::exception_barrier(nullptr, [&] {
+        *out_library = new mc_library { context->defaultLocalLibrary };
+        return MC_OK;
     });
 }
 

@@ -2,11 +2,11 @@
 
 #include <musikcore/api-impl/sdk/library-handles.h>
 
-/* Fault-injection fixtures need a handle for their native playback transport. */
-std::shared_ptr<const musik::core::api::Library> OpenFixtureLibrary(musik::core::LibraryService::Type kind) {
+/* fault-injection fixtures need a handle for their native playback transport. */
+std::shared_ptr<const musik::core::api::Library> CoreRuntime::OpenFixtureLibrary() const {
     using namespace musik::core;
     mc_library* handle = nullptr;
-    const auto status = ffi::OpenLibraryHandle(musik::core::library::DefaultService(kind), &handle);
+    const auto status = ffi::OpenLibraryHandle(this->local, &handle);
     if (status == MC_ERROR_IO || status == MC_ERROR_NOT_FOUND) {
         return {};
     }

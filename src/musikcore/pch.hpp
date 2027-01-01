@@ -75,7 +75,6 @@
 #include <musikcore/library/LibraryService.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/IQuery.h>
-#include <musikcore/library/LibraryServices.h>
 #include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>

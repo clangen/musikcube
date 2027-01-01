@@ -1,7 +1,7 @@
 #include "runtime-hardening-cases.h"
 #include <musikcore/musikcore.hpp>
 #include "../../support/check.h"
-#include <musikcore/library/LibraryServices.h>
+#include <musikcore/library/LibraryService.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
 
@@ -28,13 +28,14 @@ namespace runtime_tests {
 
             /* a library remains queryable/configurable without a scanner. */
             const bool library = (effective & MC_SERVICE_LIBRARY) != 0;
-            if (!TEST_CHECK(context.GetLibrary().has_value() == library) ||
-                !TEST_CHECK(context.SelectLibrary(MC_LIBRARY_LOCAL) == (library ? MC_OK : MC_ERROR_UNSUPPORTED)))
-            {
+            if (!TEST_CHECK(context.GetLibrary().has_value() == library)) {
+                return false;
+            }
+            if (library && !TEST_CHECK(!context.GetLibraryStatus().configured)) {
                 return false;
             }
             if (library &&
-                !TEST_CHECK(bool(musik::core::library::DefaultLocalService()->Indexer()) ==
+                !TEST_CHECK(bool(context.GetDefaultLocalLibrary().GetStatus().capabilities & MC_LIBRARY_CAPABILITY_INDEX) ==
                     bool(effective & MC_SERVICE_INDEXER)))
             {
                 return false;
@@ -43,16 +44,26 @@ namespace runtime_tests {
             /* unavailable service calls reject cleanly, including subscriptions. */
             mc_playback* playback = nullptr;
             const bool player = (effective & MC_SERVICE_PLAYBACK) != 0;
-            mc_indexer_state state = MC_INDEXER_IDLE;
+            mc_library* local = nullptr;
             mc_subscription* listener = nullptr;
+            mc_indexer_state state = MC_INDEXER_IDLE;
             const auto scanner = effective & MC_SERVICE_INDEXER ? MC_OK : MC_ERROR_UNSUPPORTED;
+            const auto ignore = [](void*, const mc_indexer_event*) {};
             if (!TEST_CHECK(mc_context_get_playback(context.Get(), &playback) == (player ? MC_OK : MC_ERROR_UNSUPPORTED)) ||
-                !TEST_CHECK(mc_indexer_get_state(context.Get(), &state) == scanner) ||
-                !TEST_CHECK(mc_indexer_register_listener(context.Get(), [](void*, const mc_indexer_event*) {}, nullptr, &listener) == scanner))
+                !TEST_CHECK(mc_context_get_default_local_library(context.Get(), &local) ==
+                    (library ? MC_OK : MC_ERROR_UNSUPPORTED)) ||
+                !TEST_CHECK(bool(local) == library) ||
+                (library && !TEST_CHECK(mc_library_indexer_get_state(context.Get(), local, &state) == scanner)) ||
+                (library && !TEST_CHECK(mc_library_indexer_register_listener(
+                    context.Get(), local, ignore, nullptr, &listener) == scanner)) ||
+                !TEST_CHECK(bool(listener) == bool(effective & MC_SERVICE_INDEXER)))
             {
+                mc_unregister_listener(&listener);
+                mc_library_destroy(&local);
                 mc_playback_destroy(&playback);
                 return false;
             }
+            mc_library_destroy(&local);
             mc_unregister_listener(&listener);
             mc_playback_destroy(&playback);
 
@@ -100,7 +111,7 @@ namespace runtime_tests {
             return false;
         }
         options.services = MC_SERVICE_PLUGINS;
-        options.flags = MC_CONTEXT_START_LOCAL;
+        options.flags = UINT32_MAX;
         if (!TEST_CHECK(mc_context_create(&options, &context, nullptr) == MC_ERROR_UNSUPPORTED && !context)) {
             return false;
         }
@@ -114,28 +125,27 @@ namespace runtime_tests {
         return TEST_CHECK(recovered.Services() == MC_SERVICE_NONE);
     }
 
-    /* Inspect the private registry because its numeric identity is outside the public API.
-    A repeated name must keep its origin, while different libraries need
-    distinct persisted IDs even when the settings file starts empty. */
+    /* reopening the default local library must resolve to the same database. */
     bool checkRegistry() {
-        int localId = 0, remoteId = 0;
+        constexpr int directoryId = 7;
+        const auto settings = Settings::ForComponent(prefs::components::Settings);
+        settings->SetInt(prefs::keys::DefaultLocalLibraryId, directoryId);
+        const auto directory = api::ReadPath(MC_PATH_DATA) + "/" + std::to_string(directoryId);
+        std::string uuid;
         for (unsigned session = 0; session < 2; ++session) {
             auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
             options.services = MC_SERVICE_ALL;
             api::Context context(options);
-            const auto local = musik::core::library::DefaultLocalService();
-            const auto remote = musik::core::library::DefaultRemoteService();
-            if (!TEST_CHECK(local->Id() != remote->Id()) ||
-                !TEST_CHECK(musik::core::library::DefaultLocalService() == local) ||
-                !TEST_CHECK(musik::core::library::DefaultRemoteService() == remote))
-            {
+            const auto local = context.GetDefaultLocalLibrary();
+            const auto reopened = api::Library::OpenLocal(context, directory, api::LibraryAccess::ReadWrite);
+            const auto status = local.GetStatus();
+            if (!TEST_CHECK(local.SameLibrary(reopened)) || !TEST_CHECK(!status.uuid.empty())) {
                 return false;
             }
             if (session == 0) {
-                localId = local->Id();
-                remoteId = remote->Id();
+                uuid = status.uuid;
             }
-            else if (!TEST_CHECK(local->Id() == localId && remote->Id() == remoteId)) {
+            else if (!TEST_CHECK(status.uuid == uuid)) {
                 return false;
             }
         }
@@ -151,7 +161,6 @@ namespace runtime_tests {
 
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_ALL;
-        options.flags = MC_CONTEXT_START_LOCAL;
         api::Context context(options);
         if (!TEST_CHECK(context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL) ||
             !TEST_CHECK(settings->GetInt(prefs::keys::LibraryType, -1) == remote))
@@ -185,7 +194,8 @@ namespace runtime_tests {
                 context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) == MC_OK &&
                 mc_play_queue_register_listener(acquired, [](void*, const mc_play_queue_event*) {}, nullptr, &listener) == MC_OK &&
                 mc_playback_control(acquired, MC_PLAYBACK_STOP) == MC_OK &&
-                context.SelectLibrary(MC_LIBRARY_LOCAL) == MC_OK && context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL;
+                mc_context_set_library(context.Get(), context.GetDefaultLocalLibrary().Get()) == MC_OK &&
+                context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL;
             mc_unregister_listener(&listener);
             mc_playback_destroy(&acquired);
             return correct;

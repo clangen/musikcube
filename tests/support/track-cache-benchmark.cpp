@@ -1,3 +1,4 @@
+#include <musikcore/api-impl/sdk/context-internal.h>
 #include <musikcore/api-impl/sdk/library-handles.h>
 #include <musikcore/musikcore.hpp>
 
@@ -37,7 +38,10 @@ void operator delete[](void* memory) noexcept {
 
 int main() {
     using namespace musik::core;
-    const auto library = std::make_shared<library::Library>("unused");
+    mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+    options.services = MC_SERVICE_NONE;
+    api::Context context(options);
+    const auto library = std::make_shared<library::Library>("unused", context.Get()->mainDispatcher);
     std::vector<int64_t> trackIds;
     library::query::ProjectedTrackPage page;
     page.names = { MC_TRACK_FIELD_ID, MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ARTIST, MC_TRACK_FIELD_ALBUM,
@@ -53,9 +57,6 @@ int main() {
     }
     const auto data = std::make_shared<TrackListData>(std::move(trackIds), library);
     library->MetadataCache().Store(page);
-    mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
-    options.services = MC_SERVICE_NONE;
-    api::Context context(options);
     api::TrackListWindow window(context, api::TrackList(new mc_track_list { data }), page.names, {});
 
     /* leave the window unloaded to model redraws throughout a delayed metadata reply. */

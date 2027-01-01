@@ -54,6 +54,13 @@ cleanup:
 /* Pass occupied output slots to catch leaked/replaced owners, then release the library to expose dangling
    references in derived identities. */
 static int check_owned_outputs(void) {
+    mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+    options.services = MC_SERVICE_NONE;
+    mc_context* context = NULL;
+    if (mc_context_create(&options, &context, NULL) != MC_OK) {
+        return 0;
+    }
+
     mc_library* library = NULL;
     mc_track_list* tracks = NULL;
     mc_track_ref* track = NULL;
@@ -62,11 +69,11 @@ static int check_owned_outputs(void) {
     int passed = 0;
     /* Creation must never replace a live owner, since doing so would lose its
        only release path even if the returned status reports an argument error. */
-    if (mc_library_open_local(".", MC_LIBRARY_READ_ONLY, &library) != MC_OK) {
+    if (mc_library_open_local(context, ".", MC_LIBRARY_READ_ONLY, &library) != MC_OK) {
         goto cleanup;
     }
     mc_library* original_library = library;
-    if (mc_library_open_local(".", MC_LIBRARY_READ_ONLY, &library) != MC_ERROR_INVALID_ARGUMENT || library != original_library) {
+    if (mc_library_open_local(context, ".", MC_LIBRARY_READ_ONLY, &library) != MC_ERROR_INVALID_ARGUMENT || library != original_library) {
         goto cleanup;
     }
     if (mc_library_make_track_list(library, invalid, 1, &tracks) != MC_ERROR_INVALID_ARGUMENT || tracks) goto cleanup;
@@ -85,6 +92,7 @@ cleanup:
     mc_track_ref_destroy(&track);
     mc_track_list_destroy(&tracks);
     mc_library_destroy(&library);
+    passed = mc_context_destroy(&context) == MC_OK && passed;
     return passed;
 }
 

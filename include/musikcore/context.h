@@ -31,8 +31,8 @@ MC_CHECK_ENUM(mc_playback_destination);
 
 /**
  * Select where playback commands go. For local playback, pass NULL for server_library. For remote
- * playback, pass a connected server library, or NULL to use the attached remote library or
- * configured server. A stale explicit library returns MC_ERROR_STALE_SNAPSHOT. Existing handles
+ * playback, pass a connected server library, or NULL to use the selected remote library.
+ * A stale explicit library returns MC_ERROR_STALE_SNAPSHOT. Existing handles
  * follow the selection. Browsing another library leaves playback unchanged. Switching preserves the
  * running queue. When controlling a server, an embedded server accepts new tracks from its own local
  * library.
@@ -98,8 +98,7 @@ typedef struct mc_library_status {
     mc_library_connection_state state;
     /** Last remote connection error. */
     mc_library_connection_error error;
-    /** True for an open handle or an explicitly selected library. For a host-configured
-     * selection, indicates whether the host has local scan paths or remote settings. */
+    /** True for an open handle. The initial default local selection reports whether it has scan paths. */
     bool configured;
     /** NUL-terminated UTF-8 remote endpoint, valid during the callback. Always non-null. Empty for a local library. */
     const char *endpoint;
@@ -164,14 +163,11 @@ enum {
     MC_TRACK_QUERY_MAX_FIELDS = 64 /**< Default maximum number of metadata fields per query. */
 };
 
-enum {
-    MC_CONTEXT_ENABLE_LOGGING = 2, /**< Enable runtime logging. */
-    /**
-     * Start with the local library without writing the saved selection or connecting the default
-     * remote. Selecting remote/reconnecting opts in.
-     */
-    MC_CONTEXT_START_LOCAL = 4
-};
+/** Optional flags for mc_context_options. Combine flags in the flags field. */
+typedef enum mc_context_flag MC_ENUM_BASE {
+    MC_CONTEXT_ENABLE_LOGGING = 2 /**< Enable runtime logging. */
+} mc_context_flag;
+MC_CHECK_ENUM(mc_context_flag);
 
 /**
  * Services are selected once at creation. Prerequisites are added automatically: library and
@@ -207,8 +203,7 @@ typedef struct mc_context_options {
      */
     const char *plugin_directory;
     /**
-     * Optional MC_CONTEXT_* flags; zero uses normal startup. Logging requires at least one
-     * service; START_LOCAL requires MC_SERVICE_LIBRARY after dependency expansion.
+     * Optional mc_context_flag mask. Zero disables logging. Logging requires at least one service.
      */
     uint32_t flags;
     /**
@@ -259,7 +254,8 @@ typedef struct mc_context_options {
  * out_context is required. out_error is optional; initialize both supplied slots to null.
  * Occupied slots are rejected unchanged. Multiple MC_SERVICE_NONE contexts may coexist
  * with one context running the default services. A second default engine returns MC_ERROR_BUSY.
- * Use mc_library_open_local() to open independent libraries without a context.
+ * MC_SERVICE_LIBRARY selects the default local library on startup. Remote libraries
+ * require an explicit session. Use mc_library_open_local() with either kind of context.
  * @owner_caller{Context, release with mc_context_destroy()}
  * @owner_caller{Optional error, release with mc_error_destroy()}
  * @thread_any
@@ -279,13 +275,13 @@ MC_API mc_result MC_CALL mc_context_get_services(const mc_context* context, mc_s
  * Select a caller-owned library for later submissions. Browsing another library
  * keeps the current play queue and audio. A managed context accepts a
  * runtime library, a writable local library or a connected remote library and rejects null.
- * Use mc_context_select_library() to return to a configured library. Pass a read-only
+ * Use mc_context_get_default_local_library() to return to the default local view. Pass a read-only
  * library directly to queries on a managed context. Contexts without MC_SERVICE_LIBRARY
  * also accept read-only selections and allow null to clear the selection. Explicit
  * requests and retained handles keep their original library.
  *
- * Selecting the source of a saved session can restore an empty queue and resume
- * audio if enabled. Explicit local libraries verify saved tracks asynchronously.
+ * Opening a saved source can restore its queue entries and resume audio if
+ * enabled. Local libraries verify saved tracks asynchronously, even when unselected.
  * Subscribe with mc_play_queue_register_listener() to observe the restored queue.
  * Stop or clear the queue to cancel a pending restore.
  * @thread_any
@@ -301,20 +297,16 @@ MC_API mc_result MC_CALL mc_context_set_library(mc_context* context, const mc_li
 MC_API mc_result MC_CALL mc_context_get_library(const mc_context* context, mc_library** out_library);
 
 /**
- * Select a host-configured library from any ordinary thread. Contexts without host-configured
- * libraries return MC_ERROR_UNSUPPORTED.
+ * Get the default local view without changing the selection. Handles returned
+ * here share the startup view’s browsing filters. Pass an empty output slot.
+ * Returns MC_ERROR_UNSUPPORTED without MC_SERVICE_LIBRARY.
+ * @owner_caller{Library handle, release with mc_library_destroy()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_context_select_library(mc_context* context, mc_library_kind kind);
+MC_API mc_result MC_CALL mc_context_get_default_local_library(const mc_context* context, mc_library** out_library);
 
 /**
- * Reconnect the host-configured remote library using its current settings.
- * @thread_any
- */
-MC_API mc_result MC_CALL mc_context_reconnect_remote_library(mc_context* context);
-
-/**
- * Read the current selection, including a configured server before it connects.
+ * Read the current selection.
  * Use mc_library_read_status() for a specific library. The callback runs inline.
  * @lifetime_callback{Status and its strings}
  * @thread_any

@@ -4,7 +4,7 @@
 #include <musikcore/api-impl/sdk/playback-handles.h>
 #include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/audio/Visualizer.h>
-#include <musikcore/library/LibraryServices.h>
+#include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/library.hpp>
 #include <musikcore/playback.hpp>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
@@ -14,22 +14,25 @@
    Dependent playback/library objects must be declared after this fixture. */
 class CoreRuntime final {
 public:
-    explicit CoreRuntime(bool connectRemote = true) : engine(Options()) {
-        /* tests share these libraries across request dispatchers. the plugin
-        engine supplies the same queue as a configured application. */
-        musik::core::library::Initialize(this->engine.Get()->mainDispatcher->Queue(),
-            musik::core::LibraryService::Scope::Shared, true, connectRemote);
-    }
-
-    ~CoreRuntime() {
-        musik::core::library::Shutdown();
-    }
+    CoreRuntime()
+    : engine(Options())
+    , local(musik::core::library::LocalLibraryService::OpenConfigured(
+        this->engine.Get()->mainDispatcher, musik::core::LibraryService::Scope::Shared, true))
+    {}
 
     CoreRuntime(const CoreRuntime&) = delete;
-    CoreRuntime& operator=(const CoreRuntime&) = delete;
     CoreRuntime(CoreRuntime&&) = delete;
+
+    ~CoreRuntime() {
+        this->local->Close();
+    }
+
+    CoreRuntime& operator=(const CoreRuntime&) = delete;
     CoreRuntime& operator=(CoreRuntime&&) = delete;
+
     musik::core::api::Context& Engine() { return this->engine; }
+    const musik::core::library::LocalLibraryService::Shared& DefaultLocalService() const { return this->local; }
+    std::shared_ptr<const musik::core::api::Library> OpenFixtureLibrary() const;
 
     /* Return the fixture-owned host queue; callers must not retain it beyond the fixture's lifetime. */
     musik::core::runtime::IMessageQueue& Queue() noexcept { return *this->engine.Get()->mainDispatcher->Queue(); }
@@ -59,10 +62,9 @@ private:
     }
 
     musik::core::api::Context engine;
+    /* tests share this writer across request dispatchers on the fixture's queue. */
+    musik::core::library::LocalLibraryService::Shared local;
 };
-
-std::shared_ptr<const musik::core::api::Library> OpenFixtureLibrary(
-    musik::core::LibraryService::Type kind = musik::core::LibraryService::Type::Local);
 
 inline musik::core::api::Playback OpenFixturePlayback(const mc_context& context, musik::core::audio::LocalPlaybackService& service) {
     mc_playback* handle = nullptr;

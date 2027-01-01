@@ -434,11 +434,23 @@ service. Plugins use the C provider ABI and are built with the same release.
 
 ### Phase 7: expand and migrate the public API
 
-- [x] **LOCAL-STARTUP** `MC_CONTEXT_START_LOCAL` selects the local library and
-  defers the default remote connection until selection or explicit reconnect.
-  Saved remote startup without this flag preserves its normal behavior.
-  `musikcore.integration.runtime.local_startup` verifies no initial connection
-  and explicit opt-in against loopback on macOS; Linux/Windows runs are pending.
+- [x] **LOCAL-STARTUP** Start with the default local view. Connect remote
+  libraries only through an explicit session. The macOS loopback test
+  `musikcore.integration.runtime.local_startup` covers a saved remote
+  preference, local startup and explicit connection.
+- [ ] **LOCAL-LIBRARIES** Verify context-owned writers, independent filters,
+  per-library paths, events and request completions across selection and
+  shutdown in `musikcore.integration.api.isolated_contexts`. Check migration
+  retries in `musikcore.integration.runtime.migration_scan` and verify
+  exports, declarations and layout with `musikcore.abi.exports`,
+  `musikcore.abi.inventory` and `musikcore.abi.layout`. The maintainer
+  approved a core-only checkpoint before the client migrations. These checks
+  passed on macOS arm64 in Release, along with
+  `musikcore.integration.runtime.serial_file_scan` and
+  `musikcore.integration.runtime.parallel_file_scan`. The relocated SDK
+  components passed separately. The full install in
+  `musikcore.integration.api.installed_sdk` still requires the TUI build.
+  Linux and Windows acceptance, bindings and application builds remain open.
 
 - [x] **PUB-001** Add setting namespace, typed values, batch updates, and
   persistence contracts.
@@ -534,7 +546,7 @@ service. Plugins use the C provider ABI and are built with the same release.
 - [x] **PUB-006** Add local indexer paths, scan commands, state, progress, and
   terminal events. `musikcore.abi.remote_query_transport` verifies local path
   editing and scan notifications while a remote library is selected.
-  `mc_indexer_cancel` cooperatively cancels the active scan and discards scans
+  `mc_library_indexer_cancel()` cooperatively cancels the active scan and discards scans
   queued before the call, preserving processed updates and allowing later scans.
   `MC_INDEXER_CANCELLED` is a distinct terminal event after the scanner settles
   to Idle; missing-track cleanup is suppressed for incomplete scans.

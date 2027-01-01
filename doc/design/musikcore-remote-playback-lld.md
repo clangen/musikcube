@@ -11,22 +11,9 @@ One context owns the application playback destination. All existing and future a
 | Local, the default | Use the context's existing engine. `MC_SERVICE_PLAYBACK` supplies it. Remote-library tracks use the existing HTTP media locator, local decoder and local output. |
 | Remote, an explicit server library supplied | Use that library’s authenticated connection. The browsed library stays selected. Reject local, disconnected or retired libraries. |
 | Remote, context attached to an explicit remote library | Use the authenticated connection associated with the library the GUI already attached using `mc_context_set_library()`. Keep the service and refresh its playback state on reconnect. A production controller-only context can attach an explicit session's library and select Remote with `MC_SERVICE_NONE`. |
-| Remote, otherwise | Use the context's configured remote service, independent of the current browsed library. Require `MC_SERVICE_LIBRARY`. Reuse the existing connection or join/start its connection attempt on explicit selection. No additional control socket or password prompt. |
+| Remote, otherwise | Return `MC_ERROR_NOT_FOUND` and keep the current playback destination. |
 
-The application can configure playback from any ordinary thread. Calls from workers wait for the dispatcher.
-
-```c
-typedef uint32_t mc_playback_destination;
-enum {
-    MC_PLAYBACK_DESTINATION_LOCAL = 0,
-    MC_PLAYBACK_DESTINATION_REMOTE = 1
-};
-
-MC_API mc_result MC_CALL mc_context_configure_playback_destination(
-    mc_context* context, mc_playback_destination destination, const mc_library* server_library);
-```
-
-Reject an invalid destination, absent configuration or unavailable required service before changing the current selection. Return `MC_OK` when the configuration is accepted. Starting a connection never waits for authentication or an overview. Keep the selected endpoint identity through subsequent library changes. A caller can pass a connected server library explicitly when the playback server differs from the browsed library. Do not select a different library or use `mc_context_reconnect_remote_library()` just to enter Remote mode. Reconnecting disrupts other users of the connection. [Managed runtime](../../src/musikcore/runtime/ContextManagedServices.cpp) · [Explicit sessions](../../src/musikcore/api-impl/sdk/remote-session.cpp) · [Controller-only example](../../src/examples/core-remote.c)
+Call [`mc_context_configure_playback_destination()`](../../include/musikcore/context.h) from any ordinary thread. Calls from workers wait for the dispatcher. To control another server while browsing the current library, connect an [explicit session](../../src/musikcore/api-impl/sdk/remote-session.cpp) and pass its library directly. See the [controller-only example](../../src/examples/core-remote.c).
 
 Switching the destination advances an internal selection generation, detaches the previous observation and publishes the new availability through existing playback subscriptions. It sends no playback command. A repeated choice on the same ready destination is idempotent. Bind commands, queued work, queue views and reads to the destination captured at admission. Work still queued for a lost connection can be discarded. A command already sent may execute on the previous player. Never redirect it. On disconnect clear current availability, stop extrapolating and notify. If the same service reconnects to the same configured endpoint, capture its new socket generation, request fresh state and resume observation. Do not replay commands or accept stale queue actions. If the explicit session is destroyed or its endpoint changes, show Unavailable until the user selects a valid destination.
 

@@ -10,6 +10,7 @@ namespace musik { namespace core { namespace library {
     , service(local)
     , reader(local->Reader())
     , dispatcher(local, &local->Dispatcher())
+    , owner(local->Owner())
     , hasIndexer(local->Indexer() != nullptr)
     , playlistEvents(true)
     {}

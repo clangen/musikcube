@@ -24,6 +24,6 @@ Standalone URI playback uses a separate SDK session. `mc_player_create()` gives 
 
 ### Running an analyzer during an index scan
 
-1. The host calls `mc_indexer_schedule()`. The runtime schedules the scan on the indexer. During analysis, its worker selects tracks, reads metadata, decodes audio, and checks for cancellation. [SDK entry](../src/musikcore/api-impl/sdk/indexer.cpp) · [Scan and commit policy](../src/musikcore/library/Indexer.cpp)
+1. The host calls `mc_library_indexer_schedule()`. The runtime schedules the scan on the indexer. During analysis, its worker selects tracks, reads metadata, decodes audio, and checks for cancellation. [SDK entry](../src/musikcore/api-impl/sdk/indexer.cpp) · [Scan and commit policy](../src/musikcore/library/Indexer.cpp)
 2. On that worker, the analyzer adapter owns the plugin instances and exposes the current audio buffer and pending metadata through call-scoped C views. The indexer finishes every analyzer that received a begin call, including after a failure. It saves the shared track edits only when decoding and all analyzers succeed and the scan is still active. [Analyzer adapter](../src/musikcore/api-impl/plugin/Analyzer.cpp) · [Plugin contract](../include/musikcore/plugin/analyzer.h)
 3. The runtime subscribes to indexer progress and completion. It publishes those events to the context for delivery on the host dispatcher thread. [Runtime subscriptions](../src/musikcore/runtime/ContextManagedServices.cpp) · [Indexer events](../src/musikcore/api-impl/sdk/indexer.cpp)

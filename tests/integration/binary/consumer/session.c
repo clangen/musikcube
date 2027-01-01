@@ -123,9 +123,9 @@ int main(int argc, char** argv) {
     CHECK(mc_context_dispatch(state.context) == MC_OK);
     CHECK(test_host_run_worker(wrong_thread, &state) && state.rejected_off_thread);
 
-    CHECK(mc_library_open_local(argv[1], MC_LIBRARY_READ_WRITE, &writable) == MC_OK);
+    CHECK(mc_library_open_local(state.context, argv[1], MC_LIBRARY_READ_WRITE, &writable) == MC_OK);
     CHECK(mc_context_set_library(state.context, writable) == MC_OK);
-    CHECK(mc_library_open_local(argv[1], MC_LIBRARY_READ_ONLY, &local_library) == MC_OK);
+    CHECK(mc_library_open_local(state.context, argv[1], MC_LIBRARY_READ_ONLY, &local_library) == MC_OK);
 
     mc_remote_session_options remote_options = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
     remote_options.host = "127.0.0.1";

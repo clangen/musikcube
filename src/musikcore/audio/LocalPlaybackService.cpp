@@ -379,11 +379,13 @@ void LocalPlaybackService::ObserveSources() {
         auto& events = it->second;
         if (auto* indexer = service->Indexer()) {
             /* the worker must never wait for the playback thread. */
-            auto invalidate = [this](int) {
-                this->metadataInvalidated = true;
-            };
-            events.indexed = indexer->Finished.Subscribe(invalidate);
-            events.cancelled = indexer->Cancelled.Subscribe(invalidate);
+            events.indexed = indexer->Events.Subscribe([this](const mc_indexer_event& event) {
+                if (event.type == MC_INDEXER_FINISHED || event.type == MC_INDEXER_CANCELLED ||
+                    event.type == MC_INDEXER_FAILED)
+                {
+                    this->metadataInvalidated = true;
+                }
+            });
         }
         if (source->Kind() == LibraryService::Type::Remote) {
             events.connection = service->ConnectionStateChanged.Subscribe([this](auto) {

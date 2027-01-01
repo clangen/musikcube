@@ -303,6 +303,7 @@
       "size": 8, "alignment": 8,
       "fields": {
         "updates": { "offset": 0, "size": 4, "type": "int" },
+        "result": { "offset": 0, "size": 4, "type": "mc_result" },
         "reserved": { "offset": 0, "size": 8, "type": "uint64_t" }
       }
     },
@@ -1397,6 +1398,12 @@
     }
   },
   "enums": {
+    "mc_context_flag": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_CONTEXT_ENABLE_LOGGING": 2
+      }
+    },
     "mc_decode_state": {
       "size": 4, "alignment": 4,
       "values": {
@@ -1416,14 +1423,14 @@
         "MC_INDEXER_STARTED": 0,
         "MC_INDEXER_PROGRESS": 1,
         "MC_INDEXER_FINISHED": 2,
-        "MC_INDEXER_CANCELLED": 3
+        "MC_INDEXER_CANCELLED": 3,
+        "MC_INDEXER_FAILED": 4
       }
     },
     "mc_indexer_scan": {
       "size": 4, "alignment": 4,
       "values": {
         "MC_INDEXER_SCAN_ALL": 0,
-        "MC_INDEXER_SCAN_LOCAL": 1,
         "MC_INDEXER_REBUILD": 2
       }
     },
@@ -1826,8 +1833,6 @@
   "constants": {
     "MC_CATEGORY_QUERY_DEFAULT_LIMIT": 100,
     "MC_CATEGORY_QUERY_MAX_LIMIT": 1000,
-    "MC_CONTEXT_ENABLE_LOGGING": 2,
-    "MC_CONTEXT_START_LOCAL": 4,
     "MC_EQUALIZER_BAND_COUNT": 18,
     "MC_LIBRARY_FILTER_MAX_FIELDS": 64,
     "MC_LIBRARY_FILTER_MAX_SELECTIONS": 65536,
@@ -1945,14 +1950,13 @@
     "mc_context_create": "mc_result MC_CALL(const mc_context_options*, mc_context**, mc_error**)",
     "mc_context_destroy": "mc_result MC_CALL(mc_context**)",
     "mc_context_dispatch": "mc_result MC_CALL(mc_context*)",
+    "mc_context_get_default_local_library": "mc_result MC_CALL(const mc_context*, mc_library**)",
     "mc_context_get_library": "mc_result MC_CALL(const mc_context*, mc_library**)",
     "mc_context_get_playback": "mc_result MC_CALL(const mc_context*, mc_playback**)",
     "mc_context_get_services": "mc_result MC_CALL(const mc_context*, mc_services*)",
     "mc_context_post_async": "mc_result MC_CALL(mc_context*, mc_dispatch_fn, void*)",
     "mc_context_post_sync": "mc_result MC_CALL(mc_context*, mc_dispatch_fn, void*)",
     "mc_context_read_library_status": "mc_result MC_CALL(const mc_context*, mc_library_status_fn, void*)",
-    "mc_context_reconnect_remote_library": "mc_result MC_CALL(mc_context*)",
-    "mc_context_select_library": "mc_result MC_CALL(mc_context*, mc_library_kind)",
     "mc_context_set_library": "mc_result MC_CALL(mc_context*, const mc_library*)",
     "mc_context_shutdown": "mc_result MC_CALL(mc_context*)",
     "mc_context_wait_and_dispatch": "mc_result MC_CALL(mc_context*)",
@@ -1967,13 +1971,6 @@
     "mc_event_source_destroy": "void MC_CALL(mc_event_source**)",
     "mc_event_source_publish": "mc_result MC_CALL(mc_event_source*, const void*)",
     "mc_event_source_subscribe": "mc_result MC_CALL(mc_event_source*, mc_event_fn, void*, mc_subscription**)",
-    "mc_indexer_add_path": "mc_result MC_CALL(mc_context*, const char*)",
-    "mc_indexer_cancel": "mc_result MC_CALL(mc_context*)",
-    "mc_indexer_get_state": "mc_result MC_CALL(const mc_context*, mc_indexer_state*)",
-    "mc_indexer_read_paths": "mc_result MC_CALL(const mc_context*, mc_indexer_paths_fn, void*)",
-    "mc_indexer_register_listener": "mc_result MC_CALL(mc_context*, mc_indexer_event_fn, void*, mc_subscription**)",
-    "mc_indexer_remove_path": "mc_result MC_CALL(mc_context*, const char*)",
-    "mc_indexer_schedule": "mc_result MC_CALL(mc_context*, mc_indexer_scan)",
     "mc_lastfm_complete_link_async": "mc_result MC_CALL(mc_context*, const char*, mc_online_text_fn, void*, mc_request_id*)",
     "mc_lastfm_read_account": "mc_result MC_CALL(mc_online_text_fn, void*)",
     "mc_lastfm_request_link_async": "mc_result MC_CALL(mc_context*, mc_lastfm_link_fn, void*, mc_request_id*)",
@@ -1989,6 +1986,14 @@
     "mc_library_get_related_categories_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_related_categories_query*, mc_category_page_completion_fn, void*, mc_request_id*)",
     "mc_library_get_scope": "mc_result MC_CALL(const mc_library*, mc_library_scope_snapshot**)",
     "mc_library_get_track_predicate_query_schema_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_playlist_owner*, mc_track_predicate_query_schema_fn, void*, mc_request_id*)",
+    "mc_library_indexer_add_path": "mc_result MC_CALL(mc_context*, const mc_library*, const char*)",
+    "mc_library_indexer_cancel": "mc_result MC_CALL(mc_context*, const mc_library*)",
+    "mc_library_indexer_get_state": "mc_result MC_CALL(const mc_context*, const mc_library*, mc_indexer_state*)",
+    "mc_library_indexer_read_paths": "mc_result MC_CALL(const mc_context*, const mc_library*, mc_indexer_paths_fn, void*)",
+    "mc_library_indexer_register_listener": "mc_result MC_CALL(mc_context*, const mc_library*, mc_indexer_event_fn, void*, mc_subscription**)",
+    "mc_library_indexer_remove_path": "mc_result MC_CALL(mc_context*, const mc_library*, const char*)",
+    "mc_library_indexer_schedule": "mc_result MC_CALL(mc_context*, const mc_library*, mc_indexer_scan, mc_library_completion_fn, void*, mc_request_id*)",
+    "mc_library_indexer_set_paths": "mc_result MC_CALL(mc_context*, const mc_library*, const char*const*, size_t)",
     "mc_library_is_same": "bool MC_CALL(const mc_library*, const mc_library*)",
     "mc_library_list_albums_async": "mc_result MC_CALL(mc_context*, const mc_library*, const char*, mc_album_list_completion_fn, void*, mc_request_id*)",
     "mc_library_list_category_fields_async": "mc_result MC_CALL(mc_context*, const mc_library*, mc_category_fields_completion_fn, void*, mc_request_id*)",
@@ -1998,10 +2003,10 @@
     "mc_library_move_playlist_rows_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, const size_t*, size_t, size_t, mc_playlist_write_completion_fn, void*, mc_request_id*)",
     "mc_library_open_category_async": "mc_result MC_CALL(mc_context*, const mc_library*, const char*, int64_t, mc_track_search_order, mc_track_search_completion_fn, void*, mc_request_id*)",
     "mc_library_open_directory_async": "mc_result MC_CALL(mc_context*, const mc_library*, const char*, mc_track_search_completion_fn, void*, mc_request_id*)",
-    "mc_library_open_local": "mc_result MC_CALL(const char*, mc_library_access, mc_library**)",
+    "mc_library_open_local": "mc_result MC_CALL(mc_context*, const char*, mc_library_access, mc_library**)",
     "mc_library_open_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, mc_track_search_completion_fn, void*, mc_request_id*)",
-    "mc_library_open_track_search_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_track_search*, mc_track_search_completion_fn, void*, mc_request_id*)",
     "mc_library_open_track_predicate_query_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_playlist_owner*, const mc_track_predicate_query*, mc_track_search_completion_fn, void*, mc_request_id*)",
+    "mc_library_open_track_search_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_track_search*, mc_track_search_completion_fn, void*, mc_request_id*)",
     "mc_library_query_tracks_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_track_query*, mc_track_query_completion_fn, void*, mc_request_id*)",
     "mc_library_read_smart_playlist_definition_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, mc_smart_playlist_definition_fn, void*, mc_request_id*)",
     "mc_library_read_status": "mc_result MC_CALL(const mc_library*, mc_library_status_fn, void*)",

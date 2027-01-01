@@ -2,12 +2,9 @@
 
 ## Starting point
 
-Use branch `clangen/4.0.0-multi-local-library` in both `musikcube` and
-`../musikcore-bindings`. The starting revisions are `bbc05ddfe` and
-`ff4d3d9`. Keep work local. The maintainer will say when to commit.
-Read both repositories' AGENTS.md files. The maintainer prefers small public
-interfaces, named enums including flag groups, no unnecessary friendships and
-short, sequential design discussions. This document tracks the agreed plan.
+The core API now binds local libraries to their opening context. Rebuild
+callers against the current SDK. Historical phases below describe earlier
+experiments. See the [migration guide](../musikcore-sdk-migration.md).
 [ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md) records ownership.
 [Release checks](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
 track the remaining platform work.
@@ -23,7 +20,7 @@ can also use several contexts for separate callback loops.
 
 1. **Library ownership.** Open a local
    library synchronously from any thread with a named read-only or read-write
-   mode. Pass the context when submitting work. Each independent library runs
+   mode. Pass the same context at open and submission. Each independent library runs
    database work independently. Repeated writable opens share the database
    service and worker. Each open has independent source filters. An alias
    obtained from the context shares the selected view's filters. Keep one
@@ -81,7 +78,7 @@ directly to requests on its UI context.
 
 ```c
 mc_library *view = NULL;
-mc_result status = mc_library_open_local(path, MC_LIBRARY_READ_WRITE, &view);
+mc_result status = mc_library_open_local(context, path, MC_LIBRARY_READ_WRITE, &view);
 if (status == MC_OK) {
     /* submit requests with the tab's view and the UI context. */
     mc_library_destroy(&view);
@@ -100,9 +97,9 @@ read-only views directly to queries or select them on a request-only context.
   no separate worker selection step. Empty remote pages use the existing
   completion path without creating a thread.
 - [LocalLibraryService](../../src/musikcore/library/LocalLibraryService.cpp)
-  shares a writer by file identity. A weak registration lasts through close.
+  shares a writer by file identity. Its reservation lasts through close.
   The migration and worker startup happen once per writer outside the registry
-  lock. Independent opens do disk I/O synchronously on the calling thread.
+  lock. Opens in a service-free context do disk I/O on the calling thread.
 - [Dispatcher](../../src/musikcore/runtime/Dispatcher.cpp) releases queued
   inputs promptly on cancellation. Running reads receive a stop request.
   Their completion waits for the worker to return. This lets the callback
@@ -124,7 +121,7 @@ and `2a63a01` in the bindings.
   advertises indexing.
 - Playlist listeners can follow selection or observe an explicit writer.
   Both modes deliver on the caller's dispatcher. Scope changes still notify
-  the affected view synchronously. Indexer events belong to the host context.
+  the affected view synchronously. Indexer events follow the specified local library.
 - Independent views of the same library can share IDs across filters.
   Rust IDs keep their library alive. Phase 4 defines how reconnects affect IDs.
 

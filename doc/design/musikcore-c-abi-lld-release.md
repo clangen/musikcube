@@ -115,8 +115,8 @@ also keep one configured engine for plugins, indexing and local playback.
 - [x] `mc_library_open_local()` takes a named access mode. Validate arguments
   before opening the database in `musikcore.abi.arguments`.
 - [x] `musikcore.integration.api.isolated_contexts` exercises independent
-  filters, shared writers, overlapping IDs, persisted edits, cross-context
-  reads, selection-scoped events and configured-engine coexistence. Cover
+  filters, shared writers, overlapping IDs, persisted edits, rejection of foreign
+  local views, selection-scoped events and configured-engine coexistence. Cover
   busy databases, hard links, unrecognized, malformed and newer schemas.
 - [x] `musikcore.integration.runtime.independent_library_workers` holds one
   library's worker while another completes a query on the same dispatcher.

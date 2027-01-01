@@ -81,7 +81,7 @@ namespace {
         options.track_query_default_limit = 2;
         options.track_query_max_limit = 3;
         api::Context context(options);
-        auto library = api::Library::OpenLocal(root, api::LibraryAccess::ReadOnly);
+        auto library = api::Library::OpenLocal(context, root, api::LibraryAccess::ReadOnly);
         /* Keep callback count/status beside the owned payload so a successful
            wait cannot hide duplicate delivery or a stale page from an error. */
         const auto receive = [&](mc_result result, api::TrackPage value, std::string_view message) {
@@ -137,7 +137,7 @@ namespace {
         if (!dispatch(next) || status != MC_OK || categoryPage.total != 1 || categoryPage.anchorIndex != 0 ||
             categoryPage.entries.size() != 1 || categoryPage.entries[0].key != 4 || categoryPage.entries[0].value != "1995") return false;
         const auto missingPath = std::string(root) + "/missing-library";
-        auto missing = api::Library::OpenLocal(missingPath, api::LibraryAccess::ReadOnly);
+        auto missing = api::Library::OpenLocal(context, missingPath, api::LibraryAccess::ReadOnly);
         next = calls + 1;
         missing.GetRelatedCategories(context, categoryQuery, [&](mc_result result, api::CategoryPage, std::string_view) {
             ++calls; status = result;
@@ -273,7 +273,7 @@ namespace {
         {
             return false;
         }
-        auto reopened = api::Library::OpenLocal(root, api::LibraryAccess::ReadOnly);
+        auto reopened = api::Library::OpenLocal(context, root, api::LibraryAccess::ReadOnly);
         expected = calls + 1;
         reopened.QueryTracks(context, { {}, { MC_TRACK_FIELD_TITLE }, 100, 2 }, receive);
         if (!dispatch(expected) || status != MC_OK || page.Size() != 0 || page.Total() != 2) {

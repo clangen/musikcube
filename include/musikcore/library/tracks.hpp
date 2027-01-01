@@ -166,6 +166,11 @@ namespace musik { namespace core { namespace api {
     };
 
     namespace detail {
+        inline void MC_CALL completeLibraryChange(mc_result status, const mc_error* error, void* data) {
+            const std::unique_ptr<LibraryCompletion> done(static_cast<LibraryCompletion*>(data));
+            (*done)(status, AsStringView(mc_error_get_message(error)));
+        }
+
         /* Shared C-to-C++ callback adapter. Adopt the transferred handle before
            invoking user code so normal return and exceptions release it safely. */
         template<typename Handle, typename Result, typename Completion>
@@ -251,12 +256,7 @@ namespace musik { namespace core { namespace api {
         mc_request_id SetRating(Context& context, uint32_t rating, LibraryCompletion completion) const {
             return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
                 return mc_track_set_rating_async(
-                    context.Get(), Get(), rating,
-                    [](mc_result status, const mc_error* error, void* data) {
-                        const std::unique_ptr<LibraryCompletion> done(static_cast<LibraryCompletion*>(data));
-                        (*done)(status, AsStringView(mc_error_get_message(error)));
-                    },
-                    state, request);
+                    context.Get(), Get(), rating, detail::completeLibraryChange, state, request);
             });
         }
 

@@ -8,15 +8,6 @@ namespace {
     std::atomic<bool> defaultEngineActive { false };
 }
 
-namespace musik { namespace core { namespace ffi {
-    bool ContextRuntime::Accepts(const runtime::Dispatcher& dispatcher, const library::Library& library) {
-        /* the selection can change while an earlier handle is still valid.
-        managed services retain their original queue through shutdown. */
-        const auto& service = library.Service();
-        return !service || service->AcceptsQueue(*dispatcher.Queue());
-    }
-} } }
-
 mc_result MC_CALL mc_context_get_services(const mc_context* context, mc_services* out_services) {
     if (!context || !out_services) {
         return MC_ERROR_INVALID_ARGUMENT;
@@ -52,7 +43,7 @@ mc_result MC_CALL mc_context_create(
         }
 
         const auto flags = read_option(options, &mc_context_options::flags, offsetof(mc_context_options, flags));
-        if (flags & ~(MC_CONTEXT_ENABLE_LOGGING | MC_CONTEXT_START_LOCAL)) {
+        if (flags & ~MC_CONTEXT_ENABLE_LOGGING) {
             return fail(MC_ERROR_UNSUPPORTED, "Unsupported context flags", out_error);
         }
 
@@ -70,9 +61,6 @@ mc_result MC_CALL mc_context_create(
         }
         if ((flags & MC_CONTEXT_ENABLE_LOGGING) && !services) {
             return fail(MC_ERROR_UNSUPPORTED, "Logging requires a context service", out_error);
-        }
-        if ((flags & MC_CONTEXT_START_LOCAL) && !(services & MC_SERVICE_LIBRARY)) {
-            return fail(MC_ERROR_UNSUPPORTED, "Local startup requires the library service", out_error);
         }
 
         const auto plugins = read_option(options, &mc_context_options::plugin_directory,

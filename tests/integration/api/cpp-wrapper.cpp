@@ -28,17 +28,23 @@ int main(int argc, char** argv) {
     try {
 #ifdef MUSIKCORE_TEST_PRODUCTION_RUNTIME
         CoreRuntime runtime;
+        const QueryFixture fixture {
+            .directory = argv[1],
+            .runtime = runtime,
+        };
+#else
+        const QueryFixture fixture { argv[1] };
 #endif
         const std::pair<const char*, std::function<bool()>> cases[] = {
-            { "query", [&] { return checkQuery(argv[1]); } },
-            { "search", [&] { return checkSearch(argv[1]); } },
-            { "result_windows", [&] { return checkResultWindows(argv[1]); } },
+            { "query", [&] { return checkQuery(fixture); } },
+            { "search", [&] { return checkSearch(fixture); } },
+            { "result_windows", [&] { return checkResultWindows(fixture); } },
 #ifdef MUSIKCORE_TEST_PRODUCTION_RUNTIME
             { "message_cleanup", [] { return checkMessageCleanup(); } },
             { "playback_commands", [&] { return checkPlaybackCommands(runtime); } },
-            { "remote_payloads", [] { return checkRemoteQueryPayloads(); } },
-            { "browse_reads", [&] { return checkBrowseReads(argv[1], argc == 5 ? argv[4] : nullptr); } },
-            { "selected_backend", [] { return checkSelectedBackend(); } },
+            { "remote_payloads", [&] { return checkRemoteQueryPayloads(runtime); } },
+            { "browse_reads", [&] { return checkBrowseReads(runtime, argv[1], argc == 5 ? argv[4] : nullptr); } },
+            { "selected_backend", [&] { return checkSelectedBackend(runtime); } },
 #endif
         };
 

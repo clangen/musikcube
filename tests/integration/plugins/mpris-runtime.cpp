@@ -79,7 +79,6 @@ int main() {
     }
     auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_PLAYBACK;
-    options.flags = MC_CONTEXT_START_LOCAL;
     options.wakeup = [](void* data) {
         const char byte = 1;
         ssize_t count;

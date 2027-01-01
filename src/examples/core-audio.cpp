@@ -139,7 +139,6 @@ int main(int argc, char** argv) {
         /* open the local playback service to inspect the listener's audio setup. */
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_PLAYBACK;
-        options.flags = MC_CONTEXT_START_LOCAL;
         options.plugin_directory = argv[1];
 
         api::Context context(options);

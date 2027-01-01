@@ -23,32 +23,27 @@ namespace wrapper_tests {
     static_assert(std::is_same_v<decltype(std::declval<const Context &>().Get()), const mc_context *>);
     static_assert(!std::is_invocable_v<decltype(&Context::Dispatch), const Context &>);
 
-    /* Open the same fixture through either the public standalone identity or the production library adapter. */
-    static std::shared_ptr<const Library> openLibrary(const char *directory) {
+    static_assert(std::is_invocable_v<decltype(&Library::IndexerPaths), const Library&, Context&>);
+    static_assert(!std::is_invocable_v<decltype(&Library::SetIndexerPaths),
+        const Library&, Context&, const std::vector<std::string>&>);
+
+    /* open the fixture through the public reader or the production service. */
+    static std::shared_ptr<const Library> openLibrary(Context& context, const QueryFixture& fixture) {
 #ifdef MUSIKCORE_TEST_PRODUCTION_RUNTIME
-        return OpenFixtureLibrary();
+        return fixture.runtime.OpenFixtureLibrary();
 #else
+        const auto directory = fixture.directory;
         const std::string storage = std::string(directory) + "-outside-view";
-        return std::make_shared<const Library>(Library::OpenLocal(
+        return std::make_shared<const Library>(Library::OpenLocal(context,
             std::string_view(storage).substr(0, std::string_view(directory).size()), LibraryAccess::ReadOnly));
 #endif
     }
 
     /* Retain views while replacing their pages to catch use-after-free without copying metadata strings. */
-    bool checkQuery(const char *directory) {
+    bool checkQuery(const QueryFixture& fixture) {
         using musik::core::api::Error;
 
         using musik::core::api::TrackQuery;
-
-        try {
-            Library::OpenLocal(std::string_view("a\0b", 3), LibraryAccess::ReadOnly);
-            return false;
-        }
-        catch (const Error& error) {
-            if (error.Result() != MC_ERROR_INVALID_ARGUMENT) {
-                return false;
-            }
-        }
 
         TrackPage page;
         unsigned completed = 0;
@@ -60,10 +55,12 @@ namespace wrapper_tests {
         {
             mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
             options.services = MC_SERVICE_NONE;
-            auto library = openLibrary(directory);
-            if (!library) return false;
             options.wakeup = query_test_wakeup;
             Context context(options);
+            auto library = openLibrary(context, fixture);
+            if (!library) {
+                return false;
+            }
             struct ReleaseWakeup {
                 ~ReleaseWakeup() { query_test_release_wakeup(); }
             } release;
@@ -73,6 +70,16 @@ namespace wrapper_tests {
                 independent.services = MC_SERVICE_NONE;
                 Context second(independent);
                 if (second.Dispatch() != MC_OK) {
+                    return false;
+                }
+            }
+
+            try {
+                Library::OpenLocal(context, std::string_view("a\0b", 3), LibraryAccess::ReadOnly);
+                return false;
+            }
+            catch (const Error& error) {
+                if (error.Result() != MC_ERROR_INVALID_ARGUMENT) {
                     return false;
                 }
             }
@@ -129,7 +136,7 @@ namespace wrapper_tests {
     }
 
     /* Verify ordered searches, grouping, projected reads, and track identities through the wrapper. */
-    bool checkSearch(const char *directory) {
+    bool checkSearch(const QueryFixture& fixture) {
         using musik::core::api::Error;
 
         using musik::core::api::TrackQuery;
@@ -141,11 +148,13 @@ namespace wrapper_tests {
         mc_result result = MC_ERROR_INTERNAL;
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_NONE;
-        auto library = openLibrary(directory);
-        if (!library) return false;
         options.wakeup = query_test_wakeup;
         options.track_query_max_limit = 1;
         Context context(options);
+        auto library = openLibrary(context, fixture);
+        if (!library) {
+            return false;
+        }
 
         const auto search = [&](std::string_view text, size_t offset = 0) {
             const auto current = ++generation;
@@ -198,7 +207,7 @@ namespace wrapper_tests {
 
     /* Move/invalidate viewports while reads are pending so stale callbacks cannot repopulate the wrong
        window. */
-    bool checkResultWindows(const char *directory) {
+    bool checkResultWindows(const QueryFixture& fixture) {
         using namespace musik::core::api;
         static_assert(!std::is_copy_constructible_v<TrackList>);
         static_assert(std::is_nothrow_move_constructible_v<TrackList>);
@@ -207,11 +216,13 @@ namespace wrapper_tests {
         TrackPage page;
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_NONE;
-        auto library = openLibrary(directory);
-        if (!library) return false;
         options.wakeup = query_test_wakeup;
         options.track_query_max_limit = 2;
         Context context(options);
+        auto library = openLibrary(context, fixture);
+        if (!library) {
+            return false;
+        }
         auto wakes = query_test_wakeup_count();
         const auto dispatch = [&] {
             return query_test_wait_for_wakeup(++wakes) && context.Dispatch() == MC_OK;
@@ -260,7 +271,7 @@ namespace wrapper_tests {
             !reordered.CachedTrack(2, { MC_TRACK_FIELD_TITLE }) ||
             reordered.CachedTrack(3, { MC_TRACK_FIELD_TITLE }) ||
             reordered.CachedTrack(0, { "unread-field" })) return false;
-        auto otherLibrary = Library::OpenLocal(directory, LibraryAccess::ReadOnly);
+        auto otherLibrary = Library::OpenLocal(context, fixture.directory, LibraryAccess::ReadOnly);
         auto isolated = otherLibrary.MakeTrackList(reorderedIds, 3);
         if (isolated.CachedTrack(0, { MC_TRACK_FIELD_TITLE })) return false;
         mc_track_page* invalid = nullptr;

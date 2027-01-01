@@ -402,7 +402,7 @@ namespace {
     constexpr char fixturePassword[] = " transcode:fixture ";
     constexpr char fixtureBasic[] = "ZGVmYXVsdDogdHJhbnNjb2RlOmZpeHR1cmUg";
 
-    bool configureLoopbackAudio(Context& context, std::string_view format, bool synchronous, bool noTranscodeCache) {
+    bool configureLoopbackAudio(Context& context, bool synchronous, bool noTranscodeCache) {
         auto configuration = ReadServerConfiguration(context);
         if (!configuration) {
             return false;
@@ -426,21 +426,7 @@ namespace {
         metadata.close();
         audio.close();
 
-        auto settings = Settings { MC_SETTINGS_APPLICATION };
-        if (ConfigureServer(context, *configuration) != MC_OK) {
-            return false;
-        }
-        settings.Write({
-            Setting(MC_SETTING_KEY_REMOTE_LIBRARY_HOSTNAME, "127.0.0.1"),
-            Setting(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_PORT, static_cast<int32_t>(configuration->metadataPort)),
-            Setting(MC_SETTING_KEY_REMOTE_LIBRARY_HTTP_PORT, static_cast<int32_t>(configuration->audioPort)),
-            Setting(MC_SETTING_KEY_REMOTE_LIBRARY_PASSWORD, configuration->password),
-            Setting(MC_SETTING_KEY_REMOTE_LIBRARY_VIEWED, true),
-            Setting(MC_SETTING_KEY_REMOTE_LIBRARY_TRANSCODER_ENABLED, !format.empty()),
-            Setting(MC_SETTING_KEY_REMOTE_LIBRARY_TRANSCODER_BITRATE, format.empty() ? 0 : 128),
-            Setting(MC_SETTING_KEY_REMOTE_LIBRARY_TRANSCODER_FORMAT, format)
-        });
-        return true;
+        return ConfigureServer(context, *configuration) == MC_OK;
     }
 
     /* issue a real authenticated HTTP/1.0 request. closing the connection marks
@@ -1704,12 +1690,28 @@ namespace {
         std::string_view format, bool rangeFallback)
     {
         const auto localLibrary = context.GetLibrary();
-        if (context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK ||
-            !waitFor(context, host, [&] { return context.GetLibraryStatus().state == MC_LIBRARY_CONNECTED; }))
-        {
+        const auto configuration = ReadServerConfiguration(context);
+        if (!configuration || !localLibrary) {
+            return false;
+        }
+        auto endpoint = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
+        endpoint.host = "127.0.0.1";
+        endpoint.password = fixturePassword;
+        endpoint.websocket_port = configuration->metadataPort;
+        endpoint.http_port = configuration->audioPort;
+        if (!format.empty()) {
+            endpoint.transcode_mode = MC_REMOTE_TRANSCODE_ALWAYS;
+            endpoint.transcoder_bitrate_kbps = 128;
+            endpoint.transcoder_format = format == "flac" ? MC_REMOTE_TRANSCODER_FLAC : MC_REMOTE_TRANSCODER_MP3;
+        }
+        RemoteSession session(endpoint);
+        const auto login = session.Connect(context, [](mc_result, mc_remote_state, std::string_view) {});
+        if (context.Wait(login) != MC_OK || session.State() != MC_REMOTE_CONNECTED) {
             std::fputs("Could not connect to the local server plugin\n", stderr);
             return false;
         }
+        const auto remote = session.OpenLibrary();
+        context.SetLibrary(remote);
 
         /* the existing handle follows the selected destination. the loopback
         server still controls its own engine even while its UI targets itself. */
@@ -1806,13 +1808,15 @@ namespace {
 
         if (format.empty()) {
             const auto streaming = playback.Queue();
-            if (!streaming || context.SelectLibrary(MC_LIBRARY_LOCAL) != MC_OK ||
+            context.SetLibrary(*localLibrary);
+            if (!streaming ||
                 !waitForAudiblePlayback(context, host, playback, output) ||
-                !playback.Queue()->SameEntries(*streaming) || context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK)
+                !playback.Queue()->SameEntries(*streaming))
             {
                 std::fputs("Switching browsing views interrupted remote audio\n", stderr);
                 return false;
             }
+            context.SetLibrary(remote);
             /* the file is remote, but the local output still plays it. pause
             before paging so the later server reload must leave it prepared. */
             if (!checkLocalControl(host, playback, output, "pause remote track before queue paging",
@@ -2152,7 +2156,8 @@ namespace {
         }
 
         mc_indexer_state scannerState = MC_INDEXER_IDLE;
-        const auto scannerStatus = mc_indexer_get_state(context.Get(), &scannerState);
+        auto defaultLibrary = context.GetDefaultLocalLibrary();
+        const auto scannerStatus = mc_library_indexer_get_state(context.Get(), defaultLibrary.Get(), &scannerState);
         if (scannerStatus != ((context.Services() & MC_SERVICE_INDEXER) ? MC_OK : MC_ERROR_UNSUPPORTED)) {
             std::fputs("Indexer availability did not match the selected services\n", stderr);
             return false;
@@ -2163,22 +2168,23 @@ namespace {
         }
 
         const auto scheduled = CallFromTestWorker(context.Get(), [&] {
-            return Indexer(context).Schedule(MC_INDEXER_SCAN_LOCAL);
+            return defaultLibrary.ScheduleScan(context, MC_INDEXER_SCAN_ALL);
         });
         if (scheduled != scannerStatus) {
             std::fputs("Worker scheduling returned the wrong indexer status\n", stderr);
             return false;
         }
 
+        uint16_t metadataPort = 0;
         if (remoteAudio) {
+            const auto original = ReadServerConfiguration(context);
+            if (!original) {
+                return false;
+            }
+            metadataPort = original->metadataPort;
             if (format.empty()) {
                 /* a failed restart keeps the new settings and stops the old
                 listener; callers can correct the port and restart it. */
-                const auto original = ReadServerConfiguration(context);
-                if (!original) {
-                    std::fputs("Could not read server settings before reload failure check\n", stderr);
-                    return false;
-                }
                 asio::io_context sockets;
                 using Tcp = asio::ip::tcp;
                 Tcp::acceptor occupied(sockets);
@@ -2277,18 +2283,17 @@ namespace {
         finished.store(true);
         configure.get();
         if (!valid || shutdown != MC_OK || playback.Control(MC_PLAYBACK_STOP) == MC_OK ||
-            Indexer(context).Schedule(MC_INDEXER_SCAN_LOCAL) != MC_ERROR_BUSY)
+            defaultLibrary.ScheduleScan(context, MC_INDEXER_SCAN_ALL) != MC_ERROR_BUSY)
         {
             std::fputs("Shut-down runtime still admitted work\n", stderr);
             return false;
         }
 
         if (remoteAudio) {
-            const auto port = Settings { MC_SETTINGS_APPLICATION }.GetInt(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_PORT);
             asio::io_context sockets;
             asio::ip::tcp::socket socket(sockets);
             asio::error_code error;
-            socket.connect({ asio::ip::address_v4::loopback(), static_cast<uint16_t>(port) }, error);
+            socket.connect({ asio::ip::address_v4::loopback(), metadataPort }, error);
             if (error != asio::error::connection_refused) {
                 std::fputs("Disabled server still listened after shutdown\n", stderr);
                 return false;
@@ -2359,7 +2364,7 @@ int main(int argc, char** argv) {
             std::fputs("Server plugin settings did not round trip\n", stderr);
             return 1;
         }
-        if (remoteAudio && !configureLoopbackAudio(plugins, transcodeFormat, synchronous, noTranscodeCache)) {
+        if (remoteAudio && !configureLoopbackAudio(plugins, synchronous, noTranscodeCache)) {
             std::fputs("Could not configure the loopback server\n", stderr);
             return 1;
         }

@@ -14,16 +14,33 @@
  *
  * @section library_tabs Browsing several libraries
  *
- * Open a local library with mc_library_open_local(). Use MC_LIBRARY_READ_ONLY
- * for inspection or MC_LIBRARY_READ_WRITE for edits. Opening is synchronous.
- * A worker can open a database and pass the handle to the UI thread.
+ * MC_SERVICE_LIBRARY selects the default local library at startup.
+ * mc_context_get_default_local_library() returns a handle to that same view
+ * and its filters, even after you select another tab. mc_context_get_library()
+ * returns a handle to the currently selected view. When a tab closes, release
+ * its handle with mc_library_destroy(). Other handles, selections, results
+ * and requests can keep the view alive.
  *
- * Pass the same context to requests for different libraries to deliver their
- * callbacks on one dispatcher. Keep callbacks short so other tabs can update.
- * Use mc_context_set_library() to select the default view for requests.
- * Explicit library requests keep their own target. Read a tab's capabilities
- * with mc_library_read_status(). Check the connection state separately.
- * Use mc_library_is_same() before sharing IDs across views.
+ * To open another view, pass the context to mc_library_open_local(). Each open
+ * has independent filters and leaves the selection unchanged. Use the opening
+ * context for requests on that view and its results. Use MC_LIBRARY_READ_ONLY
+ * for inspection. The first read opens the database. MC_LIBRARY_READ_WRITE
+ * opens or creates it synchronously and can run migrations. With services
+ * enabled, writable opens run on the context dispatcher. With MC_SERVICE_NONE,
+ * they run on the calling thread.
+ *
+ * Writable views of the same file share a writer and, with MC_SERVICE_INDEXER,
+ * an indexer. The context keeps the writer until shutdown. A second context
+ * trying to open that file for writing receives MC_ERROR_BUSY.
+ * Use mc_library_is_same() before sharing IDs across
+ * views. Read a tab's capabilities with mc_library_read_status() and check
+ * the connection state separately.
+ *
+ * Select a tab with mc_context_set_library(). Requests that specify a library
+ * keep their own target. For a scan, pass the writable view and its context
+ * to mc_library_indexer_schedule(). Pass a completion and request ID slot to
+ * follow just that request. Use mc_library_indexer_register_listener() to
+ * follow all scans of the library, including scans triggered by path changes.
  *
  * Pass a view to mc_playlist_register_listener() to receive its playlist
  * changes while another tab is selected. Pass NULL to follow the selection.
@@ -38,10 +55,6 @@
  * Entries become available as their libraries open or reconnect.
  * Keep a remote session alive while streaming.
  *
- * Each open has independent browsing filters. mc_context_get_library() retains
- * the selected view, including its filters. When a tab closes, release its
- * handle. Other handles, selections, results and requests can keep it alive.
- *
  * Use MC_SERVICE_NONE for a dispatcher without configured services. One context
  * may run the configured engine with plugins, indexing and local playback.
  * Any nonzero service selection reserves the engine until mc_context_destroy(),
@@ -49,11 +62,13 @@
  * equalizer, visualizer and output operations. Other contexts can still open
  * libraries and control explicitly selected remote playback services.
  *
- * For each server, keep its mc_remote_session alive and open its library with
- * mc_remote_session_open_library() after connecting. A reconnect to the same
- * database preserves each view's filters, playlist IDs, track references and
- * track lists. Open a new view if the database changes. The session never
- * replays interrupted requests.
+ * Create a separate session for each server with mc_remote_session_create().
+ * Once mc_remote_session_connect_async() reports a successful connection,
+ * call mc_remote_session_open_library(). A reconnect to the same database
+ * preserves each view's filters, playlist IDs, track references and track
+ * lists. Open a new view if the database changes. The session never replays
+ * interrupted requests. Release it with mc_remote_session_destroy() when
+ * you finish using the server.
  *
  * @section request_lifetime Request lifetime
  *
@@ -70,6 +85,11 @@
  * WaitAndDispatch() for one pass. PostAsync() queues a callable there. PostSync() waits for
  * the callable's result and runs it directly if already on the dispatcher thread.
  * Close the context on that thread while its callback data is still alive.
+ *
+ * Use Context::GetDefaultLocalLibrary() to access the startup view or
+ * Library::OpenLocal() to open an independent view. Pass the opening context
+ * to Library::ScheduleScan() and use Context::Wait() to deliver its completion.
+ * The completion reports whether the scan succeeded.
  */
 
 /** @defgroup c_events Events and subscriptions
@@ -88,8 +108,9 @@
  * Each listener receives a read-only event pointer. Check the type before
  * reading the payload union. Ignore unknown types. For MC_LIBRARY_CHANGED,
  * read `event->payload.selection_changed`. For MC_INDEXER_PROGRESS, read
- * `event->payload.updates`. The struct_size field gives the byte count of the
- * entire event. Several payloads can occupy the same space.
+ * `event->payload.updates`. For MC_INDEXER_FAILED, read `event->payload.result`.
+ * The struct_size field gives the byte count of the entire event. Several
+ * payloads can occupy the same space.
  *
  * Playback, queue and equalizer events currently carry only a change kind.
  * Read the updated state as needed. Leave the reserved payload untouched.
@@ -102,7 +123,7 @@
  * | --- | --- | --- |
  * | Library selection or connection status | mc_library_register_listener() | mc_library_event |
  * | Changes to playlists | mc_playlist_register_listener() | mc_playlist_event |
- * | Scan progress and completion | mc_indexer_register_listener() | mc_indexer_event |
+ * | Scan progress and completion | mc_library_indexer_register_listener() | mc_indexer_event |
  * | Equalizer settings | mc_equalizer_register_listener() | mc_equalizer_event |
  * | A remote session's connection state | mc_remote_session_register_listener() | mc_remote_session_event |
  * | A standalone player | mc_player_register_listener() | mc_player_event |

@@ -10,7 +10,7 @@ namespace {
        Collect them under the context lock, then release it so callbacks can
        call back into the SDK. */
     struct ServiceEvents {
-        decltype(mc_context::indexer.events) indexer;
+        decltype(mc_context::indexerEvents) indexer;
         decltype(mc_context::playlists.events) playlists;
         decltype(mc_context::libraryState.events) library;
         decltype(mc_context::equalizer.pending) equalizer;
@@ -19,7 +19,7 @@ namespace {
             std::lock_guard lock(context.mutex);
             auto& notifications = context.notificationBatch;
             notifications.splice(notifications.end(), context.notifications);
-            indexer.swap(context.indexer.events);
+            indexer.swap(context.indexerEvents);
             playlists.swap(context.playlists.events);
             library.swap(context.libraryState.events);
             equalizer = std::exchange(context.equalizer.pending, {});
@@ -194,6 +194,9 @@ mc_result MC_CALL mc_context_shutdown(mc_context* context) {
             }
             if (context->runtime) {
                 context->runtime->Stop();
+            }
+            else {
+                context->localLibraries.Shutdown(nullptr);
             }
             ServiceEvents events;
             events.Collect(*context);

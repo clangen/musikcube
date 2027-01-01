@@ -279,6 +279,9 @@ namespace musik { namespace core { namespace api {
          */
         std::optional<Library> GetLibrary() const;
 
+        /** Get the default local view even while browsing another library. @thread_any */
+        Library GetDefaultLocalLibrary() const;
+
         /** Follow playlist changes on the selected library. Keep the listener alive. @thread_any */
         [[nodiscard]] Listener RegisterPlaylistListener(std::function<void(const mc_playlist_event&)> callback) {
             return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
@@ -354,16 +357,6 @@ namespace musik { namespace core { namespace api {
         }
 
         /**
-         * Select a library configured by the host.
-         * @thread_any
-         */
-        mc_result SelectLibrary(mc_library_kind kind) { return mc_context_select_library(this->context, kind); }
-        /**
-         * Reconnect to the host’s configured remote library.
-         * @thread_any
-         */
-        mc_result ReconnectRemoteLibrary() { return mc_context_reconnect_remote_library(this->context); }
-        /**
          * Return a copy of the selected library’s status and connection details.
          * @thread_any
          */
@@ -379,7 +372,7 @@ namespace musik { namespace core { namespace api {
         }
 
         /**
-         * Select local playback or control the attached or configured server.
+         * Select local playback or control the selected remote library.
          *
          * @thread_any
          * @ingroup cpp_playback

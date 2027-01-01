@@ -33,7 +33,7 @@ namespace {
         bool found = false;
         bool listed = false;
         Context context(options());
-        context.SetLibrary(Library::OpenLocal(directory, LibraryAccess::ReadWrite));
+        context.SetLibrary(Library::OpenLocal(context, directory, LibraryAccess::ReadWrite));
         auto read = track(context).Read(
             context, { MC_TRACK_FIELD_RATING }, [&](mc_result result, TrackPage page, std::string_view) {
                 found = result == MC_OK && page.Track(0).Rating() == rating;
@@ -66,7 +66,7 @@ namespace {
 
         Context context(options());
         mc_library* handle = nullptr;
-        const auto status = mc_library_open_local(utf8(directory).c_str(), MC_LIBRARY_READ_WRITE, &handle);
+        const auto status = mc_library_open_local(context.Get(), utf8(directory).c_str(), MC_LIBRARY_READ_WRITE, &handle);
         require(status == MC_ERROR_UNSUPPORTED && !handle, "unrecognized or newer database accepted");
         require(sqlite3_open(filename.c_str(), &database) == SQLITE_OK, "could not inspect rejected database");
         bool preserved = false;
@@ -75,17 +75,17 @@ namespace {
             return 0;
         }, &preserved, nullptr);
         require(sqlite3_close(database) == SQLITE_OK && checked == SQLITE_OK && preserved, "rejected database changed");
-        context.SetLibrary(Library::OpenLocal(utf8(directory / "retry"), LibraryAccess::ReadWrite));
+        context.SetLibrary(Library::OpenLocal(context, utf8(directory / "retry"), LibraryAccess::ReadWrite));
     }
 
     void sharedWriter(const fs::path& root) {
         Context context(options());
         const auto path = root / "reopen";
-        auto original = Library::OpenLocal(utf8(path), LibraryAccess::ReadWrite);
+        auto original = Library::OpenLocal(context, utf8(path), LibraryAccess::ReadWrite);
         require(!context.GetLibrary(), "opening unexpectedly selected the writer");
         context.SetLibrary(original);
         auto other = std::async(std::launch::async, [&] {
-            return Library::OpenLocal(utf8(path / "."), LibraryAccess::ReadWrite);
+            return Library::OpenLocal(context, utf8(path / "."), LibraryAccess::ReadWrite);
         }).get();
         original.SelectSources({});
         require(context.GetLibrary()->GetScope().Get()->sources && !other.GetScope().Get()->sources,
@@ -99,14 +99,12 @@ namespace {
         alias->ClearScope();
         require(!original.GetScope().Get()->sources, "alias did not clear the selected view's filter");
 
-        /* finish the write on another dispatcher before adding more listeners. */
-        Context editor(options());
         require(context.Dispatch() == MC_OK, "could not bind the dispatcher");
         int early = 0;
         int late = 0;
         auto before = context.RegisterPlaylistListener([&](const mc_playlist_event&) { ++early; });
-        auto write = other.SavePlaylistByIds(editor, 0, "early", {}, [](mc_result, int64_t, std::string_view) {});
-        require(editor.Wait(write) == MC_OK, "writer did not finish");
+        auto write = other.SavePlaylistByIds(context, 0, "early", {}, [](mc_result, int64_t, std::string_view) {});
+        require(context.Wait(write) == MC_OK, "writer did not finish");
         auto after = context.RegisterPlaylistListener([&](const mc_playlist_event&) { ++late; });
         auto pinned = original.RegisterPlaylistListener(context, [&](const mc_playlist_event&) { ++late; });
         require(context.Dispatch() == MC_OK && early == 1 && late == 0, "late listener received an old playlist event");
@@ -132,7 +130,7 @@ namespace {
                 ready.get_future().wait();
                 start.set_value();
             }
-            context.SetLibrary(Library::OpenLocal(path, LibraryAccess::ReadWrite));
+            context.SetLibrary(Library::OpenLocal(context, path, LibraryAccess::ReadWrite));
         };
         auto existing = std::async(std::launch::async, open, first, true);
         auto fresh = std::async(std::launch::async, open, utf8(root / "fresh"), false);
@@ -144,10 +142,8 @@ namespace {
         int events = 0;
         bool saved = false;
         Context context(options());
-        const auto writer = Library::OpenLocal(first, LibraryAccess::ReadWrite);
+        const auto writer = Library::OpenLocal(context, first, LibraryAccess::ReadWrite);
         require(context.Dispatch() == MC_OK, "could not bind listener context");
-        /* keep the UI idle until every listener's event has been queued. */
-        Context editor(options());
         constexpr int listenerCount = 80;
         int background = 0;
         std::vector<Listener> pinned;
@@ -158,7 +154,7 @@ namespace {
                 }
             }));
         }
-        const auto reader = Library::OpenLocal(second, LibraryAccess::ReadOnly);
+        const auto reader = Library::OpenLocal(context, second, LibraryAccess::ReadOnly);
         context.SetLibrary(reader);
         require(!reader.SameLibrary(writer) && reader.GetStatus().capabilities == MC_LIBRARY_CAPABILITY_READ &&
             context.GetLibraryStatus().capabilities == MC_LIBRARY_CAPABILITY_READ, "reader advertised edits");
@@ -170,10 +166,10 @@ namespace {
             ++events;
         });
         auto request = writer.SavePlaylistByIds(
-            editor, 0, "unselected", { trackId }, [&](mc_result status, int64_t, std::string_view) {
+            context, 0, "unselected", { trackId }, [&](mc_result status, int64_t, std::string_view) {
                 saved = status == MC_OK;
             });
-        require(editor.Wait(request) == MC_OK && saved && context.Dispatch() == MC_OK && !events,
+        require(context.Wait(request) == MC_OK && saved && context.Dispatch() == MC_OK && !events,
             "unselected writer notified the selected library");
         require(background == listenerCount, "background listener missed its writer's change");
     }
@@ -183,7 +179,7 @@ namespace {
         const auto alias = root / "alias";
         fs::create_directory_symlink(fs::u8path(first), alias);
         Context context(options());
-        context.SetLibrary(Library::OpenLocal(utf8(alias), LibraryAccess::ReadWrite));
+        context.SetLibrary(Library::OpenLocal(context, utf8(alias), LibraryAccess::ReadWrite));
         auto original = track(context);
         fs::remove(alias);
         fs::create_directory_symlink(fs::u8path(second), alias);
@@ -193,7 +189,7 @@ namespace {
                 readOriginal = result == MC_OK && page.Track(0).Rating() == 2;
             });
         require(context.Wait(request) == MC_OK && readOriginal, "reader followed a changed symlink");
-        auto reopened = Library::OpenLocal(first, LibraryAccess::ReadWrite);
+        auto reopened = Library::OpenLocal(context, first, LibraryAccess::ReadWrite);
         bool shared = false;
         const auto read = reopened.MakeTrackList(&trackId, 1).Ref(0).Read(
             context, { MC_TRACK_FIELD_RATING }, [&](mc_result result, TrackPage page, std::string_view) {
@@ -209,23 +205,24 @@ namespace {
         int leftEvents = 0;
         int rightEvents = 0;
         bool found = false;
+        bool unexpectedRead = false;
         Context a(options());
         Context b(options());
         mc_library* invalid = nullptr;
-        require(mc_library_open_local("", MC_LIBRARY_READ_WRITE, &invalid) == MC_ERROR_INVALID_ARGUMENT && !invalid,
+        require(mc_library_open_local(a.Get(), "", MC_LIBRARY_READ_WRITE, &invalid) == MC_ERROR_INVALID_ARGUMENT && !invalid,
             "empty directory accepted");
-        require(mc_library_open_local("\xFF", MC_LIBRARY_READ_WRITE, &invalid) == MC_ERROR_INVALID_ARGUMENT && !invalid,
+        require(mc_library_open_local(a.Get(), "\xFF", MC_LIBRARY_READ_WRITE, &invalid) == MC_ERROR_INVALID_ARGUMENT && !invalid,
             "malformed UTF-8 directory accepted");
         const auto linked = fs::u8path(second).parent_path() / "linked";
         fs::create_directory(linked);
         fs::create_hard_link(fs::u8path(first) / "musik.db", linked / "musik.db");
-        require(mc_library_open_local(utf8(linked).c_str(), MC_LIBRARY_READ_WRITE, &invalid) == MC_ERROR_UNSUPPORTED && !invalid,
+        require(mc_library_open_local(a.Get(), utf8(linked).c_str(), MC_LIBRARY_READ_WRITE, &invalid) == MC_ERROR_UNSUPPORTED && !invalid,
             "writable hard link accepted");
         fs::remove(linked / "musik.db");
-        auto leftLibrary = Library::OpenLocal(first, LibraryAccess::ReadWrite);
+        auto leftLibrary = Library::OpenLocal(a, first, LibraryAccess::ReadWrite);
         require(!a.GetLibrary(), "opening a writer unexpectedly selected it");
         a.SetLibrary(leftLibrary);
-        auto rightLibrary = Library::OpenLocal(second, LibraryAccess::ReadWrite);
+        auto rightLibrary = Library::OpenLocal(b, second, LibraryAccess::ReadWrite);
         b.SetLibrary(rightLibrary);
         require(a.Dispatch() == MC_OK && b.Dispatch() == MC_OK, "could not bind dispatchers");
         auto leftListener = a.RegisterPlaylistListener([&](const mc_playlist_event&) {
@@ -238,21 +235,36 @@ namespace {
         mc_request_id rejected = 1;
         const auto ignore = [](mc_result, const mc_error*, void*) {
         };
-        /* either context can submit work for an explicit track. */
+        require(mc_track_set_rating_async(a.Get(), track(b).Get(), 4, ignore, nullptr, &rejected) ==
+            MC_ERROR_INVALID_ARGUMENT && !rejected, "foreign context accepted a rating write");
         auto rated = [&](mc_result result, std::string_view) {
             ratings += result == MC_OK;
         };
-        a.SetLibrary(Library::OpenLocal(second, LibraryAccess::ReadOnly));
+        a.SetLibrary(Library::OpenLocal(a, second, LibraryAccess::ReadOnly));
         auto left = original.SetRating(a, 2, rated);
-        auto right = track(b).SetRating(a, 4, rated);
-        require(a.Wait(left) == MC_OK && a.Wait(right) == MC_OK && ratings == 2,
-            "one dispatcher could not edit both libraries");
+        auto right = track(b).SetRating(b, 4, rated);
+        require(a.Wait(left) == MC_OK && b.Wait(right) == MC_OK && ratings == 2,
+            "owner failed to update a library");
 
         a.SetLibrary(leftLibrary);
 
         /* a separate reader can inspect the live database without acquiring a writer. */
         Context reader(options());
-        auto inspect = Library::OpenLocal(first, LibraryAccess::ReadOnly);
+        auto inspect = Library::OpenLocal(reader, first, LibraryAccess::ReadOnly);
+        require(mc_context_set_library(a.Get(), inspect.Get()) == MC_ERROR_INVALID_ARGUMENT &&
+            a.GetLibrary()->SameLibrary(leftLibrary), "foreign reader changed the selection");
+        const auto unexpected = [](mc_result, mc_track_page* page, const mc_error*, void* data) {
+            mc_track_page_destroy(&page);
+            *static_cast<bool*>(data) = true;
+        };
+        auto query = mc_track_query MC_TRACK_QUERY_DEFAULT;
+        rejected = 1;
+        require(mc_library_query_tracks_async(a.Get(), inspect.Get(), &query, unexpected, &unexpectedRead, &rejected) ==
+            MC_ERROR_INVALID_ARGUMENT && !rejected, "another context queried a live reader");
+        mc_subscription* subscription = nullptr;
+        require(mc_playlist_register_listener(b.Get(), leftLibrary.Get(), [](void*, const mc_playlist_event*) {},
+            nullptr, &subscription) == MC_ERROR_INVALID_ARGUMENT && !subscription,
+            "another context subscribed to playlist edits");
         auto readOnly = inspect.MakeTrackList(&trackId, 1).Ref(0);
         const auto read =
             readOnly.Read(reader, { MC_TRACK_FIELD_RATING }, [&](mc_result result, TrackPage page, std::string_view) {
@@ -261,6 +273,9 @@ namespace {
         require(reader.Wait(read) == MC_OK && found, "reader could not see the committed rating");
         const auto denied = mc_track_set_rating_async(reader.Get(), readOnly.Get(), 5, ignore, nullptr, &rejected);
         require(denied == MC_ERROR_UNSUPPORTED && !rejected, "read-only handle accepted a write");
+        require(reader.Close() == MC_OK && inspect.GetStatus().state == MC_LIBRARY_DISCONNECTED &&
+                mc_context_set_library(a.Get(), inspect.Get()) == MC_ERROR_INVALID_ARGUMENT,
+            "a read-only view survived its context or changed owners");
 
         auto saved = [&](mc_result result, int64_t id, std::string_view) {
             playlists += result == MC_OK && id > 0;
@@ -272,16 +287,24 @@ namespace {
         require(a.Close() == MC_OK, "first context failed to close");
         require(b.Wait(right) == MC_OK && playlists == 2, "closing first context lost the second write");
         require(b.Dispatch() == MC_OK && rightEvents == 1 && leftEvents == 1, "wrong playlist notification count");
-        b.SetLibrary(leftLibrary);
+        require(mc_context_set_library(b.Get(), leftLibrary.Get()) == MC_ERROR_INVALID_ARGUMENT,
+            "a retired library changed owners");
+        rejected = 1;
+        const char* field = MC_TRACK_FIELD_RATING;
+        require(mc_track_ref_read_async(b.Get(), original.Get(), &field, 1, unexpected, &unexpectedRead, &rejected) ==
+            MC_ERROR_INVALID_ARGUMENT && !rejected, "a retired track changed owners");
+
+        b.SetLibrary(Library::OpenLocal(b, first, LibraryAccess::ReadWrite));
         found = false;
-        const auto retained = original.Read(b, { MC_TRACK_FIELD_RATING },
+        const auto retained = track(b).Read(b, { MC_TRACK_FIELD_RATING },
             [&](mc_result result, TrackPage page, std::string_view) {
                 found = result == MC_OK && page.Track(0).Rating() == 2;
             });
-        require(b.Wait(retained) == MC_OK && found, "closing a dispatcher invalidated a retained track");
+        require(b.Wait(retained) == MC_OK && found, "reopening the writer lost a committed rating");
         b.SetLibrary(rightLibrary);
         require(b.Wait(track(b).SetRating(b, 3, rated)) == MC_OK && ratings == 3, "surviving writer failed");
         require(b.Close() == MC_OK, "second context failed to close");
+        require(!unexpectedRead, "a rejected read delivered a callback");
     }
 
     void readMixedRows(Context& context, const TrackList& tracks, const Library& local) {
@@ -324,7 +347,6 @@ namespace {
     void playbackAcrossTabs(const char* second) {
         auto config = options();
         config.services = MC_SERVICE_PLAYBACK;
-        config.flags = MC_CONTEXT_START_LOCAL;
         std::string savedUuid;
         {
             Context context(config);
@@ -332,7 +354,13 @@ namespace {
             const auto local = context.GetLibrary();
             require(playback.UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_OK, "could not queue local track");
             const auto before = playback.Queue();
-            context.SetLibrary(Library::OpenLocal(second, LibraryAccess::ReadWrite));
+            Context reader(options());
+            auto foreign = Library::OpenLocal(reader, second, LibraryAccess::ReadOnly);
+            const auto rows = foreign.MakeTrackList(&trackId, 1);
+            require(before && playback.UseTrack(rows.Ref(0), MC_PLAYBACK_TRACK_APPEND) == MC_ERROR_INVALID_ARGUMENT &&
+                playback.ReplaceQueue(rows) == MC_ERROR_INVALID_ARGUMENT && playback.Queue()->SameEntries(*before),
+                "a foreign track or result changed the play queue");
+            context.SetLibrary(Library::OpenLocal(context, second, LibraryAccess::ReadWrite));
             savedUuid = context.GetLibraryStatus().uuid;
             require(savedUuid.size() == 36 && savedUuid != local->GetStatus().uuid, "missing or duplicate UUID");
             const auto after = playback.Queue();
@@ -352,8 +380,9 @@ namespace {
                 playback.Move(*mixed, 1, 0) == MC_OK && playback.Queue()->Tracks().Ref(1).GetLibrary().SameLibrary(*local),
                 "moving a mixed row changed its library or accepted an old snapshot");
             require(playback.ClearQueue() == MC_OK &&
-                playback.UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_OK &&
-                context.SelectLibrary(MC_LIBRARY_LOCAL) == MC_OK, "could not hand the queue to the second tab");
+                playback.UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_OK,
+                "could not hand the queue to the second tab");
+            context.SetLibrary(context.GetDefaultLocalLibrary());
             require(playback.Queue()->Size() == 1, "closing a tab discarded its queue");
         }
         /* a UI sharing the profile can overwrite its entire session after the daemon exits. */
@@ -383,14 +412,15 @@ namespace {
         {
             Context context(config);
             const auto configured = context.GetLibrary();
-            const auto reopened = Library::OpenLocal(second, LibraryAccess::ReadWrite);
+            const auto reopened = Library::OpenLocal(context, second, LibraryAccess::ReadWrite);
             require(reopened.GetStatus().uuid == savedUuid, "database UUID changed on reopen");
-            context.SetLibrary(reopened);
+            /* the saved source can reopen in a background tab. */
             auto playback = context.GetPlayback();
             while (!playback.Queue()->Tracks().Id(0)) {
                 require(context.WaitAndDispatch() == MC_OK, "restore dispatch failed");
             }
             const auto restored = playback.Queue();
+            require(context.GetLibrary()->SameLibrary(*configured), "opening a saved source changed the selection");
             require(restored && restored->Size() == 1 && restored->Tracks().Ref(0).GetLibrary().SameLibrary(reopened),
                 "the matching library did not recover its queue");
             require(playback.ClearQueue() == MC_OK, "could not clear restored queue");
@@ -414,7 +444,6 @@ namespace {
     void mixedSession(const char* second) {
         auto config = options();
         config.services = MC_SERVICE_PLAYBACK;
-        config.flags = MC_CONTEXT_START_LOCAL;
         {
             Context context(config);
             require(context.GetPlayback().UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_OK,
@@ -438,7 +467,7 @@ namespace {
             require(saved && saved->Size() == 2 && playback.ClearQueue() == MC_OK,
                 "quick shutdown lost the saved queue");
             const auto local = track(context);
-            context.SetLibrary(Library::OpenLocal(second, LibraryAccess::ReadWrite));
+            context.SetLibrary(Library::OpenLocal(context, second, LibraryAccess::ReadWrite));
             const auto other = track(context);
             for (const auto* row : { &local, &other, &local, &other }) {
                 require(playback.UseTrack(*row, MC_PLAYBACK_TRACK_APPEND) == MC_OK, "could not build a mixed session");
@@ -465,7 +494,7 @@ namespace {
             Context context(config);
             auto playback = context.GetPlayback();
             const auto local = context.GetLibrary();
-            const auto other = Library::OpenLocal(second, LibraryAccess::ReadWrite);
+            const auto other = Library::OpenLocal(context, second, LibraryAccess::ReadWrite);
             context.SetLibrary(other);
             while (!playback.Queue()->Tracks().Id(0) || !playback.Queue()->Tracks().Id(1)) {
                 require(context.WaitAndDispatch() == MC_OK, "could not resume mixed library verification");
@@ -479,6 +508,130 @@ namespace {
         }
     }
 
+    void indexedLibraries(const fs::path& root, const char* first) {
+        const auto path = root / "indexed";
+        const auto clone = root / "duplicate";
+        const auto directory = utf8(path);
+        {
+            Context setup(options());
+            Library::OpenLocal(setup, directory, LibraryAccess::ReadWrite);
+        }
+        fs::create_directory(clone);
+        fs::copy_file(path / "musik.db", clone / "musik.db");
+        /* opening the duplicate would normally recreate this index. */
+        const auto copy = utf8(clone / "musik.db");
+        sqlite3* db = nullptr;
+        require(sqlite3_open(copy.c_str(), &db) == SQLITE_OK &&
+                sqlite3_exec(db, "DROP INDEX paths_index", nullptr, nullptr, nullptr) == SQLITE_OK &&
+                sqlite3_close(db) == SQLITE_OK,
+            "could not prepare duplicate database");
+
+        auto config = options();
+        config.services = MC_SERVICE_INDEXER;
+        Context context(config);
+        auto primary = context.GetDefaultLocalLibrary();
+        const auto paths = primary.IndexerPaths(context);
+        require(!paths.empty(), "expected a seeded default library");
+        auto extra = Library::OpenLocal(context, directory, LibraryAccess::ReadWrite);
+        auto alias = Library::OpenLocal(context, utf8(path / "."), LibraryAccess::ReadWrite);
+        require((extra.GetStatus().capabilities & MC_LIBRARY_CAPABILITY_INDEX) && extra.SameLibrary(alias) &&
+                !extra.SameLibrary(primary) && context.GetLibrary()->SameLibrary(primary),
+            "opening another writer changed the selection or its identity");
+
+        auto reopened = Library::OpenLocal(context, first, LibraryAccess::ReadWrite);
+        primary.SelectSources({});
+        require(primary.SameLibrary(reopened) && !reopened.GetScope().Get()->sources &&
+                context.GetLibrary()->GetScope().Get()->sources,
+            "reopening the default writer shared its filter");
+        primary.ClearScope();
+        context.SetLibrary(extra);
+        require(context.GetDefaultLocalLibrary().SameLibrary(primary), "selection changed the default library");
+        mc_library* rejected = nullptr;
+        require(mc_library_open_local(context.Get(), utf8(clone).c_str(), MC_LIBRARY_READ_WRITE, &rejected) ==
+                    MC_ERROR_BUSY &&
+                !rejected,
+            "two files claimed the same library UUID");
+        require(sqlite3_open(copy.c_str(), &db) == SQLITE_OK &&
+                sqlite3_exec(db, "CREATE INDEX paths_index ON paths(path)", nullptr, nullptr, nullptr) == SQLITE_OK &&
+                sqlite3_close(db) == SQLITE_OK,
+            "failed open committed schema changes");
+        Context other(options());
+        require(
+            mc_library_open_local(other.Get(), directory.c_str(), MC_LIBRARY_READ_WRITE, &rejected) == MC_ERROR_BUSY &&
+                !rejected,
+            "another context acquired a live writer");
+        auto reader = Library::OpenLocal(context, directory, LibraryAccess::ReadOnly);
+        require(reader.GetStatus().capabilities == MC_LIBRARY_CAPABILITY_READ &&
+                reader.ScheduleScan(context, MC_INDEXER_SCAN_ALL) == MC_ERROR_UNSUPPORTED,
+            "a read-only view gained access to the writer's indexer");
+        require(extra.ScheduleScan(other, MC_INDEXER_SCAN_ALL) == MC_ERROR_INVALID_ARGUMENT &&
+                extra.AddIndexerPath(other, paths.front()) == MC_ERROR_INVALID_ARGUMENT &&
+                extra.IndexerPaths(context).empty(),
+            "another context could schedule work or change paths");
+
+        bool leaked = false;
+        unsigned started = 0;
+        unsigned finished = 0;
+        auto unrelated = primary.RegisterIndexerListener(context, [&](const mc_indexer_event&) {
+            leaked = true;
+        });
+        auto listener = extra.RegisterIndexerListener(context, [&](const mc_indexer_event& event) {
+            started += event.type == MC_INDEXER_STARTED;
+            finished += event.type == MC_INDEXER_FINISHED;
+        });
+        require(alias.SetIndexerPaths(context, { paths.front(), "" }) == MC_ERROR_INVALID_ARGUMENT &&
+                extra.IndexerPaths(context).empty(),
+            "invalid path list partially applied");
+        require(alias.SetIndexerPaths(context, paths) == MC_OK, "could not add the media directory");
+        context.SetLibrary(primary);
+
+        /* a rebuild cannot merge with the normal scan queued by a path change.
+        unchanged edits through another view must not queue extra scans. */
+        const auto verifyScans = [&](unsigned expected) {
+            unsigned calls = 0;
+            mc_result outcome = MC_ERROR_INTERNAL;
+            const auto request =
+                extra.ScheduleScan(context, MC_INDEXER_REBUILD, [&](mc_result result, std::string_view) {
+                    ++calls;
+                    outcome = result;
+                });
+            require(request && context.Wait(request) == MC_OK && calls == 1 && outcome == MC_OK,
+                "missing or failed scan completion");
+            require(!leaked && started == expected && finished == expected,
+                "wrong scan count or event delivered to another library");
+            started = finished = 0;
+        };
+        verifyScans(2);
+        bool found = false;
+        const auto read =
+            extra.OpenTrackSearch(context, TrackSearch {}, [&](mc_result result, TrackList tracks, std::string_view) {
+                found = result == MC_OK && tracks.Size() > 0;
+            });
+        require(context.Wait(read) == MC_OK && found && context.GetLibrary()->SameLibrary(primary) &&
+                extra.IndexerPaths(context) == paths,
+            "the background library did not index its media");
+        require(extra.AddIndexerPath(context, paths.front()) == MC_OK && alias.SetIndexerPaths(context, paths) == MC_OK,
+            "reapplying paths failed");
+        verifyScans(1);
+        require(alias.SetIndexerPaths(context, {}) == MC_OK && extra.IndexerPaths(context).empty() &&
+                primary.IndexerPaths(context) == paths,
+            "removing paths crossed library boundaries");
+        verifyScans(2);
+
+        const auto uuid = extra.GetStatus().uuid;
+        require(context.Shutdown() == MC_OK && alias.ScheduleScan(context, MC_INDEXER_SCAN_ALL) == MC_ERROR_BUSY &&
+                extra.GetStatus().state == MC_LIBRARY_DISCONNECTED &&
+                reader.GetStatus().state == MC_LIBRARY_DISCONNECTED,
+            "shutdown left a local view active");
+        const auto stopped = root / "stopped";
+        require(mc_library_open_local(context.Get(), utf8(stopped).c_str(), MC_LIBRARY_READ_WRITE, &rejected) ==
+                    MC_ERROR_BUSY &&
+                !rejected && !fs::exists(stopped),
+            "a stopped context created another database");
+        require(Library::OpenLocal(other, directory, LibraryAccess::ReadWrite).GetStatus().uuid == uuid,
+            "retained views kept the writer reservation after shutdown");
+    }
+
     void configuredEngine(const char* first, const char* second) {
         bool found = false;
         bool saved = false;
@@ -486,22 +639,21 @@ namespace {
             saved = result == MC_OK;
         };
 
-        /* the default engine can outlive an independent writer and vice versa. */
+        /* shutting down one context leaves the other writer usable. */
         auto defaults = options();
         defaults.services = MC_SERVICE_LIBRARY;
-        defaults.flags = MC_CONTEXT_START_LOCAL;
         Context engine(defaults);
-        mc_library* conflict = nullptr;
-        require(mc_library_open_local(first, MC_LIBRARY_READ_WRITE, &conflict) == MC_ERROR_BUSY && !conflict,
-            "configured database admitted another writer");
         Context reader(options());
+        mc_library* conflict = nullptr;
+        require(mc_library_open_local(reader.Get(), first, MC_LIBRARY_READ_WRITE, &conflict) == MC_ERROR_BUSY && !conflict,
+            "configured database admitted another writer");
         Context tab(options());
-        tab.SetLibrary(Library::OpenLocal(second, LibraryAccess::ReadWrite));
-        const auto explicitRead = track(tab).Read(engine, { MC_TRACK_FIELD_RATING },
+        tab.SetLibrary(Library::OpenLocal(tab, second, LibraryAccess::ReadWrite));
+        const auto explicitRead = track(tab).Read(tab, { MC_TRACK_FIELD_RATING },
             [&](mc_result result, TrackPage page, std::string_view) {
                 found = result == MC_OK && page.Track(0).Rating() == 3;
             });
-        require(engine.Wait(explicitRead) == MC_OK && found, "configured dispatcher rejected an explicit view");
+        require(tab.Wait(explicitRead) == MC_OK && found, "could not read the second library");
         require(reader.Close() == MC_OK, "reader failed to close");
         mc_context* duplicate = nullptr;
         require(mc_context_create(&defaults, &duplicate, nullptr) == MC_ERROR_BUSY && !duplicate,
@@ -515,7 +667,10 @@ int main(int argc, char** argv) {
     try {
         require(argc == 3, "expected two fixture directories");
         const auto root = fs::u8path(argv[2]).parent_path();
-        Library::OpenLocal(utf8(root / "missing-version"), LibraryAccess::ReadWrite);
+        {
+            Context setup(options());
+            Library::OpenLocal(setup, utf8(root / "missing-version"), LibraryAccess::ReadWrite);
+        }
         rejectDatabase(root / "missing-version",
             "INSERT INTO tracks(id, rating) VALUES(1, 5); DELETE FROM version;",
             "SELECT 1 FROM tracks WHERE rating=5 AND NOT EXISTS (SELECT 1 FROM version)");
@@ -535,6 +690,7 @@ int main(int argc, char** argv) {
         configuredEngine(argv[1], argv[2]);
         playbackAcrossTabs(argv[2]);
         mixedSession(argv[2]);
+        indexedLibraries(root, argv[1]);
         sharedWriter(root);
         rejectDatabase(root / "future",
             "PRAGMA journal_mode=WAL; CREATE TABLE version(version INTEGER); INSERT INTO version VALUES(999);"

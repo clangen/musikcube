@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
         api::TrackPage page;
         mc_result completed = MC_ERROR_INTERNAL;
         api::Context context(options);
-        auto library = api::Library::OpenLocal(argv[1], api::LibraryAccess::ReadOnly);
+        auto library = api::Library::OpenLocal(context, argv[1], api::LibraryAccess::ReadOnly);
         /* Count latency through terminal callback delivery, not merely worker
            admission; a fast submission with stalled dispatch is not success. */
         const auto drain = [&] {

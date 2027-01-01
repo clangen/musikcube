@@ -88,7 +88,7 @@ namespace musik { namespace core { namespace ffi {
     /* read the selected library's current connection and configuration status. */
     LibraryStatus CaptureLibraryStatus(const std::shared_ptr<LibraryService>& library, bool configured);
 
-    mc_result OpenWritableLibrary(const char* directory, mc_library** out);
+    mc_result OpenWritableLibrary(mc_context& context, const char* directory, mc_library** out);
 
     /* open a consumer handle for a native library; also used by transport fixtures. */
 #if defined(__GNUC__)

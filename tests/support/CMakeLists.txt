@@ -8,7 +8,7 @@ if(TARGET musikcore_internal)
   set(core_fixture_library musikcore_internal)
 endif()
 
-add_executable(musikcube_seed_library seed-library.cpp host-wakeup.cpp)
+add_executable(musikcube_seed_library seed-library.cpp)
 file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/tests/bin/seed-library-$<CONFIG>.txt"
   CONTENT "$<TARGET_FILE:musikcube_seed_library>")
 target_compile_features(musikcube_seed_library PRIVATE cxx_std_17)

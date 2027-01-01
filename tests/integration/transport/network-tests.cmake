@@ -61,25 +61,33 @@ if(NOT WIN32)
     LABELS "integration;musikcore;transport;contract" TIMEOUT 20)
 endif()
 
-add_executable(musikcore_remote_query_transport_test "${CMAKE_CURRENT_LIST_DIR}/remote-query-transport.cpp" fixture-library.cpp)
-target_include_directories(musikcore_remote_query_transport_test PRIVATE
-  "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}" ${VENDOR_INCLUDE_DIRECTORIES})
-target_link_libraries(musikcore_remote_query_transport_test PRIVATE ${core_fixture_library} Threads::Threads)
-if(WIN32)
-  target_link_libraries(musikcore_remote_query_transport_test PRIVATE
-    musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
-endif()
+function(add_remote_transport_test target)
+  add_executable(${target} "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/remote-query-transport.cpp" fixture-library.cpp)
+  target_include_directories(${target} PRIVATE
+    "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}" ${VENDOR_INCLUDE_DIRECTORIES})
+  target_link_libraries(${target} PRIVATE ${core_fixture_library} Threads::Threads)
+  if(WIN32)
+    target_link_libraries(${target} PRIVATE
+      musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
+  endif()
+  add_dependencies(musikcube_integration_tests ${target})
+endfunction()
+
+add_remote_transport_test(musikcore_remote_query_transport_test)
+
+# only the library tabs scenario needs the terminal frontend.
 if(TARGET musikcube)
-  target_sources(musikcore_remote_query_transport_test PRIVATE
+  add_remote_transport_test(musikcube_tui_libraries_test)
+  target_sources(musikcube_tui_libraries_test PRIVATE
     "${PROJECT_SOURCE_DIR}/src/musikcube/tui/app/util/LibraryConnections.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcube/tui/app/util/LayoutSettings.cpp")
-  target_compile_definitions(musikcore_remote_query_transport_test PRIVATE MUSIKCUBE_TEST_TUI_LIBRARIES)
+  target_compile_definitions(musikcube_tui_libraries_test PRIVATE MUSIKCUBE_TEST_TUI_LIBRARIES)
   add_test(NAME musikcube.integration.tui.libraries COMMAND ${isolated_test_command}
-    "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --tui-libraries)
+    "$<TARGET_FILE:musikcube_tui_libraries_test>" --stage --tui-libraries)
   set_tests_properties(musikcube.integration.tui.libraries PROPERTIES
     LABELS "integration;musikcube;library;transport;contract" TIMEOUT 20)
 endif()
-add_dependencies(musikcube_integration_tests musikcore_remote_query_transport_test)
+
 add_test(NAME musikcore.abi.remote_query_transport COMMAND ${isolated_test_command}
   "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage)
 set_tests_properties(musikcore.abi.remote_query_transport PROPERTIES

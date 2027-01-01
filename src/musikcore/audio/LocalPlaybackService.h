@@ -226,8 +226,7 @@ namespace musik { namespace core { namespace audio {
 
         struct LibraryEvents {
             api::Subscriptions<LibraryService::ConnectionState>::Connection connection;
-            api::Subscriptions<int>::Connection indexed;
-            api::Subscriptions<int>::Connection cancelled;
+            api::Subscriptions<const mc_indexer_event&>::Connection indexed;
         };
 
         std::map<LibraryService::Shared, LibraryEvents> sourceChanges;

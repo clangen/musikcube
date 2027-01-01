@@ -55,22 +55,48 @@ not guarantee matching layouts.
   open. The restored queue can contain unavailable entries until then.
   Keep the remote session alive while streaming from that server.
 
-- Rebuild local library callers and the runtime together. The experimental
-  three-argument C function `mc_library_open_local(directory, access, &library)`
-  replaces the separate factories. Earlier experimental runtimes also used
-  this name for a two-argument function. Mixing those binaries is unsafe,
-  even though the application ABI version remains 0.3.
-- Use `MC_LIBRARY_READ_ONLY` for lazy inspection or `MC_LIBRARY_READ_WRITE`
-  for synchronous creation, migration and editing. Open on a worker thread
-  if disk access could stall the UI. Each open has independent filters.
-  Repeated writable opens share one writer. The configured engine reserves
-  its own database. Retrieve that library from its context.
-- Use `Library::OpenLocal(path, LibraryAccess::ReadWrite)` in C++,
-  `Library::open_local(path, LibraryAccess::ReadWrite)` in Rust or
-  `Library.OpenLocal(path, LibraryAccess.ReadWrite)` in .NET. Each offers
-  `ReadOnly` as well. Pass the context when submitting work. Selecting a
-  library is optional. Keep callback state alive until completion, even if
-  you close the tab first.
+- Remove `MC_CONTEXT_START_LOCAL`. A context with `MC_SERVICE_LIBRARY`
+  starts on the default local view. Retrieve it with
+  `mc_context_get_default_local_library(context, &library)` or
+  `context.GetDefaultLocalLibrary()` without changing the selection.
+  For a server, create an `mc_remote_session`, connect it with
+  `mc_remote_session_connect_async()`, then call `mc_remote_session_open_library()`.
+  Use `mc_context_set_library()` to select the resulting view if desired.
+- Add the opening context as the first argument to
+  `mc_library_open_local(context, directory, access, &library)` and
+  `Library::OpenLocal(context, path, LibraryAccess::ReadWrite)`. Rebuild callers
+  and regenerate bindings before loading the new runtime. Earlier binaries
+  call the same C symbol with fewer arguments and are unsafe to mix.
+- Use the opening context for requests on a local library and its results.
+  Read-only views open on first read. Writable opens run synchronously on the
+  context dispatcher when services are enabled. With `MC_SERVICE_NONE`, they
+  run on the calling thread. Each open has independent filters. Writable
+  views of one file share a writer until context shutdown, even after all
+  handles close. Opening the file for writing in another context returns
+  `MC_ERROR_BUSY`. Within one context, opening a different file for writing
+  with the same database UUID also returns `MC_ERROR_BUSY`.
+- Use `MC_INDEXER_SCAN_ALL` for normal scans, including path changes.
+  `MC_INDEXER_SCAN_LOCAL` has been removed. `MC_INDEXER_REBUILD` keeps its
+  existing value so the removed option cannot accidentally request a rebuild.
+- Replace context-only `mc_indexer_*` functions with `mc_library_indexer_*`
+  calls that take the owning context and writable library first. Enable
+  `MC_SERVICE_INDEXER` and check `MC_LIBRARY_CAPABILITY_INDEX`. In C++ replace
+  `musikcore/indexer.hpp` and the `Indexer` wrapper with `musikcore/library.hpp`
+  and methods on `Library`. For a batch edit use
+  `mc_library_indexer_set_paths(context, library, paths, count)` or
+  `library.SetIndexerPaths(context, paths)`. Adding, removing or replacing
+  paths queues one local scan when the set changes. Register a listener
+  before the edit to observe that scan.
+- To track one request, use
+  `mc_library_indexer_schedule(context, library, scan, completion, data, &request)`
+  or `library.ScheduleScan(context, scan, completion)`. In C pass three null
+  pointers after the scan type to omit completion. Identical pending scans can
+  share work. Each accepted request with a callback completes once. Use
+  `mc_library_indexer_cancel(context, library)` to cancel active and queued
+  scans of that library. A cancelled pending request completes with
+  `MC_ERROR_CANCELLED` without a scan event. Calling `mc_request_cancel()`
+  on an accepted, unfinished scan returns `MC_ERROR_IN_FLIGHT`. Keep callback
+  data alive through shutdown, which can report `MC_ERROR_OUTCOME_UNKNOWN`.
 - Rebuild users of `mc_library_status` for the new `capabilities` field.
   `mc_library_read_status()` reads one view. Test the bits
   `MC_LIBRARY_CAPABILITY_READ`, `MC_LIBRARY_CAPABILITY_WRITE`,
@@ -86,9 +112,6 @@ not guarantee matching layouts.
   To receive remote edits, update the server core and server plugin together
   and reopen the remote view. Older plugins can keep using the original
   playback remote table without the optional `library_changed` callback.
-- Use `mc_library_is_same()` before passing IDs between views. Rust scoped
-  IDs now accept aliases and retain their library until dropped. This can
-  keep a writer open after you release the original library handle.
 - Keep request IDs with the context that issued them. Treat them as opaque
   64-bit values. Waiting for or cancelling a request from another context
   now returns `MC_ERROR_NOT_FOUND` through the C API.
@@ -99,12 +122,12 @@ not guarantee matching layouts.
   `SetVolume()`. Pause and resume now follow toggle shuffle directly. Recompile
   against the named commands. The Android WebSocket requests still use the
   strings `pause` and `resume`.
-- All eight application listeners receive a borrowed event pointer. Check its
-  type before reading the payload union. For example, read
-  `event->payload.updates` for `MC_INDEXER_PROGRESS`. Ignore unknown tags.
-  Copy any data you need to keep before returning. The playback, play queue
-  and equalizer unions currently reserve space for future data. Read the
-  current state through the corresponding API.
+- The runtime owns each event until the listener returns. Check the type
+  before reading the payload union. Read `event->payload.updates` for
+  `MC_INDEXER_PROGRESS` and `event->payload.result` for `MC_INDEXER_FAILED`.
+  Ignore unknown tags. Copy any data you need to keep before returning.
+  The playback, play queue and equalizer unions currently reserve space for
+  future data. Read the current state through the corresponding API.
 - Include `musikcore/context.h` for application dispatch operations. Both
   application and plugin code get `mc_dispatch_fn` from `musikcore/abi.h`.
   Remove includes of `musikcore/dispatch.h`.

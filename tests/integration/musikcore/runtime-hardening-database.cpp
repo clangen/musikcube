@@ -2,7 +2,6 @@
 #include <musikcore/musikcore.hpp>
 #include "../../support/check.h"
 #include "../../support/host-wakeup.h"
-#include <musikcore/library/LibraryServices.h>
 #include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/api-impl/sdk/library-handles.h>
 #include <future>
@@ -71,7 +70,9 @@ namespace runtime_tests {
         {
             api::Context migrated(options);
             mc_indexer_state state = MC_INDEXER_IDLE;
-            if (!TEST_CHECK(mc_indexer_get_state(migrated.Get(), &state) == MC_ERROR_UNSUPPORTED)) {
+            if (!TEST_CHECK(mc_library_indexer_get_state(migrated.Get(), migrated.GetDefaultLocalLibrary().Get(), &state) ==
+                MC_ERROR_UNSUPPORTED))
+            {
                 return false;
             }
         }
@@ -119,30 +120,29 @@ namespace runtime_tests {
             return false;
         }
 
-        const std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)> event(
-            test_host_event_create(), test_host_event_destroy);
-        if (!TEST_CHECK(bool(event))) {
-            return false;
-        }
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_INDEXER;
         options.flags = MC_CONTEXT_ENABLE_LOGGING;
-        options.wakeup = test_host_event_signal;
-        options.wakeup_user_data = event.get();
-        /* The scan can finish before context creation returns. Observe the
-        queued final log to wait until the indexer has closed its transaction. */
-        bool completed = false;
-        options.log_user_data = &completed;
+        /* the startup scan can finish before we can subscribe. its completion
+        log stays queued until the host dispatches it. */
+        std::string completion;
+        options.log_user_data = &completion;
         options.log = [](void* data, mc_log_level, mc_string_view tag, mc_string_view message) {
-            if (api::AsStringView(tag) == "Indexer" && api::AsStringView(message) == "done!") {
-                *static_cast<bool*>(data) = true;
+            if (api::AsStringView(tag) == "LocalLibraryService" && api::AsStringView(message).starts_with("migration scan ")) {
+                *static_cast<std::string*>(data) = api::AsStringView(message);
             }
         };
         api::Context context(options);
-        while (!completed) {
-            if (!TEST_CHECK(test_host_event_wait(event.get())) || !TEST_CHECK(context.Dispatch() == MC_OK)) {
+        while (completion.empty()) {
+            if (!TEST_CHECK(context.WaitAndDispatch() == MC_OK)) {
                 return false;
             }
+        }
+        if (!TEST_CHECK(completion.starts_with(failCompletion || failMetadata
+                ? "migration scan pending retry"
+                : "migration scan completed")))
+        {
+            return false;
         }
         if (!TEST_CHECK(context.Shutdown() == MC_OK) ||
             !TEST_CHECK(readMigrationValue("SELECT count(*) FROM pending_migration_scan") ==
@@ -164,8 +164,7 @@ namespace runtime_tests {
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_INDEXER;
         api::Context context(options);
-        mc_indexer_state state = MC_INDEXER_IDLE;
-        return TEST_CHECK(mc_indexer_get_state(context.Get(), &state) == MC_OK && state == MC_INDEXER_STOPPED) &&
+        return TEST_CHECK(context.GetDefaultLocalLibrary().IndexerState(context) == MC_INDEXER_STOPPED) &&
             TEST_CHECK(readMigrationValue("SELECT count(*) FROM pending_migration_scan") == 0);
     }
 
@@ -173,7 +172,7 @@ namespace runtime_tests {
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_NONE;
         api::Context context(options);
-        auto writer = api::Library::OpenLocal(api::ReadPath(MC_PATH_DATA) + "/commit", api::LibraryAccess::ReadWrite);
+        auto writer = api::Library::OpenLocal(context, api::ReadPath(MC_PATH_DATA) + "/commit", api::LibraryAccess::ReadWrite);
         context.SetLibrary(writer);
         if (!TEST_CHECK(context.Dispatch() == MC_OK)) {
             return false;
@@ -311,7 +310,7 @@ namespace runtime_tests {
         const auto rootText = path.parent_path().u8string();
         const std::string root(reinterpret_cast<const char*>(rootText.data()), rootText.size());
         mc_library* raw = nullptr;
-        if (!TEST_CHECK(mc_library_open_local(root.c_str(), MC_LIBRARY_READ_ONLY, &raw) == MC_OK)) {
+        if (!TEST_CHECK(mc_library_open_local(context.Get(), root.c_str(), MC_LIBRARY_READ_ONLY, &raw) == MC_OK)) {
             return false;
         }
         api::Library library(raw);
@@ -351,8 +350,8 @@ namespace runtime_tests {
         api::Context context(options);
         const auto first = api::ReadPath(MC_PATH_DATA) + "/first";
         const auto second = api::ReadPath(MC_PATH_DATA) + "/second";
-        api::Library::OpenLocal(first, api::LibraryAccess::ReadWrite);
-        api::Library::OpenLocal(second, api::LibraryAccess::ReadWrite);
+        api::Library::OpenLocal(context, first, api::LibraryAccess::ReadWrite);
+        api::Library::OpenLocal(context, second, api::LibraryAccess::ReadWrite);
 
         for (const auto access : { api::LibraryAccess::ReadOnly, api::LibraryAccess::ReadWrite }) {
             std::promise<void> entered;
@@ -361,7 +360,7 @@ namespace runtime_tests {
             bool secondDone = false;
             mc_request_id held = 0;
             {
-                auto library = api::Library::OpenLocal(first, access);
+                auto library = api::Library::OpenLocal(context, first, access);
                 /* hold the first library before its query starts. ctest bounds
                 the process if the second library queues behind the first. */
                 auto& worker = library.Get()->instance->Dispatcher();
@@ -379,7 +378,7 @@ namespace runtime_tests {
             }
 
             /* both requests outlive the handles that started them. */
-            const auto ready = api::Library::OpenLocal(second, access).QueryTracks(
+            const auto ready = api::Library::OpenLocal(context, second, access).QueryTracks(
                 context, {}, [&](mc_result status, api::TrackPage, std::string_view) {
                     secondDone = status == MC_OK;
                 });
@@ -414,7 +413,7 @@ namespace runtime_tests {
         options.services = MC_SERVICE_NONE;
         std::optional<mc_result> status;
         api::Context context(options);
-        auto library = api::Library::OpenLocal(directory, api::LibraryAccess::ReadOnly);
+        auto library = api::Library::OpenLocal(context, directory, api::LibraryAccess::ReadOnly);
         library.QueryTracks(context, {}, [&](mc_result result, api::TrackPage, std::string_view) {
             status = result;
         });
@@ -432,7 +431,13 @@ namespace runtime_tests {
         /* both connections must use the same SQLite runtime so the test
         exercises contention even on systems with process-wide file locks. */
         const auto locked = api::ReadPath(MC_PATH_DATA) + "/locked";
-        api::Library::OpenLocal(locked, api::LibraryAccess::ReadWrite);
+        auto minimal = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
+        minimal.services = MC_SERVICE_NONE;
+        {
+            api::Context setup(minimal);
+            api::Library::OpenLocal(setup, locked, api::LibraryAccess::ReadWrite);
+        }
+        api::Context retry(minimal);
         {
             db::Connection blocker;
             if (!TEST_CHECK(blocker.Open(locked + "/musik.db") == db::Okay) ||
@@ -441,12 +446,12 @@ namespace runtime_tests {
                 return false;
             }
             mc_library* writer = nullptr;
-            const auto status = mc_library_open_local(locked.c_str(), MC_LIBRARY_READ_WRITE, &writer);
+            const auto status = mc_library_open_local(retry.Get(), locked.c_str(), MC_LIBRARY_READ_WRITE, &writer);
             if (!TEST_CHECK(status == MC_ERROR_BUSY && !writer)) {
                 return false;
             }
         }
-        api::Library::OpenLocal(locked, api::LibraryAccess::ReadWrite);
+        api::Library::OpenLocal(retry, locked, api::LibraryAccess::ReadWrite);
 
         const auto filename = std::filesystem::u8path(api::ReadPath(MC_PATH_DATA)) / "1" / "musik.db";
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
@@ -482,7 +487,6 @@ namespace runtime_tests {
         {
             mc_context_options seed = MC_CONTEXT_OPTIONS_DEFAULT;
             seed.services = MC_SERVICE_LIBRARY;
-            seed.flags = MC_CONTEXT_START_LOCAL;
             api::Context original(seed);
         }
         {

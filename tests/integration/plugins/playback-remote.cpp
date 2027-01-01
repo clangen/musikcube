@@ -67,7 +67,6 @@ int main(int argc, char** argv) {
         setenv("MUSIKCORE_TEST_REMOTE_STARTFAIL_READ_FD", readFd.c_str(), 1);
         setenv("MUSIKCORE_TEST_REMOTE_STARTFAIL_WAKE_FD", writeFd.c_str(), 1);
         options.services = MC_SERVICE_PLAYBACK;
-        options.flags = MC_CONTEXT_START_LOCAL;
         std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)> startupWakeup(
             test_host_event_create(), test_host_event_destroy);
         require(bool(startupWakeup), "create startup wakeup");
@@ -97,7 +96,6 @@ int main(int argc, char** argv) {
         setenv("MUSIKCORE_TEST_REMOTE_JOIN", "1", 1);
 #endif
         options.services = MC_SERVICE_PLAYBACK;
-        options.flags = MC_CONTEXT_START_LOCAL;
         std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)> wake(test_host_event_create(), test_host_event_destroy);
         options.wakeup = test_host_event_signal;
         options.wakeup_user_data = wake.get();
@@ -121,7 +119,6 @@ int main(int argc, char** argv) {
         setenv("MUSIKCORE_TEST_REMOTE_RELOAD", "1", 1);
 #endif
         options.services = MC_SERVICE_PLAYBACK;
-        options.flags = MC_CONTEXT_START_LOCAL;
         musik::core::api::Context context(options);
         /* only the host can reload plugins. restart the peer inside an SDK
         callback while its original startup post is still queued. */
@@ -161,7 +158,6 @@ int main(int argc, char** argv) {
         setenv("MUSIKCORE_TEST_REMOTE_WRITE_FD", writeFd.c_str(), 1);
 #endif
         options.services = MC_SERVICE_PLAYBACK;
-        options.flags = MC_CONTEXT_START_LOCAL;
         musik::core::api::Context both(options);
         require(both.Close() == MC_OK, "close both remotes");
         std::ifstream input(path);
@@ -190,7 +186,6 @@ int main(int argc, char** argv) {
         setenv(throwStart ? "MUSIKCORE_TEST_REMOTE_THROW_START" : "MUSIKCORE_TEST_REMOTE_THROW", "1", 1);
 #endif
         options.services = MC_SERVICE_PLAYBACK;
-        options.flags = MC_CONTEXT_START_LOCAL;
         musik::core::api::Context broken(options);
         require(false, "foreign factory exception did not terminate the process");
     }
@@ -229,7 +224,6 @@ int main(int argc, char** argv) {
         test_host_event_create(), test_host_event_destroy);
     require(bool(wakeup), "create dispatcher wakeup");
     options.services = MC_SERVICE_PLAYBACK;
-    options.flags = MC_CONTEXT_START_LOCAL;
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = wakeup.get();
     musik::core::api::Context context(options);

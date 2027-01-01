@@ -18,7 +18,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             return MC_ERROR_UNSUPPORTED;
         }
         if (effect == RequestEffect::Mutation &&
-            !ContextRuntime::Accepts(*requestContext.context->mainDispatcher, *requestContext.library))
+            !requestContext.library->BelongsTo(*requestContext.context->mainDispatcher))
         {
             return MC_ERROR_INVALID_ARGUMENT;
         }

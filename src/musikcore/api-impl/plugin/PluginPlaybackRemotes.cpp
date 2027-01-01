@@ -245,12 +245,15 @@ namespace musik { namespace core { namespace plugin {
         static mc_result MC_CALL ScheduleIndexerAsync(void* context, mc_indexer_scan scan,
             mc_plugin_indexer_completion_fn completion, void* userData)
         {
-            if (!context || !completion || scan > MC_INDEXER_REBUILD) {
+            if (!context || !completion || (scan != MC_INDEXER_SCAN_ALL && scan != MC_INDEXER_REBUILD)) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             auto& self = *static_cast<Remote*>(context);
             auto schedule = [&self, scan, completion, userData](bool stopped) {
-                const auto status = stopped ? MC_ERROR_CANCELLED : mc_indexer_schedule(&self.context, scan);
+                const mc_library library { self.context.defaultLocalLibrary };
+                const auto status = stopped
+                    ? MC_ERROR_CANCELLED
+                    : mc_library_indexer_schedule(&self.context, &library, scan, nullptr, nullptr, nullptr);
                 completion(userData, status);
             };
             return ffi::exception_barrier(nullptr, [&] { return self.dispatch.PostCommand(schedule); });

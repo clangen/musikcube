@@ -13,9 +13,7 @@
 #include <stop_token>
 
 namespace musik { namespace core {
-    class LibraryService;
     namespace library { class Library; }
-    namespace runtime { class Dispatcher; }
 } }
 
 namespace musik { namespace core { namespace ffi {
@@ -32,8 +30,6 @@ namespace musik { namespace core { namespace ffi {
         ContextRuntime& operator=(const ContextRuntime&) = delete;
         ContextRuntime& operator=(ContextRuntime&&) = delete;
 
-        static bool Accepts(const runtime::Dispatcher& dispatcher, const library::Library& library);
-
         virtual void Start(mc_context& context, const std::string& pluginDirectory,
             mc_services services, uint32_t flags, mc_log_fn log, void* logData) = 0;
         virtual mc_result CreatePlayer(mc_player**) { return MC_ERROR_UNSUPPORTED; }
@@ -43,18 +39,8 @@ namespace musik { namespace core { namespace ffi {
         virtual mc_result ConfigurePlaybackDestination(mc_playback_destination,
             const std::shared_ptr<const musik::core::library::Library>&) { return MC_ERROR_UNSUPPORTED; }
         virtual mc_result OpenPlayback(mc_playback** out) = 0;
-        virtual void RestorePlaybackSource(const std::shared_ptr<LibraryService>& source) = 0;
-        virtual mc_result SelectLibrary(mc_library_kind kind) = 0;
-        virtual mc_result SelectLibrary(const std::shared_ptr<const musik::core::library::Library>&) {
-            return MC_ERROR_UNSUPPORTED;
-        }
-        virtual mc_result ReconnectRemote() = 0;
-        virtual mc_result IndexerState(mc_indexer_state* state) const = 0;
-        virtual mc_result IndexerPaths(mc_indexer_paths_fn callback, void* data) = 0;
-        virtual mc_result AddIndexerPath(std::string path) = 0;
-        virtual mc_result RemoveIndexerPath(std::string path) = 0;
-        virtual mc_result ScheduleIndexer(mc_indexer_scan scan) = 0;
-        virtual mc_result CancelIndexer() = 0;
+        virtual void RestorePlaybackSource(const std::shared_ptr<const library::Library>& source) = 0;
+        virtual mc_result SetLibrary(const std::shared_ptr<const library::Library>& library) = 0;
         virtual void Stop() = 0;
     };
 
@@ -85,7 +71,6 @@ namespace musik { namespace core { namespace ffi {
     std::shared_ptr<const musik::core::library::Library> context_library(const mc_context& context);
     mc_result set_context_library(mc_context& context, std::shared_ptr<const musik::core::library::Library> library,
         LibraryStatus status);
-    void publish_indexer_event(mc_context& context, mc_indexer_event_type event, int updates);
     void publish_equalizer_event(mc_context& context);
     mc_result publish_library_selection(mc_context& context, std::shared_ptr<const musik::core::library::Library> library,
         LibraryStatus status, bool selectionChanged);

@@ -4,6 +4,7 @@
 #include "../common/subscription-handle.h"
 #include "library-handles.h"
 #include <musikcore/context.h>
+#include <musikcore/library/LocalLibraries.h>
 #include <musikcore/equalizer.h>
 #include "request.h"
 #include <musikcore/runtime/Dispatcher.h>
@@ -42,6 +43,11 @@ struct mc_context {
     /* Reuse this list so delivering ready notifications never has to allocate. */
     decltype(notifications) notificationBatch;
 
+    musik::core::library::LocalLibraries localLibraries {
+        this->mainDispatcher, (this->services & MC_SERVICE_INDEXER) != 0
+    };
+    musik::core::library::Library::Shared defaultLocalLibrary;
+
     struct LibraryState {
         std::stop_source selectionChangedStop{std::nostopstate};
         std::shared_ptr<const musik::core::library::Library> library;
@@ -50,10 +56,8 @@ struct mc_context {
         std::vector<std::pair<decltype(subscribers)::Delivery, mc_library_event>> events;
     } libraryState;
 
-    struct IndexerState {
-        musik::core::api::Subscriptions<const mc_indexer_event*> subscribers;
-        std::vector<std::pair<decltype(subscribers)::Delivery, mc_indexer_event>> events;
-    } indexer;
+    using IndexerListeners = musik::core::api::Subscriptions<const mc_indexer_event*>;
+    std::vector<std::pair<IndexerListeners::Delivery, mc_indexer_event>> indexerEvents;
 
     struct PlaylistState {
         using Subscribers = musik::core::api::Subscriptions<const mc_playlist_event*>;

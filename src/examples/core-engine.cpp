@@ -13,25 +13,19 @@ int main(int argc, char** argv) {
 
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.plugin_directory = argv[1];
-        options.flags = MC_CONTEXT_START_LOCAL;
 
         /* the default context starts all services, including the indexer and playback. */
         mc_result result = MC_ERROR_INTERNAL;
 
         api::Context context(options);
-        auto library = context.GetLibrary();
+        auto library = context.GetDefaultLocalLibrary();
         auto playback = context.GetPlayback();
-
-        if (!library) {
-            std::cerr << "Local music library unavailable.\n";
-            return 1;
-        }
 
         if (const auto queue = playback.Queue()) {
             std::cout << "Queued tracks: " << queue->Size() << '\n';
         }
 
-        const auto request = library->QueryTracks(
+        const auto request = library.QueryTracks(
             context, {},
             [&](mc_result status, api::TrackPage page, std::string_view error) {
                 result = status;

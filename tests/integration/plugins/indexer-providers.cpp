@@ -101,15 +101,6 @@ namespace {
         }
     }
 
-    struct Scan {
-        bool finished = false;
-        static void MC_CALL Event(void* user, mc_indexer_event_type event, int) {
-            if (event == MC_INDEXER_FINISHED) {
-                static_cast<Scan*>(user)->finished = true;
-            }
-        }
-    };
-
     std::vector<int64_t> trackIds(Context& context, test_host_event& event,
         std::string* artist = nullptr, std::vector<std::string>* titles = nullptr)
     {
@@ -211,7 +202,6 @@ int main(int argc, char** argv) {
                 "1" / "musik.db").u8string();
             database.assign(encodedDatabase.begin(), encodedDatabase.end());
         }
-        Indexer indexer(context);
         auto library = context.GetLibrary();
         require(library.has_value(), "get source library");
         std::optional<std::vector<SourceEntry>> sources;
@@ -245,15 +235,25 @@ int main(int argc, char** argv) {
             require(mc_plugin_write_setting(context.Get(), "org.musikcube.decoder.openmpt", &setting) == MC_OK,
                 "save source text setting");
         }
-        Scan scan;
-        auto listener = indexer.RegisterListener([&](const mc_indexer_event& notification) {
-            Scan::Event(&scan, notification.type, notification.payload.updates);
-        });
-        require(context.SelectLibrary(MC_LIBRARY_LOCAL) == MC_OK &&
-            indexer.AddPath(path) == MC_OK,
-            "configure library scan");
-        require(indexer.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK, "schedule scan");
-        wait(context, *event, [&] { return scan.finished; });
+        const auto rescan = [&] {
+            mc_result result = MC_ERROR_INTERNAL;
+            const auto request = library->ScheduleScan(context, MC_INDEXER_SCAN_ALL,
+                [&](mc_result status, std::string_view) { result = status; });
+            require(context.Wait(request) == MC_OK && result == MC_OK, "scan provider files");
+        };
+        if (run) {
+            /* the path was saved on the first run. */
+            rescan();
+        }
+        else {
+            bool finished = false;
+            auto listener = library->RegisterIndexerListener(context, [&](const mc_indexer_event& notification) {
+                require(notification.type != MC_INDEXER_FAILED, "provider scan failed");
+                finished |= notification.type == MC_INDEXER_FINISHED;
+            });
+            require(library->AddIndexerPath(context, path) == MC_OK, "configure library scan");
+            wait(context, *event, [&] { return finished; });
+        }
         std::string artist;
         std::vector<std::string> titles;
         const auto ids = trackIds(context, *event, gme ? nullptr : &artist, gme ? &titles : nullptr);
@@ -348,9 +348,7 @@ int main(int argc, char** argv) {
             sqlite3_finalize(statement);
             require(sqlite3_close(raw) == SQLITE_OK, "close interrupted scan fixture");
 
-            scan.finished = false;
-            require(indexer.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK, "schedule changed container scan");
-            wait(context, *event, [&] { return scan.finished; });
+            rescan();
             const auto updated = trackIds(context, *event);
             require(updated.size() + 2 == ids.size(), "remove obsolete and interrupted container subtracks");
             require(std::includes(ids.begin(), ids.end(), updated.begin(), updated.end()),
@@ -367,9 +365,7 @@ int main(int argc, char** argv) {
                 std::filesystem::remove(multiFile);
                 std::filesystem::remove(interruptedFile);
             }
-            scan.finished = false;
-            require(indexer.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK, "schedule validation");
-            wait(context, *event, [&] { return scan.finished; });
+            rescan();
             require(trackIds(context, *event).empty(), "remove stale source tracks");
         }
         require(context.Close() == MC_OK, "shut down");

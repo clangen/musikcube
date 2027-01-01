@@ -1,97 +1,174 @@
 #include "context-internal.h"
-#include "../common/primitives.h"
+#include <musikcore/api-impl/common/error.h>
+#include <musikcore/library/Indexer.h>
+#include <cstring>
+#include <utf8.h>
 
-void musik::core::ffi::publish_indexer_event(mc_context& context, mc_indexer_event_type event, int updates) {
-    {
-        std::lock_guard<std::mutex> lock(context.mutex);
-        auto listeners = context.indexer.subscribers.Capture();
-        if (context.mainDispatcher->IsStopping() || !listeners) {
-            return;
+namespace {
+    bool validPath(const char* path) {
+        return path && *path && utf8::is_valid(path, path + std::strlen(path));
+    }
+
+    template<class Operation>
+    mc_result withIndexer(const mc_context* context, const mc_library* library, Operation operation) {
+        if (!context || !library) {
+            return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (event == MC_INDEXER_PROGRESS && !context.indexer.events.empty() &&
-            context.indexer.events.back().first == listeners && context.indexer.events.back().second.type == event)
-        {
-            context.indexer.events.back().second.payload.updates = updates;
+        if (!library->instance->BelongsTo(*context->mainDispatcher)) {
+            return MC_ERROR_INVALID_ARGUMENT;
         }
-        else {
-            mc_indexer_event change {
-                .struct_size = sizeof(mc_indexer_event),
-                .type = event,
-                .payload = {
-                    .updates = updates,
-                },
-            };
-            context.indexer.events.emplace_back(std::move(listeners), change);
+        if (context->mainDispatcher->IsStopping()) {
+            return MC_ERROR_BUSY;
         }
+        if (!(library->instance->Capabilities() & MC_LIBRARY_CAPABILITY_INDEX)) {
+            return MC_ERROR_UNSUPPORTED;
+        }
+        return context->mainDispatcher->Call([&] {
+            auto* indexer = library->instance->Service()->Indexer();
+            return indexer ? operation(*indexer) : MC_ERROR_UNSUPPORTED;
+        });
     }
-
-    context.mainDispatcher->Wake();
 }
 
-mc_result MC_CALL mc_indexer_get_state(const mc_context* context, mc_indexer_state* state) {
-    if (!context || !state) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return context->CallOnContextThread([&](musik::core::ffi::ContextRuntime& runtime) {
-        return runtime.IndexerState(state);
-    });
-}
-
-mc_result MC_CALL mc_indexer_read_paths(const mc_context* context, mc_indexer_paths_fn read, void* userData) {
-    if (!context || !read) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return context->CallOnContextThread([&](musik::core::ffi::ContextRuntime& runtime) {
-        return runtime.IndexerPaths(read, userData);
-    });
-}
-
-mc_result MC_CALL mc_indexer_add_path(mc_context* context, const char* path) {
-    if (!context || !musik::core::ffi::valid_text(path, false)) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return context->CallOnContextThread([&](musik::core::ffi::ContextRuntime& runtime) {
-        return runtime.AddIndexerPath(std::string(path));
-    });
-}
-
-mc_result MC_CALL mc_indexer_remove_path(mc_context* context, const char* path) {
-    if (!context || !musik::core::ffi::valid_text(path, false)) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return context->CallOnContextThread([&](musik::core::ffi::ContextRuntime& runtime) {
-        return runtime.RemoveIndexerPath(std::string(path));
-    });
-}
-
-mc_result MC_CALL mc_indexer_schedule(mc_context* context, mc_indexer_scan scan) {
-    if (!context || scan > MC_INDEXER_REBUILD) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return context->CallOnContextThread([&](musik::core::ffi::ContextRuntime& runtime) {
-        return runtime.ScheduleIndexer(scan);
-    });
-}
-
-mc_result MC_CALL mc_indexer_cancel(mc_context* context) {
-    if (!context) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return context->CallOnContextThread([](musik::core::ffi::ContextRuntime& runtime) {
-        return runtime.CancelIndexer();
-    });
-}
-
-mc_result MC_CALL mc_indexer_register_listener(
-    mc_context* context, mc_indexer_event_fn callback, void* data, mc_subscription** out)
+mc_result MC_CALL mc_library_indexer_get_state(
+    const mc_context* context, const mc_library* library, mc_indexer_state* state)
 {
-    if (!context || !callback || !out || *out) {
+    if (!state) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    if (!(context->services & MC_SERVICE_INDEXER)) {
-        return MC_ERROR_UNSUPPORTED;
+    return withIndexer(context, library, [&](musik::core::Indexer& indexer) {
+        *state = static_cast<mc_indexer_state>(indexer.GetState());
+        return MC_OK;
+    });
+}
+
+mc_result MC_CALL mc_library_indexer_read_paths(
+    const mc_context* context, const mc_library* library, mc_indexer_paths_fn read, void* data)
+{
+    if (!read) {
+        return MC_ERROR_INVALID_ARGUMENT;
     }
-    return context->mainDispatcher->Call([&] {
-        return register_listener(context->indexer.subscribers, callback, data, out);
+    return withIndexer(context, library, [&](musik::core::Indexer& indexer) {
+        std::vector<std::string> paths;
+        indexer.GetPaths(paths);
+        std::vector<const char*> views;
+        views.reserve(paths.size());
+        for (const auto& path : paths) {
+            views.push_back(path.c_str());
+        }
+        read(data, views.data(), views.size());
+        return MC_OK;
+    });
+}
+
+mc_result MC_CALL mc_library_indexer_add_path(
+    mc_context* context, const mc_library* library, const char* path)
+{
+    if (!validPath(path)) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return withIndexer(context, library, [&](musik::core::Indexer& indexer) {
+        return indexer.AddPath(path);
+    });
+}
+
+mc_result MC_CALL mc_library_indexer_remove_path(
+    mc_context* context, const mc_library* library, const char* path)
+{
+    if (!validPath(path)) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return withIndexer(context, library, [&](musik::core::Indexer& indexer) {
+        return indexer.RemovePath(path);
+    });
+}
+
+mc_result MC_CALL mc_library_indexer_set_paths(
+    mc_context* context, const mc_library* library, const char* const* paths, size_t count)
+{
+    if ((count && !paths) || count > PTRDIFF_MAX / sizeof(*paths)) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (!validPath(paths[i])) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
+    }
+    return withIndexer(context, library, [&](musik::core::Indexer& indexer) {
+        return indexer.SetPaths(paths, count);
+    });
+}
+
+mc_result MC_CALL mc_library_indexer_schedule(
+    mc_context* context, const mc_library* library, mc_indexer_scan scan,
+    mc_library_completion_fn completion, void* data, mc_request_id* out)
+{
+    if (out) {
+        *out = 0;
+    }
+    if ((scan != MC_INDEXER_SCAN_ALL && scan != MC_INDEXER_REBUILD) ||
+        (completion == nullptr) != (out == nullptr) || (!completion && data))
+    {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return withIndexer(context, library, [&](musik::core::Indexer& indexer) {
+        if (!completion) {
+            return indexer.Schedule(scan);
+        }
+        return context->mainDispatcher->Write(
+            [&](auto finish, std::stop_token) {
+                return indexer.Schedule(scan, std::move(finish));
+            },
+            [completion, data](mc_result result) {
+                const musik::core::ffi::CompletionError error(result, "Scan library");
+                completion(result, error.Get(), data);
+            },
+            out);
+    });
+}
+
+mc_result MC_CALL mc_library_indexer_cancel(mc_context* context, const mc_library* library) {
+    return withIndexer(context, library, [&](musik::core::Indexer& indexer) {
+        indexer.Cancel();
+        return MC_OK;
+    });
+}
+
+mc_result MC_CALL mc_library_indexer_register_listener(
+    mc_context* context, const mc_library* library,
+    mc_indexer_event_fn callback, void* data, mc_subscription** out)
+{
+    if (!callback || !out || *out) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return withIndexer(context, library, [&](musik::core::Indexer& indexer) {
+        return make_subscription(out, [&] {
+            mc_context::IndexerListeners listeners;
+            auto listener = listeners.Subscribe([callback, data](const mc_indexer_event* event) {
+                musik::core::ffi::exception_barrier(nullptr, [&] {
+                    callback(data, event);
+                    return MC_OK;
+                });
+            }, std::this_thread::get_id());
+            auto events = indexer.Events.Subscribe([context, deliver = listeners.Capture()](const mc_indexer_event& event) {
+                {
+                    std::lock_guard lock(context->mutex);
+                    if (context->mainDispatcher->IsStopping()) {
+                        return;
+                    }
+                    auto& pending = context->indexerEvents;
+                    /* never merge progress from separate scans or listeners. */
+                    if (event.type == MC_INDEXER_PROGRESS && !pending.empty() && pending.back().first == deliver &&
+                        pending.back().second.type == MC_INDEXER_PROGRESS)
+                    {
+                        pending.back().second = event;
+                        return;
+                    }
+                    pending.emplace_back(deliver, event);
+                }
+                context->mainDispatcher->Wake();
+            });
+            return std::make_pair(std::move(listener), std::move(events));
+        });
     });
 }

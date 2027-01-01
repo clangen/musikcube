@@ -157,24 +157,33 @@ MC_CHECK_ENUM(mc_library_access);
 
 /**
  * Open musik.db in a nonempty UTF-8 directory. Pass an empty output slot.
+ * A context is required. Use the library and its results with the opening context.
+ * MC_SERVICE_NONE supports reads and edits without starting the default engine.
+ * The context owns each writer until shutdown. MC_SERVICE_INDEXER also starts
+ * an indexer for each writable library. Read-only handles never start indexers.
+ * Writable opens run on the context dispatcher when services are enabled and
+ * on the calling thread otherwise. A duplicate writable database UUID in the
+ * same context returns MC_ERROR_BUSY if the files differ.
+ *
  * The caller owns directory and may release it on return. Opening does not select
- * the library. Use mc_context_set_library() for a default selection.
+ * the library. A writable open can restore saved queue entries for this file.
+ * Use mc_context_set_library() to select the view.
  *
  * Read-only handles open the file on first read. Read-write opens are synchronous
  * and may perform disk I/O and migrations. A newer or unrecognized schema or a
  * file with multiple hard links returns MC_ERROR_UNSUPPORTED. Rejection preserves
- * the data and schema. SQLite may checkpoint its journal on close. A conflict
- * with the configured engine or a busy database returns MC_ERROR_BUSY.
+ * the data and schema. SQLite may checkpoint its journal on close. A busy
+ * database returns MC_ERROR_BUSY.
  *
- * Each open has independent browsing filters. Read-write handles of the same file
- * share one writer. Views, results and pending operations can keep the library
- * alive independently of any context. Use any context to submit requests.
+ * Each open has independent browsing filters. Writable opens of the same file
+ * share one writer in the opening context. Another context cannot open it for
+ * writing until the opening context shuts down.
  * Keep the database in place while open.
  * @owner_caller{Library handle, release with mc_library_destroy()}
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_open_local(
-    const char* directory, mc_library_access access, mc_library** out_library);
+    mc_context* context, const char* directory, mc_library_access access, mc_library** out_library);
 
 /**
  * Read this library's status inline without changing the context selection. A read-only

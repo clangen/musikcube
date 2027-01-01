@@ -30,7 +30,7 @@ namespace {
         bool checkpointCancelled = false;
         bool rollback = false;
         bool removed = false;
-        bool terminal = false;
+        std::optional<mc_result> terminal;
 
         static void MC_CALL Log(void* data, mc_log_level, mc_string_view tag, mc_string_view message) {
             auto& events = *static_cast<Events*>(data);
@@ -40,12 +40,6 @@ namespace {
                 events.checkpointCancelled |= text == "checkpoint cancelled";
                 events.rollback |= text == "rolled back";
                 events.removed |= text == "removed";
-            }
-        }
-
-        static void MC_CALL Index(void* data, mc_indexer_event_type event, int) {
-            if (event == MC_INDEXER_CANCELLED || event == MC_INDEXER_FINISHED) {
-                static_cast<Events*>(data)->terminal = true;
             }
         }
     };
@@ -63,15 +57,16 @@ namespace {
         }
     }
 
-    void checkMetadataRescan(Context& context, Indexer& indexer, Events& events, test_host_event& event) {
+    void checkMetadataRescan(Context& context, Library& indexer, Events& events, test_host_event& event) {
         const auto library = context.GetLibrary();
         require(library.has_value(), "get indexed library");
         const auto scan = [&](bool withMood) {
             events = {};
-            require(indexer.Schedule(MC_INDEXER_SCAN_ALL) == MC_OK, "schedule metadata scan");
+            require(indexer.ScheduleScan(context, MC_INDEXER_SCAN_ALL) == MC_OK, "schedule metadata scan");
             wait(context, event, [&] {
-                return events.terminal;
+                return events.terminal.has_value();
             });
+            require(events.terminal == MC_OK, "metadata rescan failed");
             bool done = false;
             library->GetTrackPredicateQuerySchema(
                 context, nullptr, [&](mc_result result, TrackPredicateQuerySchema schema, std::string_view) {
@@ -160,14 +155,16 @@ int main(int argc, char** argv) {
     Events events;
     auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_INDEXER;
-    options.flags = MC_CONTEXT_ENABLE_LOGGING | MC_CONTEXT_START_LOCAL;
+    options.flags = MC_CONTEXT_ENABLE_LOGGING;
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = event.get();
     options.log = Events::Log;
     options.log_user_data = &events;
     Context context(options);
     const auto dataPath = musik::core::sdk::fs::pathFromUtf8(ReadPath(MC_PATH_DATA));
-    const auto database = musik::core::sdk::fs::pathToUtf8(dataPath / "1" / "musik.db");
+    const bool switchDuringScan = mode == "cancel";
+    const auto directory = dataPath / (switchDuringScan ? "extra" : "1");
+    const auto database = musik::core::sdk::fs::pathToUtf8(directory / "musik.db");
     if (mode == "database" || mode == "ignore") {
         /* reject the second track after the first has been checkpointed. */
         sqlite3* raw = nullptr;
@@ -179,21 +176,46 @@ int main(int argc, char** argv) {
         require(sqlite3_close(raw) == SQLITE_OK, "close fixture library");
     }
     const auto media = dataPath / "media";
-    Indexer indexer(context);
-    if (cacheRollback) {
-        std::filesystem::create_directories(media);
-        std::ofstream(media / "sibling.scanfixture").put('x');
-        require(indexer.AddPath(musik::core::sdk::fs::pathToUtf8(media)) == MC_OK, "add local tag fixture");
+    auto primary = context.GetDefaultLocalLibrary();
+    auto indexer = switchDuringScan
+        ? Library::OpenLocal(context, musik::core::sdk::fs::pathToUtf8(directory), LibraryAccess::ReadWrite)
+        : context.GetDefaultLocalLibrary();
+    context.SetLibrary(indexer);
+
+    std::optional<Listener> primaryListener;
+    if (switchDuringScan) {
+        primaryListener.emplace(primary.RegisterIndexerListener(context, [](const mc_indexer_event&) {
+            require(false, "extra library sent scan events to the default library");
+        }));
     }
-    auto listener = indexer.RegisterListener([&](const mc_indexer_event& notification) {
-        Events::Index(&events, notification.type, notification.payload.updates);
+    auto listener = indexer.RegisterIndexerListener(context, [&](const mc_indexer_event& notification) {
+        if (notification.type == MC_INDEXER_FAILED) {
+            events.terminal = notification.payload.result;
+        }
+        else if (notification.type == MC_INDEXER_CANCELLED || notification.type == MC_INDEXER_FINISHED) {
+            events.terminal = notification.type == MC_INDEXER_CANCELLED ? MC_ERROR_CANCELLED : MC_OK;
+        }
     });
     if (mode == "metadata-rescan") {
         checkMetadataRescan(context, indexer, events, *event);
         require(context.Close() == MC_OK, "close after rescanning");
         return 0;
     }
-    require(indexer.Schedule(MC_INDEXER_SCAN_ALL) == MC_OK, "schedule gated scan");
+    std::optional<mc_result> completion;
+    if (cacheRollback) {
+        std::filesystem::create_directories(media);
+        std::ofstream(media / "sibling.scanfixture").put('x');
+        require(
+            indexer.AddIndexerPath(context, musik::core::sdk::fs::pathToUtf8(media)) == MC_OK, "add local tag fixture");
+    }
+    else {
+        const auto request =
+            indexer.ScheduleScan(context, MC_INDEXER_SCAN_ALL, [&](mc_result result, std::string_view) {
+                require(!completion, "scan completed twice");
+                completion = result;
+            });
+        require(request != 0, "schedule gated scan");
+    }
     const bool playlist = mode == "playlist" || mode == "playlist-validation";
     if (playlist) {
         wait(context, *event, [&] {
@@ -228,14 +250,32 @@ int main(int argc, char** argv) {
         mc_library_destroy(&library);
     }
     if (cancel || playlist) {
-        wait(context, *event, [&] { return events.waiting; });
-        require(indexer.Cancel() == MC_OK, "interrupt active source");
+        wait(context, *event, [&] {
+            return events.waiting;
+        });
+        if (switchDuringScan) {
+            /* the provider is paused after its first checkpoint. switching the
+            selection must leave its writer, events and completion on the extra library. */
+            context.SetLibrary(primary);
+            require(indexer.IndexerState(context) == MC_INDEXER_INDEXING &&
+                    primary.IndexerState(context) != MC_INDEXER_INDEXING && !completion,
+                "selection redirected or ended the active scan");
+        }
+        require(indexer.CancelScan(context) == MC_OK, "interrupt active source");
     }
-    wait(context, *event, [&] { return events.terminal && events.rollback; });
+    wait(context, *event, [&] {
+        return events.terminal && events.rollback && (cacheRollback || completion);
+    });
+    const auto expected = cancel || playlist
+        ? MC_ERROR_CANCELLED
+        : (mode == "database" || mode == "ignore" ? MC_ERROR_IO : MC_ERROR_PLUGIN);
+    require(events.terminal == expected && (cacheRollback || completion == expected),
+        "scan event or request reported the wrong rollback result");
+    require(!switchDuringScan || context.GetLibrary()->SameLibrary(primary), "scan changed the selection");
     require(mode != "cancel" || events.checkpointCancelled, "checkpoint reports cancellation after rollback");
     mc_result status = MC_ERROR_BUSY;
     size_t count = 0;
-    context.OpenTrackSearch(TrackSearch {}, [&](mc_result result, TrackList tracks, std::string_view) {
+    indexer.OpenTrackSearch(context, TrackSearch {}, [&](mc_result result, TrackList tracks, std::string_view) {
         status = result;
         count = tracks.Size();
     });
@@ -278,8 +318,9 @@ int main(int argc, char** argv) {
         /* a later file supplies the first committed cover for the existing track. */
         std::ofstream(media / "cover.scanfixture").put('x');
         events = {};
-        require(indexer.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK, "schedule artwork scan");
-        wait(context, *event, [&] { return events.terminal; });
+        require(indexer.ScheduleScan(context, MC_INDEXER_SCAN_ALL) == MC_OK, "schedule artwork scan");
+        wait(context, *event, [&] { return events.terminal.has_value(); });
+        require(events.terminal == MC_ERROR_PLUGIN, "expected source rollback during artwork scan");
         require(sqlite3_prepare_v2(raw,
             "SELECT count(*) FROM tracks t JOIN albums a ON a.id=t.album_id "
             "JOIN thumbnails h ON h.id=a.thumbnail_id WHERE t.source_id=0 AND a.name='Shared' "

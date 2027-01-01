@@ -362,7 +362,7 @@ services the host needs; prerequisite expansion is automatic and acyclic:
 | Requested service          | Automatic prerequisites | What starts                                                  |
 | -------------------------- | ----------------------- | ------------------------------------------------------------ |
 | `MC_SERVICE_NONE`          | None                    | Request processing, cancellation, wakeups, and dispatch only |
-| `MC_SERVICE_LIBRARY`       | None                    | Configured local/remote libraries and their query work        |
+| `MC_SERVICE_LIBRARY`       | None                    | Default local library and its query worker                   |
 | `MC_SERVICE_PLUGINS`       | None                    | Provider discovery, settings, and a provider session      |
 | `MC_SERVICE_INDEXER`       | Library, Plugins        | Local scanner and its providers                              |
 | `MC_SERVICE_PLAYBACK`      | Library, Plugins        | Player and its providers; no scanner                         |
@@ -390,10 +390,10 @@ not unload individual plugins during an active session. Provider modules retire
 only after their session has quiesced. Explicit caller-owned remote sessions
 remain independent of the configured library service.
 
-`MC_CONTEXT_START_LOCAL` starts with the local library without changing the
-saved selection or connecting the configured remote. Selecting Remote or
-explicitly reconnecting authorizes that connection. Without the flag, normal
-configured-remote startup remains unchanged.
+The library service starts with the default local view. Get that same view
+with `mc_context_get_default_local_library()` even while another library is
+selected. The client owns startup preferences and connects remote sessions
+explicitly. Creating a context never initiates a remote connection.
 
 Explicit sessions offer `mc_remote_session_register_listener()` for current-state
 notifications even when another library is selected. Delivery uses the context
@@ -402,14 +402,15 @@ latest state. Unregistering the listener, destroying the session or shutting
 down the context discards queued delivery. The session may safely outlive
 its observing context.
 
-`mc_library_open_local()` creates a view independently of a context. Each
-open has independent filters. Pass the view to requests on any context.
-Both access modes can run on a worker thread.
+`mc_library_open_local()` opens a view in the supplied context. Use that
+context for all local operations and results. Every open gets independent
+filters. The caller owns the returned handle.
 
 - `MC_LIBRARY_READ_ONLY` defers file access until the first read.
 - `MC_LIBRARY_READ_WRITE` can create or migrate the database before returning.
-  Repeated writable opens share one writer and worker. The engine reserves
-  its own configured writer.
+  Views of one file share its writer, query worker and optional indexer until
+  context shutdown. A different writer in the same context cannot claim its
+  UUID. Another context can open its own read-only view of the file.
 
 Resolve file aliases when opening the database so the reader and writer
 use the same file. Reject writable opens on files with multiple hard links.
@@ -419,19 +420,13 @@ the schema and data, though SQLite may checkpoint a journal on close.
 Keep the file in place while open. Ordinary queries do not recheck file
 identity.
 
-The dispatcher releases a completed request's library reference after the
-worker finishes using it. If that was the last reference, the dispatcher
-can safely wait for the worker to exit.
-
 Use `mc_context_set_library()` to select a view for implicit requests.
-With `MC_SERVICE_LIBRARY`, use `mc_context_select_library()` for a configured
-library. The managed runtime also accepts writable views and connected
-servers. It rejects standalone read-only views as a managed selection.
-Without `MC_SERVICE_LIBRARY`, configured library selection and reconnect
-return `MC_ERROR_UNSUPPORTED`. Without Playback,
-opening a local playback handle does likewise. Logging requires at least one service.
-`MC_CONTEXT_START_LOCAL` requires Library after expansion, selects the local
-library initially, and leaves the saved library selection unchanged.
+A context with `MC_SERVICE_LIBRARY` accepts its own writable local views and
+connected remote views. Pass a read-only view directly to queries. Without
+that service, callers may also select a read-only view or clear the selection.
+Switching the browsing view leaves the play queue and destination intact.
+Opening a writable local library verifies saved entries even when the client
+never selects that view. Logging requires at least one service.
 
 The default macro and a zero-filled full options struct intentionally differ:
 the macro selects all services; an explicit zero `services` field selects none.
@@ -627,7 +622,7 @@ session listeners. The session retries network failures with a one-second
 delay that doubles up to 30 seconds. Authentication success resets the delay.
 Bad credentials and incompatible versions require explicit retry. Disconnect
 or destroy the session to stop retries. A changed database requires opening
-a new view in an explicit session. The configured server creates one automatically.
+a new view in an explicit session. The client selects the new view explicitly.
 A lost WebSocket write reply can yield `MC_ERROR_OUTCOME_UNKNOWN`. Check the
 server before retrying. An independent HTTP artwork read can finish across
 a reconnect to the same database.
@@ -864,18 +859,21 @@ the caller returns immediately and a later write applies that gain.
 
 ### Indexer
 
-The indexer API supports:
+Pass the opening context and library to `mc_library_indexer_*` operations.
+Each writable file has one indexer when `MC_SERVICE_INDEXER` is enabled.
+Adding, removing or replacing paths queues a scan only when the set changes.
+Views of the same file share paths and scan activity.
 
-- Listing, adding, and removing indexed paths.
-- Starting full, local, rebuild, and source scans.
-- Stopping an active scan.
-- Reading a coherent indexer snapshot.
-- Receiving state, progress, source, and terminal events.
+A listener follows the library through selection changes. An optional request
+completion on `mc_library_indexer_schedule()` identifies one caller’s scan.
+Identical pending scans can share work. Every accepted request still completes
+once. `MC_INDEXER_FINISHED` means success and `MC_INDEXER_FAILED` includes a
+result code. Previously committed batches survive cancellation or failure.
 
 Progress events may be coalesced. State transitions and terminal outcomes may
 not be dropped.
 
-`mc_indexer_cancel` cooperatively cancels the active local scan and drops scans
+`mc_library_indexer_cancel()` cooperatively cancels the active local scan and drops scans
 queued before the call. It is idempotent when idle and leaves the indexer
 available for later scans, including scans scheduled while cancellation drains.
 It does not join workers; an active provider receives its existing `Interrupt`

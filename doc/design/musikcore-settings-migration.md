@@ -26,7 +26,7 @@ The TUI, daemon, and other hosts would read their saved preferences and pass val
 | `IndexerTransactionInterval` | When sizing write batches and deciding when to commit and publish progress. |
 | `RemoveMissingFiles` | When deciding whether to remove tracks whose files are missing. |
 
-One indexer options struct could cover these settings. Install the initial options before indexer startup so logging takes effect. For later changes, use the current options when beginning a scan. Core also schedules scans internally, so options passed only to `mc_indexer_schedule()` would miss a path. Verify both an app-requested scan and an internally scheduled scan. [Indexer](../../src/musikcore/library/Indexer.cpp) · [Local library service](../../src/musikcore/library/LocalLibraryService.cpp)
+One indexer options struct could cover these settings. Install the initial options before indexer startup so logging takes effect. For later changes, use the current options when beginning a scan. Core also schedules scans internally, so options passed only to `mc_library_indexer_schedule()` would miss a path. Verify both an app-requested scan and an internally scheduled scan. [Indexer](../../src/musikcore/library/Indexer.cpp) · [Local library service](../../src/musikcore/library/LocalLibraryService.cpp)
 
 ## Playback
 

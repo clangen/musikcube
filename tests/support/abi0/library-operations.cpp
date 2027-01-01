@@ -3,6 +3,18 @@ managed library return the same unsupported result as a standalone library in pr
 #include <musikcore/api-impl/sdk/library-operations.h>
 #include <musikcore/api-impl/sdk/library-track-reads.h>
 #include <musikcore/api-impl/sdk/managed-query-submit.h>
+#include <musikcore/library/Indexer.h>
+
+/* read-only libraries cannot enter the indexer. fail the test if an
+unsupported request passes the capability check. */
+namespace musik { namespace core {
+    mc_result Indexer::AddPath(const std::string&) { std::abort(); }
+    mc_result Indexer::RemovePath(const std::string&) { std::abort(); }
+    mc_result Indexer::SetPaths(const char* const*, size_t) { std::abort(); }
+    void Indexer::GetPaths(std::vector<std::string>&) { std::abort(); }
+    mc_result Indexer::Schedule(mc_indexer_scan, runtime::Dispatcher::Completion) { std::abort(); }
+    void Indexer::Cancel() { std::abort(); }
+} }
 
 musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(
     const LibraryService::Shared&, bool)
@@ -11,7 +23,7 @@ musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(
     return {};
 }
 
-mc_result musik::core::ffi::OpenWritableLibrary(const char*, mc_library**) {
+mc_result musik::core::ffi::OpenWritableLibrary(mc_context&, const char*, mc_library**) {
     return MC_ERROR_UNSUPPORTED;
 }
 

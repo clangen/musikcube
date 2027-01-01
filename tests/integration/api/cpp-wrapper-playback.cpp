@@ -11,6 +11,7 @@
 #include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/db/Statement.h>
 #include <musikcore/library/Indexer.h>
+#include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/library/query/SetTrackRatingQuery.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
@@ -74,9 +75,8 @@ namespace wrapper_tests {
                 return playbackFailure(__LINE__);
             }
         }
-        const auto local = musik::core::library::DefaultLocalService();
-        const auto remote = musik::core::library::DefaultRemoteService();
-        const auto source = OpenFixtureLibrary();
+        const auto local = host.DefaultLocalService();
+        const auto source = host.OpenFixtureLibrary();
         if (!source) return playbackFailure(__LINE__);
         api::TrackList result;
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
@@ -112,6 +112,12 @@ namespace wrapper_tests {
             if (service.GetPosition() != 17.5) {
                 return playbackFailure(__LINE__);
             }
+            using Remote = library::RemoteLibraryService;
+            const auto remote = std::make_shared<Remote>("Playback", nullptr, LibraryService::Scope::Shared, [] {
+                return Remote::ConnectionOptions {
+                    .host = "127.0.0.1",
+                };
+            });
             const auto wake = query_test_wakeup_count();
             auto command = std::async(std::launch::async, [&] { return playback.SetVolume(0.125); });
             const bool switched = query_test_wait_for_wakeup(wake + 1) &&
@@ -161,11 +167,22 @@ namespace wrapper_tests {
             output->holdStartup = true;
             audio::LocalPlaybackService service(host.Queue(), local, output);
             service.Initialize();
-            auto playback = OpenFixturePlayback(*context.Get(), service);
+            api::Context writerContext(options);
+            const auto dispatch = [&] {
+                if (writerContext.Dispatch() != MC_OK) {
+                    return false;
+                }
+                host.Dispatch();
+                return true;
+            };
+            if (!dispatch()) {
+                return playbackFailure(__LINE__);
+            }
+            auto playback = OpenFixturePlayback(*writerContext.Get(), service);
             std::weak_ptr<LibraryService> writer;
             {
                 const auto library = api::Library::OpenLocal(
-                    api::ReadPath(MC_PATH_DATA) + "/explicit-playback", api::LibraryAccess::ReadWrite);
+                    writerContext, api::ReadPath(MC_PATH_DATA) + "/explicit-playback", api::LibraryAccess::ReadWrite);
                 const auto& instance = library.Get()->instance;
                 writer = instance->Service();
                 auto seed = std::make_shared<SeedPlaybackTrack>();
@@ -181,14 +198,12 @@ namespace wrapper_tests {
                 if (!start() || output->starts || playback.Control(MC_PLAYBACK_STOP) != MC_OK) {
                     return playbackFailure(__LINE__);
                 }
-                host.Dispatch();
-                if (output->starts || !start() ||
+                if (!dispatch() || output->starts || !start() ||
                     playback.InsertResult(tracks, MC_PLAYBACK_TRACK_APPEND) != MC_OK)
                 {
                     return playbackFailure(__LINE__);
                 }
-                host.Dispatch();
-                if (output->starts != 1 || service.Queue().Count() != 2) {
+                if (!dispatch() || output->starts != 1 || service.Queue().Count() != 2) {
                     return playbackFailure(__LINE__);
                 }
                 for (const auto stream : { audio::StreamState::Buffering, audio::StreamState::Buffered }) {
@@ -200,7 +215,9 @@ namespace wrapper_tests {
                     }
                 }
                 output->StreamEvent.Publish(output->stream, output->Uri(), output->activeStreamId);
-                host.Dispatch();
+                if (!dispatch()) {
+                    return playbackFailure(__LINE__);
+                }
                 const auto detached = playback.CurrentTrack();
                 if (!detached || !detached->GetLibrary().SameLibrary(library) || playback.Queue()->CurrentIndex() != SIZE_MAX) {
                     return playbackFailure(__LINE__);
@@ -224,16 +241,18 @@ namespace wrapper_tests {
                 {
                     audio::LocalPlaybackService closing(host.Queue(), local, output);
                     closing.Initialize();
-                    auto closingPlayback = OpenFixturePlayback(*context.Get(), closing);
+                    auto closingPlayback = OpenFixturePlayback(*writerContext.Get(), closing);
                     if (closingPlayback.Play(tracks, 0) != MC_OK ||
                         instance->Dispatcher().Call([] { return MC_OK; }) != MC_OK)
                     {
                         return playbackFailure(__LINE__);
                     }
                 }
-                host.Dispatch();
+                if (!dispatch()) {
+                    return playbackFailure(__LINE__);
+                }
             }
-            if (output->starts != 2 || !writer.expired()) {
+            if (output->starts != 2 || writer.expired() || writerContext.Close() != MC_OK || !writer.expired()) {
                 return playbackFailure(__LINE__);
             }
         }
@@ -299,7 +318,7 @@ namespace wrapper_tests {
                 return playbackFailure(__LINE__);
             }
             /* appending from another handle to that library must not replace the queue's warmed cache. */
-            const auto other = OpenFixtureLibrary();
+            const auto other = host.OpenFixtureLibrary();
             const auto appended = other->MakeTrackList(ids.data(), ids.size());
             if (playback.UseTrack(appended.Ref(0), MC_PLAYBACK_TRACK_APPEND) != MC_OK ||
                 !playback.Queue()->Tracks().CachedTrack(1, { MC_TRACK_FIELD_TITLE }))
@@ -309,7 +328,15 @@ namespace wrapper_tests {
         }
 
         /* scanner completion invalidates old cached values, not a user's pending Play. */
-        for (const bool cancelled : { false, true }) {
+        const auto publish = [&](mc_indexer_event_type type) {
+            mc_indexer_event event = MC_INDEXER_EVENT_DEFAULT;
+            event.type = type;
+            if (type == MC_INDEXER_FAILED) {
+                event.payload.result = MC_ERROR_IO;
+            }
+            local->Indexer()->Events.Publish(event);
+        };
+        for (const auto outcome : { MC_INDEXER_FINISHED, MC_INDEXER_CANCELLED, MC_INDEXER_FAILED }) {
             const auto output = std::make_shared<TestTransport>();
             audio::LocalPlaybackService service(host.Queue(), local, output);
             service.Initialize();
@@ -322,12 +349,7 @@ namespace wrapper_tests {
             }
             const bool running = entered.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
             const auto accepted = playback.Play(result, 0);
-            if (cancelled) {
-                local->Indexer()->Cancelled.Publish(1);
-            }
-            else {
-                local->Indexer()->Finished.Publish(1);
-            }
+            publish(outcome);
             gate->release.set_value();
             if (!running || accepted != MC_OK || !host.Await([&] { return output->starts == 1; })) {
                 std::fprintf(stderr, "indexer completion discarded a pending playback start\n");
@@ -335,7 +357,7 @@ namespace wrapper_tests {
             }
             /* the first stream notification still needs the snapshot that was
             resolved for this start, even when another scan finishes first. */
-            local->Indexer()->Finished.Publish(1);
+            publish(MC_INDEXER_FINISHED);
             output->state = audio::PlaybackState::Prepared;
             output->stream = audio::StreamState::Buffered;
             output->StreamEvent.Publish(output->stream, output->uri, output->activeStreamId);
@@ -504,7 +526,7 @@ namespace wrapper_tests {
             if (!writeRating(updated) || readRating() != original) {
                 return playbackFailure(__LINE__);
             }
-            local->Indexer()->Cancelled.Publish(1);
+            publish(MC_INDEXER_CANCELLED);
             const auto refreshed = readRating();
             if (!refreshed || *refreshed != updated) {
                 return playbackFailure(__LINE__);
@@ -512,7 +534,10 @@ namespace wrapper_tests {
             if (!writeRating(static_cast<uint32_t>(*original))) {
                 return playbackFailure(__LINE__);
             }
-            local->Indexer()->Cancelled.Publish(1);
+            publish(MC_INDEXER_FAILED);
+            if (readRating() != original) {
+                return playbackFailure(__LINE__);
+            }
         }
 
         const auto transport = std::make_shared<TestTransport>();

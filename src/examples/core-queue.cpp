@@ -13,7 +13,6 @@ int main(int argc, char** argv) {
     try {
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_PLAYBACK;
-        options.flags = MC_CONTEXT_START_LOCAL;
         options.plugin_directory = argv[1];
 
         mc_result status = MC_ERROR_INTERNAL;

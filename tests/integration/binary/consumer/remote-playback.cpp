@@ -37,7 +37,6 @@ namespace {
     bool serve(const char* plugins) {
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_PLAYBACK;
-        options.flags = MC_CONTEXT_START_LOCAL;
         options.plugin_directory = plugins;
         Context context(options);
         auto playback = context.GetPlayback();

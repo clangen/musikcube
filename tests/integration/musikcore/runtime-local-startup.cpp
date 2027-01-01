@@ -1,8 +1,6 @@
-/* start-local is an offline startup policy, not merely a late selection override.
-the private URI provides a synchronous no-connect assertion; a loopback listener
-then proves that explicit selection/reconnect and persisted remote startup still connect. */
+/* a saved server must remain offline until a remote session connects. */
 #include <musikcore/musikcore.hpp>
-#include <musikcore/library/LibraryServices.h>
+#include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
 #include "../../support/check.h"
@@ -44,8 +42,11 @@ namespace {
                 return this->acceptor.local_endpoint().port();
             }
 
-            /* accepted connections notify a bounded waiter; absence is asserted
-            synchronously through the unconfigured client's URI instead of sleeping. */
+            size_t Accepted() {
+                std::lock_guard lock(this->mutex);
+                return this->accepted;
+            }
+
             bool WaitFor(size_t expected) {
                 std::unique_lock lock(this->mutex);
                 return this->changed.wait_for(lock, 5s, [&] {
@@ -80,18 +81,41 @@ namespace {
             std::thread worker;
     };
 
-    /* inspect only the connection-intent seam, since public selected-library
-    status alone previously hid an unwanted connection to the background remote. */
-    bool remoteUntouched() {
-        const auto remote = std::static_pointer_cast<library::RemoteLibraryService>(
-            musik::core::library::DefaultRemoteService());
-        return remote->WebSocketClient().Uri().empty();
+    bool checkTrackUris() {
+        using Remote = library::RemoteLibraryService;
+        Remote::ConnectionOptions endpoint {
+            .host = "127.0.0.1",
+            .httpTls = true,
+        };
+        Remote remote("Test", nullptr, LibraryService::Scope::Shared, [&] {
+            return endpoint;
+        });
+        const auto allowsUntrusted = [&](bool expected) {
+            const auto flag = expected ? "\"allowUntrustedCertificate\":true" : "\"allowUntrustedCertificate\":false";
+            return remote.GetTrackUri(42, "track.mp3").find(flag) != std::string::npos;
+        };
+        if (!TEST_CHECK(allowsUntrusted(false))) {
+            return false;
+        }
+        endpoint.httpTlsAllowUntrustedCertificate = true;
+        if (!TEST_CHECK(allowsUntrusted(true))) {
+            return false;
+        }
+        endpoint.httpTls = false;
+        if (!TEST_CHECK(allowsUntrusted(false))) {
+            return false;
+        }
+
+        /* long provider URIs must survive remote-track wrapping intact. */
+        const std::string longUri = std::string(5000, 'a') + "-tail.mp3";
+        return TEST_CHECK(remote.GetTrackUri(43, longUri).find(longUri) != std::string::npos);
     }
 }
 
-/* repeat startup in one isolated process to catch factory policy leaking
-from the local override into a later normal remote session. */
 int main() {
+    if (!checkTrackUris()) {
+        return 1;
+    }
     ConnectionProbe probe;
     const auto settings = Settings::ForComponent(prefs::components::Settings);
     settings->SetString(prefs::keys::RemoteLibraryHostname, "127.0.0.1");
@@ -102,66 +126,29 @@ int main() {
 
     auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_LIBRARY;
-    options.flags = MC_CONTEXT_START_LOCAL;
     {
         /* local creation and repeated local selection must leave the saved
         endpoint untouched, even when the persisted preferred library is remote. */
         api::Context context(options);
-        auto remote = std::static_pointer_cast<library::RemoteLibraryService>(
-            musik::core::library::DefaultRemoteService());
-        settings->SetBool(prefs::keys::RemoteLibraryHttpTls, true);
-        if (!TEST_CHECK(remote->GetTrackUri(42, "track.mp3").find("\"allowUntrustedCertificate\":false") != std::string::npos)) {
-            return 1;
-        }
-        settings->SetBool(prefs::keys::RemoteLibraryHttpTlsAllowUntrustedCertificate, true);
-        if (!TEST_CHECK(remote->GetTrackUri(42, "track.mp3").find("\"allowUntrustedCertificate\":true") != std::string::npos)) {
-            return 1;
-        }
-        settings->SetBool(prefs::keys::RemoteLibraryHttpTls, false);
-        if (!TEST_CHECK(remote->GetTrackUri(42, "track.mp3").find("\"allowUntrustedCertificate\":false") != std::string::npos)) {
-            return 1;
-        }
-        /* long provider URIs must survive remote-track wrapping intact. */
-        const std::string longUri = std::string(5000, 'a') + "-tail.mp3";
-        if (!TEST_CHECK(remote->GetTrackUri(43, longUri).find(longUri) != std::string::npos)) {
-            return 1;
-        }
-        if (!TEST_CHECK(context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL) ||
-            !TEST_CHECK(remoteUntouched()) ||
-            !TEST_CHECK(context.SelectLibrary(MC_LIBRARY_LOCAL) == MC_OK) ||
-            !TEST_CHECK(context.Dispatch() == MC_OK) || !TEST_CHECK(remoteUntouched())) {
+        context.SetLibrary(context.GetDefaultLocalLibrary());
+        if (!TEST_CHECK(context.Dispatch() == MC_OK) ||
+            !TEST_CHECK(context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL) ||
+            !TEST_CHECK(probe.Accepted() == 0))
+        {
             return 1;
         }
 
-        /* opting into the remote library starts its deferred connection. */
-        if (!TEST_CHECK(context.SelectLibrary(MC_LIBRARY_REMOTE) == MC_OK) ||
-            !TEST_CHECK(probe.WaitFor(1)) || !TEST_CHECK(!remoteUntouched()) ||
-            !TEST_CHECK(context.Close() == MC_OK)) {
-            return 1;
-        }
-    }
-    {
-        /* reconnect is also an explicit network action while the selected
-        library remains local; it must not require a remote-selection detour. */
-        api::Context context(options);
-        if (!TEST_CHECK(remoteUntouched()) ||
-            !TEST_CHECK(context.ReconnectRemoteLibrary() == MC_OK) ||
-            !TEST_CHECK(probe.WaitFor(2)) ||
+        auto endpoint = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
+        endpoint.host = "127.0.0.1";
+        endpoint.websocket_port = probe.Port();
+        api::RemoteSession session(endpoint);
+        session.Connect(context, [](mc_result, mc_remote_state, std::string_view) {});
+        if (!TEST_CHECK(probe.WaitFor(1)) ||
             !TEST_CHECK(context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL) ||
-            !TEST_CHECK(context.Close() == MC_OK)) {
+            !TEST_CHECK(session.Disconnect() == MC_OK) || !TEST_CHECK(context.Close() == MC_OK))
+        {
             return 1;
         }
     }
-    {
-        /* without the override, restoring a persisted remote selection retains
-        its automatic connection behavior. */
-        options.flags = 0;
-        api::Context context(options);
-        if (!TEST_CHECK(context.GetLibraryStatus().kind == MC_LIBRARY_REMOTE) ||
-            !TEST_CHECK(probe.WaitFor(3)) || !TEST_CHECK(!remoteUntouched()) ||
-            !TEST_CHECK(context.Close() == MC_OK)) {
-            return 1;
-        }
-    }
-    return 0;
+    return TEST_CHECK(probe.Accepted() == 1) ? 0 : 1;
 }

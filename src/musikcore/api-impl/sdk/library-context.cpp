@@ -69,7 +69,7 @@ mc_result musik::core::ffi::set_context_library(mc_context& context,
 {
     if (context.services & MC_SERVICE_LIBRARY) {
         return context.CallOnContextThread([&](ContextRuntime& runtime) {
-            return library ? runtime.SelectLibrary(library) : MC_ERROR_UNSUPPORTED;
+            return library ? runtime.SetLibrary(library) : MC_ERROR_UNSUPPORTED;
         });
     }
     return update_library(context, std::move(library), std::move(status), false, true);
@@ -79,25 +79,6 @@ mc_result musik::core::ffi::publish_library_selection(mc_context& context,
     std::shared_ptr<const musik::core::library::Library> library, LibraryStatus status, bool selectionChanged)
 {
     return update_library(context, std::move(library), std::move(status), true, selectionChanged);
-}
-
-mc_result MC_CALL mc_context_reconnect_remote_library(mc_context* context) {
-    if (!context) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return context->CallOnContextThread([&](auto& runtime) {
-        return runtime.ReconnectRemote();
-    });
-}
-
-mc_result MC_CALL mc_context_select_library(mc_context* context, mc_library_kind kind) {
-    if (!context || (kind != MC_LIBRARY_LOCAL && kind != MC_LIBRARY_REMOTE)) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-
-    return context->CallOnContextThread([&](auto& runtime) {
-        return runtime.SelectLibrary(kind);
-    });
 }
 
 namespace musik { namespace core { namespace ffi {

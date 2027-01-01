@@ -49,14 +49,13 @@ int main(int argc, char** argv) {
     playback and its dependencies without starting the indexer. */
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
     options.plugin_directory = argv[1];
-    options.flags = MC_CONTEXT_START_LOCAL;
 
     mc_track_query query = MC_TRACK_QUERY_DEFAULT;
     mc_request_id request = 0;
     mc_result waited = MC_ERROR_INTERNAL;
 
     if (mc_context_create(&options, &context, NULL) == MC_OK &&
-        mc_context_get_library(context, &library) == MC_OK &&
+        mc_context_get_default_local_library(context, &library) == MC_OK &&
         mc_context_get_playback(context, &playback) == MC_OK &&
         mc_library_query_tracks_async(context, library, &query, completed, &outcome, &request) == MC_OK)
     {

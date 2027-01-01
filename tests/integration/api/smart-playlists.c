@@ -37,9 +37,15 @@ static mc_result wait_for_completion(mc_context* context) {
 }
 
 static void prepare(const char* root) {
+    mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+    options.services = MC_SERVICE_NONE;
+    mc_context* context = NULL;
+    REQUIRE(mc_context_create(&options, &context, NULL) == MC_OK);
+
     mc_library* library = NULL;
-    REQUIRE(mc_library_open_local(root, MC_LIBRARY_READ_WRITE, &library) == MC_OK);
+    REQUIRE(mc_library_open_local(context, root, MC_LIBRARY_READ_WRITE, &library) == MC_OK);
     mc_library_destroy(&library);
+    REQUIRE(mc_context_destroy(&context) == MC_OK);
 
     char path[4096];
     const int length = snprintf(path, sizeof(path), "%s/musik.db", root);
@@ -279,7 +285,7 @@ int main(int argc, char** argv) {
     mc_context* context = NULL;
     mc_library* library = NULL;
     REQUIRE(mc_context_create(&options, &context, NULL) == MC_OK);
-    REQUIRE(mc_library_open_local(argv[1], MC_LIBRARY_READ_WRITE, &library) == MC_OK);
+    REQUIRE(mc_library_open_local(context, argv[1], MC_LIBRARY_READ_WRITE, &library) == MC_OK);
 
     char value[] = "calm";
     mc_predicate_node nodes[] = {
@@ -358,7 +364,7 @@ int main(int argc, char** argv) {
         context, library, 1, read_definition, NULL, &request));
 
     mc_library_destroy(&library);
-    REQUIRE(mc_library_open_local(argv[1], MC_LIBRARY_READ_WRITE, &library) == MC_OK);
+    REQUIRE(mc_library_open_local(context, argv[1], MC_LIBRARY_READ_WRITE, &library) == MC_OK);
     RUN(MC_OK, mc_library_read_smart_playlist_definition_async(
         context, library, smart_id, read_definition, "Scoped", &request));
     REQUIRE(revision == 3);

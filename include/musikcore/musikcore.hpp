@@ -13,7 +13,6 @@
 #include <musikcore/media.hpp>
 #include <musikcore/output.hpp>
 #include <musikcore/equalizer.hpp>
-#include <musikcore/indexer.hpp>
 #include <musikcore/track-list-window.hpp>
 #include <musikcore/visualizer.hpp>
 #include <musikcore/settings.hpp>

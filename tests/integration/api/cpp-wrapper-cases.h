@@ -12,14 +12,21 @@ bool query_test_dispatch_until(mc_context*, const std::function<bool()>&);
 class CoreRuntime;
 
 namespace wrapper_tests {
-    bool checkQuery(const char* directory);
-    bool checkSearch(const char* directory);
-    bool checkResultWindows(const char* directory);
+    struct QueryFixture {
+        const char* directory;
+#ifdef MUSIKCORE_TEST_PRODUCTION_RUNTIME
+        const CoreRuntime& runtime;
+#endif
+    };
+
+    bool checkQuery(const QueryFixture& fixture);
+    bool checkSearch(const QueryFixture& fixture);
+    bool checkResultWindows(const QueryFixture& fixture);
 #ifdef MUSIKCORE_TEST_PRODUCTION_RUNTIME
     bool checkMessageCleanup();
     bool checkPlaybackCommands(CoreRuntime& host);
-    bool checkRemoteQueryPayloads();
-    bool checkBrowseReads(const char* directory, const char* mediaDirectory);
-    bool checkSelectedBackend();
+    bool checkRemoteQueryPayloads(const CoreRuntime& host);
+    bool checkBrowseReads(const CoreRuntime& host, const char* directory, const char* mediaDirectory);
+    bool checkSelectedBackend(const CoreRuntime& host);
 #endif
 }

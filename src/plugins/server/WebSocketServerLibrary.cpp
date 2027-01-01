@@ -616,7 +616,7 @@ namespace {
             return MC_ERROR_UNSUPPORTED;
         }
         const auto scan = options.value(wire::field::type, std::string("reindex")) == "rebuild"
-            ? MC_INDEXER_REBUILD : MC_INDEXER_SCAN_LOCAL;
+            ? MC_INDEXER_REBUILD : MC_INDEXER_SCAN_ALL;
         auto* pending = new std::function<void(mc_result)>(
             [&context, completion = std::move(completion)](mc_result result) {
                 try {

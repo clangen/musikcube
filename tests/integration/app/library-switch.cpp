@@ -66,7 +66,7 @@ namespace {
         if (context.GetLibrary()) {
             return false;
         }
-        context.SetLibrary(Library::OpenLocal(origin, LibraryAccess::ReadOnly));
+        context.SetLibrary(Library::OpenLocal(context, origin, LibraryAccess::ReadOnly));
         const auto pinned = context.GetLibrary();
         if (!pinned) {
             return false;
@@ -110,7 +110,7 @@ namespace {
             return false;
         }
         /* The old search used the selected library. No caller-side invalidation is needed. */
-        context.SetLibrary(Library::OpenLocal(destination, LibraryAccess::ReadOnly));
+        context.SetLibrary(Library::OpenLocal(context, destination, LibraryAccess::ReadOnly));
         if (context.Dispatch() != MC_OK || switchedLibrary != 1 || rendered != 0 || visible) {
             return false;
         }
@@ -166,7 +166,7 @@ namespace {
         if (context.GetLibrary()) {
             return false;
         }
-        context.SetLibrary(Library::OpenLocal(destination, LibraryAccess::ReadOnly));
+        context.SetLibrary(Library::OpenLocal(context, destination, LibraryAccess::ReadOnly));
         search(destinationTitle);
         if (!query_test_wait_for_wakeup(++wakes)) {
             return false;

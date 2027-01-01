@@ -122,9 +122,9 @@ static int hide_fixture_track(const char *root) {
 }
 
 /* Create a public local identity for the supplied isolated database directory. */
-static mc_library *open_local_library(const char *directory) {
+static mc_library *open_local_library(mc_context* context, const char* directory) {
     mc_library *library = NULL;
-    mc_library_open_local(directory, MC_LIBRARY_READ_ONLY, &library);
+    mc_library_open_local(context, directory, MC_LIBRARY_READ_ONLY, &library);
     return library;
 }
 
@@ -205,7 +205,7 @@ static int check_indexed_library(const char *directory) {
 
     mc_context *context = NULL;
     if (mc_context_create(&options, &context, NULL) != MC_OK) return 1;
-    mc_library *library = open_local_library(directory);
+    mc_library *library = open_local_library(context, directory);
     if (!library) {
         mc_context_destroy(&context);
         return 1;
@@ -273,7 +273,7 @@ int main(int argc, char **argv) {
     mc_context *context = NULL;
     if (mc_context_create(&options, &context, NULL) != MC_OK) return 1;
 
-    mc_library *library = open_local_library(argv[1]);
+    mc_library *library = open_local_library(context, argv[1]);
     if (!library) {
         mc_context_destroy(&context);
         return 1;

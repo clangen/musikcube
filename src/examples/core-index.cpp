@@ -1,13 +1,8 @@
-#include <musikcore/indexer.hpp>
+#include <musikcore/context.hpp>
 
 #include <iostream>
 
 namespace api = musik::core::api;
-
-struct Scan {
-    bool finished = false;
-    bool cancelled = false;
-};
 
 int main(int argc, char** argv) {
     if (argc != 3) {
@@ -18,48 +13,31 @@ int main(int argc, char** argv) {
     try {
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_INDEXER;
-        options.flags = MC_CONTEXT_START_LOCAL;
         options.plugin_directory = argv[1];
 
-        Scan scan;
-
+        mc_result outcome = MC_ERROR_INTERNAL;
         api::Context context(options);
-        api::Indexer indexer(context);
+        auto library = context.GetDefaultLocalLibrary();
 
-        /* adding a directory keeps it in the local library's list of scan locations. */
-        auto status = indexer.AddPath(argv[2]);
-
-        if (status != MC_OK) {
-            throw api::Error(status);
+        if (const auto added = library.AddIndexerPath(context, argv[2]); added != MC_OK) {
+            throw api::Error(added);
         }
 
-        /* subscribe first so even a short scan can report its final result. */
-        auto listener = indexer.RegisterListener([&scan](const mc_indexer_event& notification) {
-            if (notification.type == MC_INDEXER_FINISHED) {
-                std::cout << "Scan finished. Items scanned: " << notification.payload.updates << '\n';
-                scan.finished = true;
-            }
-            else if (notification.type == MC_INDEXER_CANCELLED) {
-                std::cerr << "Scan cancelled.\n";
-                scan.cancelled = true;
-            }
-        });
+        /* a new path schedules a scan automatically. request our own result
+        so this also scans a previously configured path. */
+        const auto request = library.ScheduleScan(context, MC_INDEXER_SCAN_ALL,
+            [&](mc_result result, std::string_view) { outcome = result; });
 
-        status = indexer.Schedule(MC_INDEXER_SCAN_LOCAL);
-
-        if (status != MC_OK) {
-            throw api::Error(status);
+        if (const auto waited = context.Wait(request); waited != MC_OK) {
+            throw api::Error(waited);
         }
 
-        while (!scan.finished && !scan.cancelled) {
-            status = context.WaitAndDispatch();
-
-            if (status != MC_OK) {
-                throw api::Error(status);
-            }
+        if (outcome != MC_OK) {
+            throw api::Error(outcome);
         }
 
-        return scan.cancelled ? 1 : 0;
+        std::cout << "Scan finished.\n";
+        return 0;
     }
     catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

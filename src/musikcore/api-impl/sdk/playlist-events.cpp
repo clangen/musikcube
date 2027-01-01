@@ -91,7 +91,7 @@ mc_result MC_CALL mc_playlist_register_listener(
         });
     }
     const auto& playlistLibrary = library->instance;
-    if (!ffi::ContextRuntime::Accepts(*context->mainDispatcher, *playlistLibrary)) {
+    if (!playlistLibrary->BelongsTo(*context->mainDispatcher)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     if (!(playlistLibrary->Capabilities() & MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS)) {

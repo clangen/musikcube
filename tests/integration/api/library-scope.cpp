@@ -264,12 +264,13 @@ int main(int argc, char** argv) {
     const auto locator = directory.string();
     mc_library* library = nullptr;
     mc_library* independent = nullptr;
-    require(mc_library_open_local(locator.c_str(), MC_LIBRARY_READ_ONLY, &library) == MC_OK && mc_library_open_local(locator.c_str(), MC_LIBRARY_READ_ONLY, &independent) == MC_OK,
-        "create instances");
     mc_context* context = nullptr;
     musik::core::runtime::MessageQueue host;
     auto contextOptions = TestHostOptions(host);
     require(mc_context_create(&contextOptions, &context, nullptr) == MC_OK, "create context");
+    require(mc_library_open_local(context, locator.c_str(), MC_LIBRARY_READ_ONLY, &library) == MC_OK &&
+        mc_library_open_local(context, locator.c_str(), MC_LIBRARY_READ_ONLY, &independent) == MC_OK,
+        "create instances");
     require(mc_context_set_library(context, library) == MC_OK, "select instance");
     mc_library* alias = nullptr;
     require(mc_context_get_library(context, &alias) == MC_OK, "get alias");
@@ -382,7 +383,7 @@ int main(int argc, char** argv) {
     createLibrary(otherDirectory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Other library',1,0)");
     const auto otherLocator = otherDirectory.string();
     mc_library* other = nullptr;
-    require(mc_library_open_local(otherLocator.c_str(), MC_LIBRARY_READ_ONLY, &other) == MC_OK, "create separate library");
+    require(mc_library_open_local(context, otherLocator.c_str(), MC_LIBRARY_READ_ONLY, &other) == MC_OK, "create separate library");
     Reply otherReply;
     require(mc_library_query_tracks_async(
                 context, other, &query,

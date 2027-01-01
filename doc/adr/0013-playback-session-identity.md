@@ -30,9 +30,10 @@ the resume index and the position together in one private file. Replace
 it atomically at shutdown. A path or server address can stay the same
 after the database changes. Remote servers supply the UUID at sign-in.
 
-A copied database carries the original UUID. Restore treats the two as the
-same database. Give independently edited copies different identities before
-using them with the same profile.
+A copied database carries the original UUID. Opening both files for writing
+in one context would make a saved queue ambiguous. Reject the second open
+before committing migrations. Reopening the same file through another path
+shares the writer.
 
 Saving in the library would require write access and put private state in
 shared data. Splitting the queue across app settings and the database let

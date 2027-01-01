@@ -15,7 +15,6 @@ INPUT                  = doc/playback-api.dox \
                          include/musikcore/library/remote-session.hpp \
                          include/musikcore/detail/context.hpp \
                          include/musikcore/indexer.h \
-                         include/musikcore/indexer.hpp \
                          doc/application-api.dox \
                          include/musikcore/output.hpp \
                          include/musikcore/equalizer.hpp \

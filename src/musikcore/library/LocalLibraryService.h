@@ -44,88 +44,88 @@
 #include <musikcore/library/QueryBase.h>
 
 #include <musikcore/runtime/Dispatcher.h>
+#include <span>
 #include <string>
 
 namespace musik { namespace core { namespace library {
 
-    namespace query { class SqliteTrackReader; }
+    namespace query {
+        class SqliteTrackReader;
+    }
 
     /* owns a local library, its query worker and optional indexer. */
-    class LocalLibraryService :
-        public LibraryService,
-        public musik::core::runtime::IMessageTarget,
-        public std::enable_shared_from_this<LocalLibraryService>
-    {
-        public:
-            using LocalQuery = musik::core::library::query::QueryBase;
-            using LocalQueryPtr = std::shared_ptr<LocalQuery>;
-            using MessageQueue = musik::core::runtime::IMessageQueue;
+    class LocalLibraryService : public LibraryService, public musik::core::runtime::IMessageTarget {
+    public:
+        using LocalQuery = musik::core::library::query::QueryBase;
+        using LocalQueryPtr = std::shared_ptr<LocalQuery>;
+        using MessageQueue = musik::core::runtime::IMessageQueue;
+        using DispatcherPtr = std::shared_ptr<runtime::Dispatcher>;
 
-            using Shared = std::shared_ptr<LocalLibraryService>;
+        using Shared = std::shared_ptr<LocalLibraryService>;
 
-            static Shared Open(const char* directory);
-            static Shared OpenConfigured(int id, MessageQueue& queue, Scope scope, bool enableIndexer);
+        LocalLibraryService(const LocalLibraryService&) = delete;
 
-            LocalLibraryService(const LocalLibraryService&) = delete;
-            virtual ~LocalLibraryService();
+        ~LocalLibraryService() override;
 
-            /* LibraryService */
-            bool Enqueue(QueryPtr query, Callback cb = Callback()) override;
-            bool EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback cb = Callback()) override;
-            musik::core::Indexer *Indexer() override;
-            std::vector<std::pair<int32_t, std::string>> Sources() const override { return this->sources; }
-            int Id() override;
-            const std::string& Name() override;
-            MessageQueue& GetMessageQueue() {
-                musik::contract::Assert(this->messageQueue, "only a configured library has a host queue");
-                return *this->messageQueue;
-            }
-            IResourceLocator& GetResourceLocator() override;
-            bool IsConfigured() override;
+        static Shared Open(
+            const char* directory, DispatcherPtr owner, bool enableIndexer, std::span<const Shared> writers);
+        static Shared OpenConfigured(DispatcherPtr owner, Scope scope, bool enableIndexer);
 
-            /* call after provider bindings and library ownership are ready. */
-            void ResumePendingMigrationScan();
-            ConnectionState GetConnectionState() const override { return ConnectionState::Connected; }
-            Type GetType() const override { return Type::Local; }
-            void Close() override;
+        /* LibraryService */
+        bool Enqueue(QueryPtr query, Callback cb = Callback()) override;
+        bool EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback cb = Callback()) override;
+        musik::core::Indexer* Indexer() override;
+        std::vector<std::pair<int32_t, std::string>> Sources() const override { return this->sources; }
+        const std::string& Name() override;
+        MessageQueue& GetMessageQueue() {
+            return *this->messageQueue;
+        }
+        IResourceLocator& GetResourceLocator() override;
+        bool IsConfigured() override;
 
-            /* IMessageTarget */
-            void ProcessMessage(musik::core::runtime::IMessage &message) override;
+        /* call after provider bindings and library ownership are ready. */
+        void ResumePendingMigrationScan();
+        ConnectionState GetConnectionState() const override { return ConnectionState::Connected; }
+        Type GetType() const override { return Type::Local; }
+        void Close() override;
 
-            /* implementation specific */
-            runtime::Dispatcher& Dispatcher() { return this->dispatcher; }
-            db::Connection& GetConnection() { return this->db; }
-            std::string GetLibraryDirectory();
-            std::string GetDatabaseFilename();
-            const std::shared_ptr<const query::SqliteTrackReader>& Reader() const { return this->reader; }
-            const std::string& Uuid() const { return this->uuid; }
-            static std::string CreateDatabase(db::Connection& db);
+        /* IMessageTarget */
+        void ProcessMessage(musik::core::runtime::IMessage& message) override;
 
-            /* indexes */
-            static bool CreateIndexes(db::Connection &db);
-            static bool InvalidateTrackMetadata(db::Connection &db);
+        /* implementation specific */
+        const DispatcherPtr& Owner() const { return this->owner; }
+        runtime::Dispatcher& Dispatcher() { return this->dispatcher; }
+        db::Connection& GetConnection() { return this->db; }
+        std::string GetLibraryDirectory();
+        std::string GetDatabaseFilename();
+        const std::shared_ptr<const query::SqliteTrackReader>& Reader() const { return this->reader; }
+        const std::string& Uuid() const { return this->uuid; }
+        static std::string CreateDatabase(db::Connection& db, std::span<const Shared> writers = {});
 
-        private:
-            class QueryCompletedMessage;
+        /* indexes */
+        static bool CreateIndexes(db::Connection& db);
+        static bool InvalidateTrackMetadata(db::Connection& db);
 
-            class Writer;
+    private:
+        class QueryCompletedMessage;
+        class Writer;
 
-            LocalLibraryService(std::string name, int id, MessageQueue* queue, Scope scope);
+        LocalLibraryService(std::string name, std::string filename, DispatcherPtr owner, Scope scope);
 
-            Shared Start(bool enableIndexer);
+        void Start(bool enableIndexer);
 
-            runtime::Dispatcher dispatcher{"library"};
+        runtime::Dispatcher dispatcher { "library" };
 
-            std::unique_ptr<Writer> writer;
-            std::string uuid;
-            std::string filename;
-            int id;
-            std::string name;
+        const DispatcherPtr owner;
+        std::unique_ptr<Writer> writer;
+        std::string uuid;
+        std::string filename;
+        std::string name;
 
-            std::vector<std::pair<int32_t, std::string>> sources;
-            std::unique_ptr<core::Indexer> indexer;
-            core::db::Connection db;
-            std::shared_ptr<const query::SqliteTrackReader> reader;
+        std::vector<std::pair<int32_t, std::string>> sources;
+        std::unique_ptr<core::Indexer> indexer;
+        core::db::Connection db;
+        std::shared_ptr<const query::SqliteTrackReader> reader;
     };
 
 } } }

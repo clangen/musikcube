@@ -86,12 +86,11 @@ class RemoteLibraryService::QueryCompletedMessage: public Message {
         Callback callback;
 };
 
-RemoteLibraryService::RemoteLibraryService(std::string name, int id, MessageQueue* messageQueue, Scope scope,
+RemoteLibraryService::RemoteLibraryService(std::string name, MessageQueue* messageQueue, Scope scope,
     OptionsProvider options, uint64_t maxPendingQueries)
 : LibraryService(messageQueue, scope)
 , options(std::move(options))
 , wsc(*this, true, maxPendingQueries)
-, id(id)
 , name(std::move(name))
 , exit(false)
 {
@@ -105,10 +104,6 @@ RemoteLibraryService::~RemoteLibraryService() {
     if (this->messageQueue) {
         this->messageQueue->Unregister(this);
     }
-}
-
-int RemoteLibraryService::Id() {
-    return this->id;
 }
 
 const std::string& RemoteLibraryService::Name() {

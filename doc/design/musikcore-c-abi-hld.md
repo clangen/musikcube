@@ -294,7 +294,7 @@ the origin of a result.
 why typed queries belong to operations and results retain their view.
 
 [ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md) explains how
-request contexts share independent libraries and which operations require
+one context owns multiple local libraries and which operations require
 the engine context.
 [ADR-0012](../adr/0012-library-status-and-observers.md) defines view identity,
 capabilities and the choice of which library to observe.
@@ -303,7 +303,7 @@ retains its source across browsing changes and matches it after restart.
 [ADR-0014](../adr/0014-remote-library-reconnection.md) defines when a remote
 view resumes and why interrupted requests are never replayed.
 The [multi-library handoff](multi-library-handoff.md) records the agreed phases.
-A separate default engine owns the configured library and local playback.
+The engine starts on the default local library. Clients connect remote sessions explicitly.
 The [release checklist](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
 tracks verification before 1.0.
 
@@ -361,7 +361,7 @@ The default context starts the complete engine. Callers can select a fixed set
 of Library, Plugins, Indexer, and Playback services at creation; prerequisite
 expansion starts Library and Plugins for either Indexer or Playback. Playback
 does not require indexing. An explicit empty set retains request processing
-for caller-owned libraries/sessions. See [the lifecycle contract](musikcore-c-abi-design.md#context-and-runtime-lifecycle)
+for local libraries opened by that context and explicit remote sessions. See [the lifecycle contract](musikcore-c-abi-design.md#context-and-runtime-lifecycle)
 and [ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md).
 
 Explicit URI player resources can be constructed within a Plugins-only context,

@@ -2,9 +2,8 @@
 
 **Status** Accepted
 
-**A context owns the services it starts and the requests submitted through
-it. An independently opened library has its own lifetime.** Every operation
-on a live engine service must identify the context that owns it.
+**A context owns its local library writers, optional indexers and requests.**
+Pass the opening context when using a local view or its results.
 
 For example, two tabs can show different views of the same database. Closing
 one tab releases its handle. The other tab can keep searching, and requests
@@ -16,7 +15,7 @@ that were already accepted still get their callbacks.
 | --- | --- |
 | Configured services, including the default library writer | The engine context |
 | Request IDs, cancellation and [callback delivery](0002-dispatch-cancellation-and-shutdown.md) | The context used to submit the request |
-| Connections and worker for an independently opened writable database | The library service shared by writable views of that database |
+| Database connection, query worker and optional indexer | One writer per file in the opening context |
 | [Source filters](0009-library-scope-query-lifetime.md) | The library view |
 | [Ordered IDs and original library](0003-origin-bound-results-and-paged-metadata.md) | The search result |
 | Loaded [plugin modules](0006-c-provider-bootstrap-and-unload-lifetime.md) | The engine's plugin session |
@@ -40,16 +39,20 @@ The app chooses services at startup. The context adds prerequisites and
 manages startup and shutdown order. Changing the set requires a new context.
 This avoids asking each app to undo a partially completed service change.
 
-## Why separate libraries from contexts?
+## Why share a writer within one context?
 
-A writer per context would tie each database to an event loop. One worker
-for all libraries would let a slow read block every tab. Instead, one context
-can serve many libraries, and several contexts can submit work to the same
-library. Use separate contexts when a slow callback in one tab would delay
-another tab's callbacks.
+A scanner uses providers belonging to the engine. Sharing a writable view
+between contexts left no single owner responsible for stopping those providers
+after the last scan. Requiring a separate engine per library would duplicate
+playback and plugin state. Each database now has its own worker and shares the
+opening context’s callback dispatcher. This keeps a slow database query from
+blocking queries on another database. A slow host callback can still delay
+other callbacks.
 
-Handles, selections, results and accepted requests keep a library alive.
-Shutting down a context stops its services. Old service handles cannot
-restart them, and owned results keep their documented lifetimes.
+Closing a tab releases the view. Its writer stays open until context shutdown,
+so closing the last tab cannot stop a worker from its own completion callback.
+The cost is that each opened writer keeps its resources and file reservation
+until shutdown. Another context can inspect that file through its own read-only
+view. Owned results keep their documented lifetimes.
 
 See [service selection and local database access](../design/musikcore-c-abi-design.md#context-and-runtime-lifecycle).

@@ -36,6 +36,7 @@
 
 #include <musikcore/detail/state-version.hpp>
 #include <musikcore/db/Connection.h>
+#include <musikcore/indexer.h>
 #include <musikcore/plugin/indexer.h>
 
 #include <musikcore/subscriptions.hpp>
@@ -47,6 +48,7 @@
 #include <optional>
 
 #include <filesystem>
+#include <fstream>
 #include <thread>
 #include <condition_variable>
 #include <deque>
@@ -79,13 +81,6 @@ namespace musik { namespace core {
                 StateStopped = 3
             };
 
-            enum class SyncType {
-                All = 0,
-                Local = 1,
-                Rebuild = 2,
-                Sources = 3
-            };
-
             Indexer(
                 const std::string& libraryPath,
                 const std::string& dbFilename);
@@ -94,10 +89,11 @@ namespace musik { namespace core {
 
             ~Indexer();
 
-            void AddPath(const std::string& path);
-            void RemovePath(const std::string& path);
+            mc_result AddPath(const std::string& path);
+            mc_result RemovePath(const std::string& path);
             void GetPaths(std::vector<std::string>& paths);
-            void Schedule(SyncType type);
+            mc_result SetPaths(const char* const* paths, size_t count);
+            mc_result Schedule(mc_indexer_scan type, runtime::Dispatcher::Completion completion = {});
             void Cancel();
             void Shutdown();
 
@@ -120,20 +116,22 @@ namespace musik { namespace core {
             void StartPendingSourceScans();
             std::vector<std::pair<int32_t, std::string>> GetSources() const { return this->sourceDescriptions; }
 
-            api::Subscriptions<> Started;
-            api::Subscriptions<int> Finished;
-            api::Subscriptions<int> Cancelled;
-            api::Subscriptions<int> Progress;
+            /* published on the scan worker before the corresponding requests complete. */
+            api::Subscriptions<const mc_indexer_event&> Events;
 
         private:
-            struct AddRemoveContext {
-                bool add{ false };
-                std::string path;
-            };
+            static constexpr int AllSources = 0;
 
             struct SyncContext {
-                SyncType type;
+                mc_indexer_scan type;
                 int sourceId;
+                std::vector<runtime::Dispatcher::Completion> completions;
+
+                void Complete(mc_result result) const {
+                    for (const auto& complete : this->completions) {
+                        complete(result);
+                    }
+                }
             };
 
             typedef std::vector<std::shared_ptr<
@@ -143,28 +141,27 @@ namespace musik { namespace core {
                 musik::core::plugin::IndexerSource>> IndexerSourceList;
 
             void RunScans();
-            void CompleteScan();
+            void CompleteScan(const SyncContext& context, mc_result result);
+            void Publish(mc_indexer_event_type type, mc_result result = MC_OK);
             void InterruptSource(const std::shared_ptr<musik::core::plugin::IndexerSource>& source, StateVersion scanVersion);
 
-            void Synchronize(const SyncContext& context);
+            mc_result Synchronize(const SyncContext& context);
 
             void FinalizeSync(const SyncContext& context);
 
             void SyncDelete();
             void SyncCleanup();
 
-
             mc_indexer_scan_decision SyncSource(
                 musik::core::plugin::IndexerSource* source,
                 const std::vector<std::string>& paths);
 
-            void ProcessAddRemoveQueue();
+            mc_result SavePathsLocked(std::vector<std::string> updated);
             void SyncOptimize();
             void RunAnalyzers();
-            std::set<int> GetOrphanedSourceIds();
             int RemoveAllForSourceId(int sourceId);
 
-            bool Schedule(SyncType type, musik::core::plugin::IndexerSource *source);
+            mc_result QueueScanLocked(mc_indexer_scan type, int sourceId, runtime::Dispatcher::Completion completion = {});
             void IncrementTracksScanned(int delta = 1);
 
             void ScanFiles(const std::vector<std::string>& paths, const std::vector<int64_t>& pathIds);
@@ -189,7 +186,7 @@ namespace musik { namespace core {
             runtime::Dispatcher indexerDispatcher{"indexer"};
             int incrementalUrisScanned = 0;
             int totalUrisScanned = 0;
-            std::deque<AddRemoveContext> addRemoveQueue;
+            std::ofstream logFile;
             std::deque<SyncContext> syncQueue;
             TagReaderList tagReaders;
             IndexerSourceList sources;

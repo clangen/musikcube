@@ -50,11 +50,11 @@ namespace {
             const auto* indexer = services.indexer;
             this->preStartRejected = this->preStartRejected && indexer && indexer->schedule_async &&
                 !indexer->request_rescan &&
-                indexer->schedule_async(indexer->context, MC_INDEXER_SCAN_LOCAL, nullptr, this) ==
+                indexer->schedule_async(indexer->context, MC_INDEXER_SCAN_ALL, nullptr, this) ==
                     MC_ERROR_INVALID_ARGUMENT &&
                 indexer->schedule_async(indexer->context, static_cast<mc_indexer_scan>(MC_INDEXER_REBUILD + 1), Completed, this) ==
                     MC_ERROR_INVALID_ARGUMENT &&
-                indexer->schedule_async(indexer->context, MC_INDEXER_SCAN_LOCAL, Completed, this) == MC_ERROR_CANCELLED;
+                indexer->schedule_async(indexer->context, MC_INDEXER_SCAN_ALL, Completed, this) == MC_ERROR_CANCELLED;
         }
         ~TestRemote() { record("destroy\n"); }
 
@@ -148,7 +148,7 @@ namespace {
                 return MC_OK;
             }
             if (std::getenv("MUSIKCORE_TEST_REMOTE_INDEXER")) {
-                return this->indexer->schedule_async(this->indexer->context, MC_INDEXER_SCAN_LOCAL, Completed, this);
+                return this->indexer->schedule_async(this->indexer->context, MC_INDEXER_SCAN_ALL, Completed, this);
             }
 #ifndef MUSIKCORE_TEST_REMOTE_PEER
             if (std::getenv("MUSIKCORE_TEST_REMOTE_ACCESS")) {
@@ -335,7 +335,7 @@ namespace {
             if (host.set_volume_async(host.context, 0.5, Completed, this) != MC_ERROR_CANCELLED) {
                 record("late-command-accepted\n");
             }
-            if (this->indexer->schedule_async(this->indexer->context, MC_INDEXER_SCAN_LOCAL, Completed, this) !=
+            if (this->indexer->schedule_async(this->indexer->context, MC_INDEXER_SCAN_ALL, Completed, this) !=
                 MC_ERROR_CANCELLED)
             {
                 record("late-indexer-accepted\n");

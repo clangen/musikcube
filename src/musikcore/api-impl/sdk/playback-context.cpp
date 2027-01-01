@@ -25,7 +25,7 @@ mc_result MC_CALL mc_context_configure_playback_destination(
     if (!context || (destination != MC_PLAYBACK_DESTINATION_LOCAL && destination != MC_PLAYBACK_DESTINATION_REMOTE) ||
         (server_library && (destination != MC_PLAYBACK_DESTINATION_REMOTE ||
             server_library->instance->Kind() != LibraryService::Type::Remote || !server_library->instance->Service() ||
-            !musik::core::ffi::ContextRuntime::Accepts(*context->mainDispatcher, *server_library->instance))))
+            !server_library->instance->BelongsTo(*context->mainDispatcher))))
     {
         return MC_ERROR_INVALID_ARGUMENT;
     }

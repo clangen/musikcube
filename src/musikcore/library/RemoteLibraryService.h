@@ -96,7 +96,7 @@ namespace musik { namespace core { namespace library {
 
             using OptionsProvider = std::function<ConnectionOptions()>;
 
-            RemoteLibraryService(std::string name, int id, MessageQueue* messageQueue, Scope scope,
+            RemoteLibraryService(std::string name, MessageQueue* messageQueue, Scope scope,
                 OptionsProvider options, uint64_t maxPendingQueries = DefaultMaxPendingQueries);
             RemoteLibraryService(const RemoteLibraryService&) = delete;
 
@@ -107,7 +107,6 @@ namespace musik { namespace core { namespace library {
             bool EnqueueForConnection(StateVersion connection, QueryPtr query, Callback callback, size_t timeoutMs = 0);
             bool EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback = Callback()) override;
             musik::core::Indexer *Indexer() override;
-            int Id() override;
             const std::string& Name() override;
             LibraryService::IResourceLocator& GetResourceLocator() noexcept override { return *this; }
             bool IsConfigured() override;
@@ -153,7 +152,6 @@ namespace musik { namespace core { namespace library {
             std::vector<std::weak_ptr<net::RemotePlaybackService>> playbackObservers;
             musik::core::net::WebSocketClient wsc;
 
-            int id;
             std::string name;
 
             std::atomic<ConnectionState> connectionState{ ConnectionState::Disconnected };

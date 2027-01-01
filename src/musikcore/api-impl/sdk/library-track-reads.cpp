@@ -209,7 +209,7 @@ namespace musik { namespace core { namespace library {
             auto library = tracks->LibraryAt(offset + i);
             auto& row = read->output->rows.emplace_back();
             row.id = tracks->ids[offset + i];
-            if (library && !ffi::ContextRuntime::Accepts(*context->mainDispatcher, *library)) {
+            if (library && !library->BelongsTo(*context->mainDispatcher)) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             if (!library || (library->Service() && !library->Matches(library->Service().get()))) {

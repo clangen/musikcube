@@ -85,13 +85,12 @@ namespace wrapper_tests {
     }
 
     /* Verify typed remote query serialization preserves ordering/grouping and rejects malformed payloads. */
-    bool checkRemoteQueryPayloads() {
+    bool checkRemoteQueryPayloads(const CoreRuntime& host) {
         using namespace musik::core;
         using namespace musik::core::library;
         using namespace musik::core::library::query;
 
-        const auto local = musik::core::library::DefaultLocalService();
-        const auto remote = musik::core::library::DefaultRemoteService();
+        const auto local = host.DefaultLocalService();
         const auto roundTrip = [&](db::ISerializableQuery& remoteQuery) {
             const auto server = QueryRegistry::CreateLocalQueryFor(
                 remoteQuery.SerializeQuery(), local);
@@ -159,10 +158,10 @@ namespace wrapper_tests {
     }
 
     /* Compare category/directory selections and read reordered duplicate IDs through the selected backend. */
-    bool checkBrowseReads(const char* directory, const char* mediaDirectory) {
+    bool checkBrowseReads(const CoreRuntime& host, const char* directory, const char* mediaDirectory) {
         using namespace musik::core;
-        const auto selected = musik::core::library::DefaultLocalService();
-        const auto source = OpenFixtureLibrary();
+        const auto selected = host.DefaultLocalService();
+        const auto source = host.OpenFixtureLibrary();
         if (!source) return false;
 
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
@@ -243,11 +242,11 @@ namespace wrapper_tests {
 
     /* Switch the selected backend while retaining an identity so reads cannot silently use another
        library with colliding IDs. */
-    bool checkSelectedBackend() {
+    bool checkSelectedBackend(const CoreRuntime& host) {
         using namespace musik::core::api;
 
         using namespace musik::core;
-        const auto library = OpenFixtureLibrary();
+        const auto library = host.OpenFixtureLibrary();
         if (!library) return false;
         mc_result completed = MC_OK;
         TrackList tracks;
@@ -270,7 +269,7 @@ namespace wrapper_tests {
         if (!query_test_wait_for_wakeup(wakes + 1) || context.Dispatch() != MC_OK || tracks.Size() != 2) return false;
 
         /* Closing the library rejects reads even while its database file is present. */
-        musik::core::library::DefaultLocalService()->Close();
+        host.DefaultLocalService()->Close();
         library->OpenTrackSearch(context, TrackSearch{ { "Fixture Artist" } },
             [&](mc_result status, TrackList, std::string_view) { completed = status; });
         return query_test_wait_for_wakeup(wakes + 2) && context.Dispatch() == MC_OK && completed == MC_ERROR_IO;

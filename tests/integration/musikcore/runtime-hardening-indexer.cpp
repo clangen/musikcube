@@ -7,7 +7,7 @@
 #include "../../support/check.h"
 #include "../../support/DispatchWorker.h"
 #include <musikcore/musikcore.hpp>
-#include <musikcore/library/LibraryServices.h>
+#include <musikcore/api-impl/sdk/library-handles.h>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/common/Filesystem.h>
 #include <musikcore/db/Statement.h>
@@ -123,7 +123,6 @@ namespace runtime_tests {
         runtime::MessageQueue host;
         auto options = TestHostOptions(host);
         options.services = MC_SERVICE_INDEXER;
-        options.flags = MC_CONTEXT_START_LOCAL;
         api::Context context(options);
         using Wait = bool (*)();
         using Signal = void (*)();
@@ -135,8 +134,11 @@ namespace runtime_tests {
             return false;
         }
         unsigned starts = 0;
-        auto started = musik::core::library::DefaultLocalService()->Indexer()->Started.Subscribe([&] {
-            if (++starts == 2) {
+        auto scanner = context.GetDefaultLocalLibrary();
+        const auto library = scanner.Get()->instance->Service();
+        auto* native = library->Indexer();
+        auto started = native->Events.Subscribe([&](const mc_indexer_event& event) {
+            if (event.type == MC_INDEXER_STARTED && ++starts == 2) {
                 nextStarted();
             }
         });
@@ -144,17 +146,16 @@ namespace runtime_tests {
             unsigned cancelled = 0;
             unsigned finished = 0;
         } events;
-        api::Indexer scanner(context);
         /* distinguish the cancelled scan from its newer successful rescan. */
-        auto listener = scanner.RegisterListener([&events](const mc_indexer_event& notification) {
+        auto listener = scanner.RegisterIndexerListener(context, [&events](const mc_indexer_event& notification) {
             if (notification.type == MC_INDEXER_CANCELLED) {
                 ++events.cancelled;
             } else if (notification.type == MC_INDEXER_FINISHED) {
                 ++events.finished;
             }
         });
-        if (!TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_ALL) == MC_OK) || !TEST_CHECK(waitScan()) ||
-            !TEST_CHECK(scanner.Cancel() == MC_OK))
+        if (!TEST_CHECK(scanner.ScheduleScan(context, MC_INDEXER_SCAN_ALL) == MC_OK) || !TEST_CHECK(waitScan()) ||
+            !TEST_CHECK(scanner.CancelScan(context) == MC_OK))
         {
             return false;
         }
@@ -166,7 +167,6 @@ namespace runtime_tests {
         }
         /* source discovery can be constructed after shutdown. it must retain
         descriptions for loaded providers even when they had no library rows. */
-        auto library = musik::core::library::DefaultLocalService();
         const auto sources = library->Sources();
         if (!TEST_CHECK(!sources.empty())) {
             return false;
@@ -218,11 +218,12 @@ namespace runtime_tests {
         runtime::MessageQueue host;
         auto options = TestHostOptions(host);
         options.services = MC_SERVICE_INDEXER;
-        options.flags = MC_CONTEXT_START_LOCAL;
         std::optional<mc_result> saved;
+        std::optional<mc_result> failure, status;
+        int64_t playlistId = 0;
         api::Context context(options);
-        api::Indexer scanner(context);
-        auto local = library::DefaultLocalService();
+        auto scanner = context.GetDefaultLocalLibrary();
+        auto local = std::static_pointer_cast<library::LocalLibraryService>(scanner.Get()->instance->Service());
         auto* indexer = local->Indexer();
         FixtureModule fixture("org.musikcube.test.runtime-tag");
         auto readAhead = fixture.Symbol<bool (*)()>("tag_fixture_check_read_ahead");
@@ -245,33 +246,52 @@ namespace runtime_tests {
         std::atomic<bool> gated = false;
         std::atomic<bool> writerOnly = true;
         std::thread::id owner;
-        auto started = indexer->Started.Subscribe([&] { owner = std::this_thread::get_id(); });
-        auto progress = indexer->Progress.Subscribe([&](int count) {
-            if (owner != std::this_thread::get_id()) {
-                writerOnly = false;
+        std::promise<void> cancelled, finished;
+        auto scan = indexer->Events.Subscribe([&](const mc_indexer_event& event) {
+            if (event.type == MC_INDEXER_STARTED) {
+                owner = std::this_thread::get_id();
             }
-            if (count && !gated.exchange(true)) {
-                firstWrite.set_value();
-                resume.get_future().wait();
+            else if (event.type == MC_INDEXER_PROGRESS) {
+                if (owner != std::this_thread::get_id()) {
+                    writerOnly = false;
+                }
+                if (event.payload.updates && !gated.exchange(true)) {
+                    firstWrite.set_value();
+                    resume.get_future().wait();
+                }
+            }
+            else if (event.type == MC_INDEXER_CANCELLED) {
+                cancelled.set_value();
+            }
+            else if (event.type == MC_INDEXER_FINISHED) {
+                finished.set_value();
             }
         });
-        std::promise<void> cancelled, finished;
-        auto cancelEvent = indexer->Cancelled.Subscribe([&](int) { cancelled.set_value(); });
-        auto finishEvent = indexer->Finished.Subscribe([&](int) { finished.set_value(); });
-        if (!TEST_CHECK(scanner.AddPath(sdk::fs::pathToUtf8(media)) == MC_OK) ||
-            !TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK)) {
+        if (!TEST_CHECK(scanner.AddIndexerPath(context, sdk::fs::pathToUtf8(media)) == MC_OK)) {
             return false;
         }
         const bool bounded = readers == 1 || readAhead();
         firstWrite.get_future().wait();
         const bool full = readers == 1 || saturated();
         const auto browsable = trackCount();
-        const auto result = scanner.Cancel();
+        const auto result = scanner.CancelScan(context);
         resume.set_value();
         cancelled.get_future().wait();
         if (!TEST_CHECK(bounded) || !TEST_CHECK(full) || !TEST_CHECK(browsable == 1) || !TEST_CHECK(result == MC_OK)) {
             return false;
         }
+        int64_t originalId = 0;
+        if (!TEST_CHECK(local->Dispatcher().Call([&] {
+            db::Statement track("SELECT id FROM tracks WHERE source_id=0", local->GetConnection());
+            if (track.Step() != db::Row) {
+                return MC_ERROR_IO;
+            }
+            originalId = track.ColumnInt64(0);
+            return MC_OK;
+        }) == MC_OK)) {
+            return false;
+        }
+
         /* the remaining tracks fit in one batch. waiting for the last tag reader
         must release the writer even though the track count is below the checkpoint interval. */
         settings.SetInt(MC_SETTING_KEY_INDEXER_TRANSACTION_INTERVAL, files + 3);
@@ -285,18 +305,17 @@ namespace runtime_tests {
         else {
             std::ofstream(last / "last.scanfixture").put('x');
         }
-        if (!TEST_CHECK(scanner.AddPath(sdk::fs::pathToUtf8(last)) == MC_OK) ||
-            !TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK)) {
+        if (!TEST_CHECK(scanner.AddIndexerPath(context, sdk::fs::pathToUtf8(last)) == MC_OK)) {
             return false;
         }
         auto completion = finished.get_future();
         const bool blocked = lastEntered();
         const bool running = completion.wait_for(std::chrono::seconds(0)) == std::future_status::timeout;
-        const auto library = context.GetLibrary();
-        if (library) {
-            library->SavePlaylistByIds(context, 0, "During tag read", {},
-                [&](mc_result status, int64_t, std::string_view) { saved = status; });
-        }
+        scanner.SavePlaylistByIds(context, 0, "During tag read", { originalId },
+            [&](mc_result status, int64_t id, std::string_view) {
+                saved = status;
+                playlistId = id;
+            });
         const bool savedWhileReading = AwaitTestHost(host, [&] {
             return context.Dispatch() == MC_OK && saved.has_value();
         });
@@ -312,9 +331,104 @@ namespace runtime_tests {
             return false;
         }
 
-        /* Reject a late statement after SQLite has inserted the track. The
-        indexer must roll the whole file back and report that the scan ended. */
-        finishEvent.Reset();
+        scan.Reset();
+
+        /* cancelling removal leaves unchanged files with the old root ID.
+        re-adding the same directory must retain the rated track and its playlist. */
+        const auto mediaPath = sdk::fs::pathToUtf8(media);
+        const auto original = scanner.IndexerPaths(context);
+        db::Connection other;
+        if (!TEST_CHECK(other.Open(local->GetDatabaseFilename()) == db::Okay)) {
+            return false;
+        }
+        {
+            db::ScopedTransaction busy(other);
+            if (!TEST_CHECK(scanner.RemoveIndexerPath(context, mediaPath) == MC_ERROR_BUSY) ||
+                !TEST_CHECK(scanner.IndexerPaths(context) == original))
+            {
+                return false;
+            }
+        }
+        mc_result rated = MC_ERROR_INTERNAL;
+        const auto track = scanner.MakeTrackList(&originalId, 1).Ref(0);
+        const auto rating = track.SetRating(context, MC_TRACK_RATING_MAX,
+            [&](mc_result result, std::string_view) { rated = result; });
+        if (!TEST_CHECK(context.Wait(rating) == MC_OK && rated == MC_OK)) {
+            return false;
+        }
+
+        /* the missing track's ID matches the rated track in its low 32 bits.
+        removing it must preserve the rated track and playlist entry. */
+        const auto missingId = originalId + (int64_t { 1 } << 32);
+        {
+            db::Statement missing(
+                "INSERT INTO tracks(id, filename, path_id) "
+                "SELECT ?, filename || '.missing', path_id FROM tracks WHERE id=?",
+                other);
+            missing.BindInt64(0, missingId);
+            missing.BindInt64(1, originalId);
+            if (!TEST_CHECK(missing.Step() == db::Done && other.LastModifiedRowCount() == 1)) {
+                return false;
+            }
+        }
+
+        /* editing indexer paths must preserve tracks from an unavailable provider. */
+        constexpr int absentSource = 1234;
+        {
+            db::Statement insert(
+                "INSERT INTO tracks(source_id, filename, external_id) VALUES(?, 'fixture://track', 'track')", other);
+            insert.BindInt32(0, absentSource);
+            if (!TEST_CHECK(insert.Step() == db::Done)) {
+                return false;
+            }
+        }
+
+        ScanGate gate;
+        std::promise<void> restored;
+        auto changes = indexer->Events.Subscribe([&](const mc_indexer_event& event) {
+            if (event.type == MC_INDEXER_STARTED) {
+                gate.Started();
+            }
+            else if (event.type == MC_INDEXER_FINISHED) {
+                restored.set_value();
+            }
+        });
+        const bool requested = scanner.RemoveIndexerPath(context, mediaPath) == MC_OK && gate.Wait(1) &&
+            scanner.CancelScan(context) == MC_OK && scanner.AddIndexerPath(context, mediaPath) == MC_OK;
+        gate.Release(true);
+        if (!TEST_CHECK(requested)) {
+            return false;
+        }
+        restored.get_future().wait();
+        changes.Reset();
+
+        db::Statement removed("SELECT id FROM tracks WHERE id=?", other);
+        removed.BindInt64(0, missingId);
+        if (!TEST_CHECK(removed.Step() == db::Done)) {
+            return false;
+        }
+        {
+            db::Statement preserved("SELECT 1 FROM tracks WHERE source_id=? AND external_id='track'", other);
+            preserved.BindInt32(0, absentSource);
+            if (!TEST_CHECK(preserved.Step() == db::Row)) {
+                return false;
+            }
+        }
+        if (!TEST_CHECK(trackCount() == expected) || !TEST_CHECK(local->Dispatcher().Call([&] {
+            db::Statement retained(
+                "SELECT 1 FROM tracks t JOIN paths p ON p.id=t.path_id "
+                "JOIN playlist_tracks pt ON pt.track_external_id=t.external_id "
+                "WHERE t.id=? AND t.rating=? AND pt.playlist_id=?", local->GetConnection());
+            retained.BindInt64(0, originalId);
+            retained.BindInt32(1, MC_TRACK_RATING_MAX);
+            retained.BindInt64(2, playlistId);
+            return retained.Step() == db::Row ? MC_OK : MC_ERROR_IO;
+        }) == MC_OK)) {
+            return false;
+        }
+
+        /* reject a late statement after SQLite has inserted the track. the
+        scanner must roll the file back and report the same error on both channels. */
         if (local->Dispatcher().Call([&] {
             return local->GetConnection().Execute(
                 "CREATE TRIGGER reject_track BEFORE UPDATE OF album_id ON tracks "
@@ -324,24 +438,30 @@ namespace runtime_tests {
             return false;
         }
         std::ofstream(media / "rejected.scanfixture").put('x');
-        std::promise<void> failedScan;
-        auto failed = indexer->Finished.Subscribe([&](int) { failedScan.set_value(); });
-        return TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK) &&
-            TEST_CHECK(failedScan.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready) &&
-            TEST_CHECK(trackCount() == expected);
+        auto failed = scanner.RegisterIndexerListener(context, [&](const mc_indexer_event& event) {
+            if (event.type == MC_INDEXER_FAILED) {
+                failure = event.payload.result;
+            }
+        });
+        const auto request = scanner.ScheduleScan(context, MC_INDEXER_SCAN_ALL,
+            [&](mc_result result, std::string_view) { status = result; });
+        return TEST_CHECK(request != 0) && TEST_CHECK(AwaitTestHost(host, [&] {
+            return context.Dispatch() == MC_OK && status && failure;
+        })) && TEST_CHECK(status == MC_ERROR_IO && failure == status && trackCount() == expected);
     }
 
     /* exercise cancellation admission, queue ordering, terminal state, reuse, and shutdown. */
     bool checkIndexerCancel() {
         using namespace musik::core;
-        if (!TEST_CHECK(mc_indexer_cancel(nullptr) == MC_ERROR_INVALID_ARGUMENT)) {
+        if (!TEST_CHECK(mc_library_indexer_cancel(nullptr, nullptr) == MC_ERROR_INVALID_ARGUMENT)) {
             return false;
         }
         {
             auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
             options.services = MC_SERVICE_NONE;
             api::Context context(options);
-            if (!TEST_CHECK(api::Indexer(context).Cancel() == MC_ERROR_UNSUPPORTED)) {
+            mc_library* library = nullptr;
+            if (!TEST_CHECK(mc_context_get_default_local_library(context.Get(), &library) == MC_ERROR_UNSUPPORTED)) {
                 return false;
             }
         }
@@ -349,17 +469,17 @@ namespace runtime_tests {
         runtime::MessageQueue host;
         auto options = TestHostOptions(host);
         options.services = MC_SERVICE_INDEXER;
-        options.flags = MC_CONTEXT_START_LOCAL;
+        std::vector<mc_result> results;
         api::Context context(options);
-        api::Indexer scanner(context);
-        auto* native = musik::core::library::DefaultLocalService()->Indexer();
+        auto scanner = context.GetDefaultLocalLibrary();
+        auto* native = scanner.Get()->instance->Service()->Indexer();
         ScanGate gate;
-        auto started = native->Started.Subscribe([&] {
-            gate.Started();
-        });
         std::atomic<bool> idleAtTerminal { true };
-        auto cancelled = native->Cancelled.Subscribe([&](int) {
-            if (native->GetState() != musik::core::Indexer::StateIdle) {
+        auto observe = native->Events.Subscribe([&](const mc_indexer_event& event) {
+            if (event.type == MC_INDEXER_STARTED) {
+                gate.Started();
+            }
+            else if (event.type == MC_INDEXER_CANCELLED && native->GetState() != Indexer::StateIdle) {
                 idleAtTerminal = false;
             }
         });
@@ -376,7 +496,7 @@ namespace runtime_tests {
             unsigned cancelled = 0;
         } events;
         /* count lossless terminal events separately from coalescible progress notifications. */
-        auto listener = scanner.RegisterListener([&events](const mc_indexer_event& notification) {
+        auto listener = scanner.RegisterIndexerListener(context, [&events](const mc_indexer_event& notification) {
             if (notification.type == MC_INDEXER_STARTED) {
                 ++events.started;
             }
@@ -394,30 +514,37 @@ namespace runtime_tests {
             });
         };
 
+        const auto schedule = [&] {
+            return scanner.ScheduleScan(context, MC_INDEXER_SCAN_ALL,
+                [&](mc_result result, std::string_view) { results.push_back(result); });
+        };
         const auto offThread = CallFromTestWorker(context.Get(), [&] {
-            return mc_indexer_cancel(context.Get());
+            return mc_library_indexer_cancel(context.Get(), scanner.Get());
         });
-        if (!TEST_CHECK(offThread == MC_OK) || !TEST_CHECK(scanner.Cancel() == MC_OK) ||
-            !TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK) || !TEST_CHECK(gate.Wait(1)))
+        if (!TEST_CHECK(offThread == MC_OK) || !TEST_CHECK(scanner.CancelScan(context) == MC_OK) ||
+            !TEST_CHECK(scanner.ScheduleScan(context, MC_INDEXER_SCAN_ALL) == MC_OK) || !TEST_CHECK(gate.Wait(1)))
         {
             return false;
         }
-        if (!TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_ALL) == MC_OK) ||
-            !TEST_CHECK(scanner.Schedule(MC_INDEXER_REBUILD) == MC_OK) ||
-            !TEST_CHECK(scanner.Cancel() == MC_OK) || !TEST_CHECK(scanner.Cancel() == MC_OK))
+        const auto first = schedule();
+        const auto second = schedule();
+        if (!TEST_CHECK(first && second && first != second && context.Cancel(first) == MC_ERROR_IN_FLIGHT) ||
+            !TEST_CHECK(scanner.ScheduleScan(context, MC_INDEXER_REBUILD) == MC_OK) ||
+            !TEST_CHECK(scanner.CancelScan(context) == MC_OK) || !TEST_CHECK(scanner.CancelScan(context) == MC_OK))
         {
             return false;
         }
         gate.Release();
-        if (!TEST_CHECK(await([&] { return events.cancelled == 1; })) ||
+        if (!TEST_CHECK(await([&] { return events.cancelled == 1 && results.size() == 2; })) ||
+            !TEST_CHECK(results[0] == MC_ERROR_CANCELLED && results[1] == MC_ERROR_CANCELLED) ||
             !TEST_CHECK(events.started == 1 && events.finished == 0) ||
-            !TEST_CHECK(scanner.State() == MC_INDEXER_IDLE) || !TEST_CHECK(scanner.Cancel() == MC_OK))
+            !TEST_CHECK(scanner.IndexerState(context) == MC_INDEXER_IDLE) || !TEST_CHECK(scanner.CancelScan(context) == MC_OK))
         {
             return false;
         }
 
         /* a completed cancellation leaves the worker reusable. */
-        if (!TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK) ||
+        if (!TEST_CHECK(scanner.ScheduleScan(context, MC_INDEXER_SCAN_ALL) == MC_OK) ||
             !TEST_CHECK(await([&] { return events.finished == 1; })) ||
             !TEST_CHECK(events.started == 2 && events.cancelled == 1))
         {
@@ -426,28 +553,31 @@ namespace runtime_tests {
 
         /* a scan submitted after cancellation must survive while the cancelled scan still drains. */
         gate.Arm(3);
-        if (!TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK) || !TEST_CHECK(gate.Wait(3)) ||
-            !TEST_CHECK(scanner.Schedule(MC_INDEXER_REBUILD) == MC_OK) ||
-            !TEST_CHECK(scanner.Cancel() == MC_OK) ||
-            !TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK))
+        if (!TEST_CHECK(scanner.ScheduleScan(context, MC_INDEXER_SCAN_ALL) == MC_OK) || !TEST_CHECK(gate.Wait(3)) ||
+            !TEST_CHECK(scanner.ScheduleScan(context, MC_INDEXER_REBUILD) == MC_OK) ||
+            !TEST_CHECK(scanner.CancelScan(context) == MC_OK) ||
+            !TEST_CHECK(schedule() && schedule()))
         {
             return false;
         }
         gate.Release();
-        if (!TEST_CHECK(await([&] { return events.cancelled == 2 && events.finished == 2; })) ||
-            !TEST_CHECK(events.started == 4) || !TEST_CHECK(scanner.State() == MC_INDEXER_IDLE) ||
+        if (!TEST_CHECK(await([&] { return events.cancelled == 2 && events.finished == 2 && results.size() == 4; })) ||
+            !TEST_CHECK(results[2] == MC_OK && results[3] == MC_OK) ||
+            !TEST_CHECK(events.started == 4) || !TEST_CHECK(scanner.IndexerState(context) == MC_INDEXER_IDLE) ||
             !TEST_CHECK(idleAtTerminal))
         {
             return false;
         }
         /* shutdown remains safe when cancellation is requested but has not yet drained. */
         gate.Arm(5);
-        if (!TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK) || !TEST_CHECK(gate.Wait(5)) ||
-            !TEST_CHECK(scanner.Cancel() == MC_OK))
+        if (!TEST_CHECK(schedule() != 0) || !TEST_CHECK(gate.Wait(5)) ||
+            !TEST_CHECK(scanner.CancelScan(context) == MC_OK))
         {
             return false;
         }
         gate.Release();
-        return TEST_CHECK(context.Shutdown() == MC_OK) && TEST_CHECK(scanner.Cancel() == MC_ERROR_BUSY);
+        return TEST_CHECK(context.Shutdown() == MC_OK) && TEST_CHECK(scanner.CancelScan(context) == MC_ERROR_BUSY) &&
+            TEST_CHECK(results.size() == 5) &&
+            TEST_CHECK(results.back() == MC_ERROR_CANCELLED || results.back() == MC_ERROR_OUTCOME_UNKNOWN);
     }
 }

@@ -13,6 +13,14 @@
     CHECK((expression) == (expected)); CHECK(request == 0); } while (0)
 
 static unsigned callbacks;
+
+static void MC_CALL scan_done(mc_result status, const mc_error* error, void* data) {
+    (void)status;
+    (void)error;
+    (void)data;
+    ++callbacks;
+}
+
 /* Record any unexpected page completion and release its transferred payload. */
 static void MC_CALL page_done(mc_result status, mc_track_page* page, const mc_error* error, void* data) {
     (void)status; (void)error; (void)data; ++callbacks; mc_track_page_destroy(&page);
@@ -82,19 +90,19 @@ int main(void) {
     CHECK(uri_snapshot.state == MC_PLAYER_STOPPED);
     mc_playback* playback = NULL;
     CHECK(mc_context_get_playback(context, &playback) == MC_ERROR_UNSUPPORTED && !playback);
-    CHECK(mc_context_select_library(context, MC_LIBRARY_LOCAL) == MC_ERROR_UNSUPPORTED);
-    CHECK(mc_context_select_library(context, MC_LIBRARY_NONE) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_context_read_library_status(context, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_library_register_listener(NULL, NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playlist_register_listener(NULL, NULL, NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_library_read_status(NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(!mc_library_is_same(NULL, NULL));
     CHECK(mc_equalizer_register_listener(NULL, NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_context_reconnect_remote_library(context) == MC_ERROR_UNSUPPORTED);
     mc_indexer_state indexer_state = MC_INDEXER_IDLE;
-    CHECK(mc_indexer_get_state(context, &indexer_state) == MC_ERROR_UNSUPPORTED);
+    CHECK(mc_library_indexer_get_state(context, NULL, &indexer_state) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(indexer_state == MC_INDEXER_IDLE);
-    CHECK(mc_indexer_schedule(context, MC_INDEXER_REBUILD + 1) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_context_get_default_local_library(NULL, &library) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_context_get_default_local_library(context, &library) == MC_ERROR_UNSUPPORTED && !library);
+    CHECK(mc_library_open_local(NULL, ".", MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local(NULL, ".", MC_LIBRARY_READ_WRITE, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
     CHECK(mc_output_read_configuration(context, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_output_read_driver_configuration(context, name, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_output_configure(context, NULL, "") == MC_ERROR_INVALID_ARGUMENT);
@@ -130,12 +138,31 @@ int main(void) {
     CHECK(mc_context_shutdown(NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_request_cancel(NULL, 1) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_request_cancel(context, 0) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_library_open_local(".", (mc_library_access) 99, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
-    CHECK(mc_library_open_local(NULL, MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_library_open_local("", MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
-    CHECK(mc_library_open_local("music/\xff", MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
-    CHECK(mc_library_open_local("\xed\xa0\x80", MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
-    CHECK(mc_library_open_local("m\xc3\xbasica", MC_LIBRARY_READ_ONLY, &library) == MC_OK);
+    CHECK(mc_library_open_local(context, ".", (mc_library_access) 99, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local(context, NULL, MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_library_open_local(context, "", MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local(context, "music/\xff", MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local(context, "\xed\xa0\x80", MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local(context, "m\xc3\xbasica", MC_LIBRARY_READ_ONLY, &library) == MC_OK);
+    CHECK(mc_context_get_default_local_library(context, &library) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_library_indexer_get_state(context, library, &indexer_state) == MC_ERROR_UNSUPPORTED);
+    const char* paths[] = { "music", "\xff" };
+    CHECK(mc_library_indexer_set_paths(context, library, paths, 2) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_library_indexer_set_paths(context, library, NULL, 1) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_library_indexer_add_path(context, library, "") == MC_ERROR_INVALID_ARGUMENT);
+    /* the retired scan mode must never trigger a metadata rebuild. */
+    REJECT(mc_library_indexer_schedule(context, library, (mc_indexer_scan) 1, scan_done, NULL, &request),
+        MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_indexer_schedule(context, library, MC_INDEXER_REBUILD + 1, scan_done, NULL, &request),
+        MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_indexer_schedule(context, library, MC_INDEXER_SCAN_ALL, NULL, NULL, &request),
+        MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_library_indexer_schedule(context, library, MC_INDEXER_SCAN_ALL, scan_done, NULL, NULL) ==
+        MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_library_indexer_schedule(context, library, MC_INDEXER_SCAN_ALL, NULL, &callbacks, NULL) ==
+        MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_indexer_schedule(context, library, MC_INDEXER_SCAN_ALL, scan_done, NULL, &request),
+        MC_ERROR_UNSUPPORTED);
     /* Construct identities without opening a database: malformed admission
        should be rejected independently of filesystem/backend availability. */
     CHECK(mc_library_make_track_list(library, ids, 3, &tracks) == MC_OK);

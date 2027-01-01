@@ -679,7 +679,7 @@ namespace {
         else {
             transport = std::make_shared<GaplessTransport>();
         }
-        LocalPlaybackService service(runtime.Queue(), musik::core::library::DefaultLocalService(), transport);
+        LocalPlaybackService service(runtime.Queue(), runtime.DefaultLocalService(), transport);
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_NONE;
         api::Context context(options);
@@ -1282,7 +1282,7 @@ namespace {
         std::unique_ptr<LocalPlaybackService> service;
         if (throughService) {
             service = std::make_unique<LocalPlaybackService>(runtime.Queue(),
-                musik::core::library::DefaultLocalService(), transport);
+                runtime.DefaultLocalService(), transport);
         }
         transport->Start(first.string(), {}, ITransport::StartMode::Immediate);
         if (!shortSource) {
@@ -1329,7 +1329,7 @@ namespace {
         WaitCapture wait, void (*gateQueue)(), CoreRuntime& runtime, SetCaptureWindow window)
     {
         auto transport = std::make_shared<BufferedCrossfadeTransport>(second, window, overlapSignal);
-        LocalPlaybackService service(runtime.Queue(), musik::core::library::DefaultLocalService(), transport);
+        LocalPlaybackService service(runtime.Queue(), runtime.DefaultLocalService(), transport);
         transport->Start(first.string(), {}, ITransport::StartMode::Immediate);
         if (!wait(CaptureEvent::FirstFrame, Observation::Await)) {
             std::fputs("First crossfade output did not start\n", stderr);

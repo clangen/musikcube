@@ -1,77 +1,23 @@
 #include <musikcore/musikcore.hpp>
-#include "host-wakeup.h"
 
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <memory>
 #include <string_view>
 
 namespace {
     using namespace musik::core::api;
-    using Clock = std::chrono::steady_clock;
-    using namespace std::chrono_literals;
-
-    template<class Ready>
-    bool dispatchUntil(Context& context, test_host_event& event, Ready ready) {
-        const auto deadline = Clock::now() + 5min;
-        while (!ready()) {
-            if (context.Dispatch() != MC_OK) {
-                return false;
-            }
-            if (ready()) {
-                return true;
-            }
-
-            const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
-            if (remaining <= 0ms || !test_host_event_wait_for(&event, static_cast<unsigned>(remaining.count()))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    struct SeedState {
-        int64_t expected;
-        bool indexed = false;
-        bool cancelled = false;
-
-        static void MC_CALL OnIndexEvent(void* data, mc_indexer_event_type event, int scanned) {
-            auto& state = *static_cast<SeedState*>(data);
-            /* An upgrade can finish its own scan before the requested media scan. */
-            if (event == MC_INDEXER_FINISHED && scanned >= state.expected) {
-                state.indexed = true;
-            }
-            if (event == MC_INDEXER_CANCELLED) {
-                state.cancelled = true;
-            }
-        }
-    };
 
     bool seed(const char* media, int64_t expected, std::string_view action) {
-        std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)>
-            event(test_host_event_create(), test_host_event_destroy);
-        if (!event) {
-            return false;
-        }
-
-        SeedState state { expected };
-        mc_result result = MC_ERROR_BUSY;
+        mc_result scanResult = MC_ERROR_INTERNAL;
+        mc_result result = MC_ERROR_INTERNAL;
         size_t count = 0;
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         /* indexing adds Library and Plugins without constructing a playback
         engine; every media fixture exercises this independent service path. */
         options.services = MC_SERVICE_INDEXER;
-        options.wakeup = test_host_event_signal;
-        options.wakeup_user_data = event.get();
         Context context(options);
-        Indexer indexer(context);
-        auto listener = indexer.RegisterListener([&](const mc_indexer_event& notification) {
-            SeedState::OnIndexEvent(&state, notification.type, notification.payload.updates);
-        });
-        if (context.SelectLibrary(MC_LIBRARY_LOCAL) != MC_OK ||
-            indexer.AddPath(media) != MC_OK || indexer.Schedule(MC_INDEXER_SCAN_LOCAL) != MC_OK)
-        {
+        auto library = context.GetDefaultLocalLibrary();
+        if (library.AddIndexerPath(context, media) != MC_OK) {
             return false;
         }
         if (!action.empty()) {
@@ -84,28 +30,40 @@ namespace {
                 return context.Close() == MC_OK;
             }
             if (action == "cancel") {
-                if (indexer.Cancel() != MC_OK) {
+                bool cancelled = false;
+                auto listener = library.RegisterIndexerListener(context, [&](const mc_indexer_event& event) {
+                    cancelled |= event.type == MC_INDEXER_CANCELLED;
+                });
+                if (library.CancelScan(context) != MC_OK) {
                     return false;
                 }
                 std::puts("cancel-sent");
                 std::fflush(stdout);
-                return dispatchUntil(context, *event, [&] { return state.cancelled; }) &&
-                    context.Close() == MC_OK;
+                while (!cancelled) {
+                    if (context.WaitAndDispatch() != MC_OK) {
+                        return false;
+                    }
+                }
+                return context.Close() == MC_OK;
             }
             return false;
         }
-        if (!dispatchUntil(context, *event, [&] { return state.indexed; }))
-        {
-            std::fputs("Indexer did not finish\n", stderr);
+
+        /* wait for this request even if an earlier migration scan finishes first. */
+        const auto scan = library.ScheduleScan(context, MC_INDEXER_SCAN_ALL,
+            [&](mc_result status, std::string_view) { scanResult = status; });
+        if (context.Wait(scan) != MC_OK || scanResult != MC_OK) {
+            std::fprintf(stderr, "Fixture scan failed (%d)\n", scanResult);
             return false;
         }
 
-        /* Read the committed library through the same typed search used by Cube. */
-        context.OpenTrackSearch(TrackSearch {}, [&](mc_result status, TrackList tracks, std::string_view) {
-            result = status;
-            count = tracks.Size();
-        });
-        if (!dispatchUntil(context, *event, [&] { return result != MC_ERROR_BUSY; }) || result != MC_OK) {
+        /* verify the committed tracks through the public search API. */
+        const auto search = library.OpenTrackSearch(context, TrackSearch {},
+            [&](mc_result status, TrackList tracks, std::string_view) {
+                result = status;
+                count = tracks.Size();
+            });
+        if (context.Wait(search) != MC_OK || result != MC_OK) {
             std::fputs("Could not verify indexed tracks\n", stderr);
             return false;
         }

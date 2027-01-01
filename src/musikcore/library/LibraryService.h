@@ -79,12 +79,9 @@ namespace musik { namespace core {
         virtual musik::core::Indexer* Indexer() = 0;
         /* immutable provider descriptions survive indexer shutdown. */
         virtual std::vector<std::pair<int32_t, std::string>> Sources() const { return {}; }
-        virtual int Id() = 0;
         virtual const std::string& Name() = 0;
 
-        bool AcceptsQueue(const runtime::IMessageQueue& queue) const {
-            return this->scope == Scope::Shared || this->messageQueue == &queue;
-        }
+        bool IsShared() const { return this->scope == Scope::Shared; }
 
         void Broadcast(runtime::IMessagePtr event) {
             /* a remote write reply also reaches this path. only the server's

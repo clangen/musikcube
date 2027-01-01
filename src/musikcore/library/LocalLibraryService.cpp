@@ -45,6 +45,7 @@
 #include <musikcore/library/query/SqliteTrackReader.h>
 #include <musikcore/library/query/MigrationScanQuery.h>
 #include <musikcore/support/Common.h>
+#include <musikcore/support/SettingKeys.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/IndexerSourceId.h>
@@ -53,7 +54,7 @@
 
 #include <future>
 #include <mutex>
-#include <map>
+#include <set>
 #include <initializer_list>
 #include <limits>
 #include <filesystem>
@@ -92,119 +93,111 @@ class LocalLibraryService::QueryCompletedMessage: public Message {
         Callback callback;
 };
 
-/* the registry never owns a service. its reservation lasts through SQLite
-close, so opening another library handle cannot race closing the previous writer. */
+/* only the file reservation is process-wide. keep it until the database
+closes, including when an open fails halfway through a migration. */
 class LocalLibraryService::Writer {
 public:
-    static Shared Acquire(Shared candidate) {
-        const auto file = sdk::fs::pathFromUtf8(candidate->filename);
+    explicit Writer(const fs::path& file) {
         std::lock_guard lock(mutex);
-        for (const auto& [path, service] : files) {
+        for (const auto& path : files) {
             if (fs::equivalent(path, file)) {
-                if (!candidate->messageQueue) {
-                    if (auto existing = service.lock()) {
-                        return existing;
-                    }
-                }
-                throw std::system_error(std::make_error_code(std::errc::device_or_resource_busy),
-                    "Library already open for writing");
+                throw std::system_error(
+                    std::make_error_code(std::errc::device_or_resource_busy), "Library already open for writing");
             }
         }
-        /* configured services have an explicit shutdown owner. */
-        auto owner = candidate->messageQueue ? std::weak_ptr<LocalLibraryService>() : std::weak_ptr(candidate);
-        candidate->writer.reset(new Writer(file, owner));
-        return candidate;
+        this->entry = files.insert(file).first;
     }
+
+    Writer(const Writer&) = delete;
 
     ~Writer() {
         std::lock_guard lock(mutex);
         files.erase(this->entry);
     }
 
-    Writer(const Writer&) = delete;
     Writer& operator=(const Writer&) = delete;
 
-    std::once_flag opened;
-
 private:
-    Writer(const fs::path& file, std::weak_ptr<LocalLibraryService> service)
-    : entry(files.emplace(file, std::move(service)).first)
-    {}
-
     inline static std::mutex mutex;
-    inline static std::map<fs::path, std::weak_ptr<LocalLibraryService>> files;
+    inline static std::set<fs::path> files;
     decltype(files)::iterator entry;
 };
 
-LocalLibraryService::Shared LocalLibraryService::Open(const char* directory) {
-    auto candidate = Shared(new LocalLibraryService(directory, 0, nullptr, Scope::Shared));
-    return Writer::Acquire(std::move(candidate))->Start(false);
-}
-
-LocalLibraryService::Shared LocalLibraryService::OpenConfigured(
-    int id, MessageQueue& queue, Scope scope, bool enableIndexer)
-{
-    auto candidate = Shared(new LocalLibraryService("default-local-library", id, &queue, scope));
-    return Writer::Acquire(std::move(candidate))->Start(enableIndexer);
-}
-
-LocalLibraryService::LocalLibraryService(std::string name, int id, MessageQueue* queue, Scope scope)
-: LibraryService(queue, scope)
-, id(id)
-, name(std::move(name))
-{
-    const auto path = queue
-        ? sdk::fs::pathFromUtf8(musik::core::GetDataDirectory()) / std::to_string(id)
-        : fs::absolute(sdk::fs::pathFromUtf8(this->name));
-    fs::create_directories(path);
-    const auto file = fs::weakly_canonical(path / "musik.db");
-    /* hard links give the same database separate SQLite journals. */
+static fs::path databaseFile(const fs::path& directory) {
+    fs::create_directories(directory);
+    const auto file = fs::weakly_canonical(directory / "musik.db");
+    /* hard links give the same database separate SQLite journals. check even
+    when this context already owns the writer under a different name. */
     if (fs::is_regular_file(file) && fs::hard_link_count(file) > 1) {
         throw std::system_error(std::make_error_code(std::errc::not_supported), "Library database has hard links");
     }
-    this->filename = pathToUtf8(file);
-    if (this->db.Open(this->filename) != db::Okay || sqlite3_db_readonly(this->db.NativeHandle(), "main") != 0) {
-        throw fs::filesystem_error("Could not open writable library database", file,
-            std::make_error_code(std::errc::io_error));
-    }
+    return file;
 }
 
-LocalLibraryService::Shared LocalLibraryService::Start(bool enableIndexer) {
-    /* only concurrent opens of this database wait for its migration. */
-    std::call_once(this->writer->opened, [&] {
-        /* never wait for an external writer during an explicit open. */
-        if (!this->messageQueue) {
-            sqlite3_busy_timeout(this->db.NativeHandle(), 0);
+LocalLibraryService::Shared LocalLibraryService::Open(
+    const char* directory, DispatcherPtr owner, bool enableIndexer, std::span<const Shared> writers)
+{
+    const auto file = databaseFile(fs::absolute(sdk::fs::pathFromUtf8(directory)));
+    if (fs::exists(file)) {
+        for (const auto& writer : writers) {
+            if (fs::equivalent(sdk::fs::pathFromUtf8(writer->filename), file)) {
+                return writer;
+            }
         }
-        this->uuid = LocalLibraryService::CreateDatabase(this->db);
-        if (!this->messageQueue) {
-            sqlite3_busy_timeout(this->db.NativeHandle(), 10000);
-        }
-        this->reader = query::SqliteTrackReader::OpenForWriter(this->db.NativeHandle());
-        musik::debug::info(TAG, "opened library " + this->name);
+    }
 
-        if (enableIndexer) {
-            this->indexer = std::make_unique<core::Indexer>(this->GetLibraryDirectory(), this->GetDatabaseFilename());
-            this->sources = this->indexer->GetSources();
-        }
+    auto local = Shared(new LocalLibraryService(directory, pathToUtf8(file), std::move(owner), Scope::Context));
 
-        this->dispatcher.StartWorker();
-        if (this->messageQueue) {
-            this->messageQueue->Register(this);
-        }
-    });
-    return this->shared_from_this();
+    /* report a busy database immediately when opening a path on the dispatcher. */
+    sqlite3_busy_timeout(local->db.NativeHandle(), 0);
+    local->uuid = CreateDatabase(local->db, writers);
+    sqlite3_busy_timeout(local->db.NativeHandle(), 10000);
+    local->Start(enableIndexer);
+    return local;
+}
+
+LocalLibraryService::Shared LocalLibraryService::OpenConfigured(DispatcherPtr owner, Scope scope, bool enableIndexer) {
+    const auto settings = Settings::ForComponent(prefs::components::Settings);
+    const auto directoryId = std::max(1, settings->GetInt(prefs::keys::DefaultLocalLibraryId, 1));
+    const auto file = databaseFile(sdk::fs::pathFromUtf8(GetDataDirectory()) / std::to_string(directoryId));
+    auto local = Shared(new LocalLibraryService("default-local-library", pathToUtf8(file), std::move(owner), scope));
+    local->uuid = CreateDatabase(local->db);
+    local->Start(enableIndexer);
+    return local;
+}
+
+LocalLibraryService::LocalLibraryService(
+    std::string name, std::string filename, DispatcherPtr owner, Scope scope)
+: LibraryService(owner->Queue().get(), scope)
+, owner(std::move(owner))
+, filename(std::move(filename))
+, name(std::move(name))
+{
+    if (this->db.Open(this->filename) != db::Okay || sqlite3_db_readonly(this->db.NativeHandle(), "main") != 0) {
+        throw fs::filesystem_error("Could not open writable library database", sdk::fs::pathFromUtf8(this->filename),
+            std::make_error_code(std::errc::io_error));
+    }
+    /* a new file has an identity only after SQLite creates it. */
+    this->writer = std::make_unique<Writer>(sdk::fs::pathFromUtf8(this->filename));
+}
+
+void LocalLibraryService::Start(bool enableIndexer) {
+    this->reader = query::SqliteTrackReader::OpenForWriter(this->db.NativeHandle());
+    musik::debug::info(TAG, "opened library " + this->name);
+
+    if (enableIndexer) {
+        this->indexer = std::make_unique<core::Indexer>(this->GetLibraryDirectory(), this->GetDatabaseFilename());
+        this->sources = this->indexer->GetSources();
+    }
+
+    if (this->dispatcher.StartWorker() != MC_OK) {
+        throw std::system_error(std::make_error_code(std::errc::io_error), "Could not start library worker");
+    }
+    this->messageQueue->Register(this);
 }
 
 LocalLibraryService::~LocalLibraryService() {
-    if (this->messageQueue && this->dispatcher.IsBound()) {
-        this->messageQueue->Unregister(this);
-    }
     this->Close();
-}
-
-int LocalLibraryService::Id() {
-    return this->id;
 }
 
 const std::string& LocalLibraryService::Name() {
@@ -214,11 +207,14 @@ const std::string& LocalLibraryService::Name() {
 void LocalLibraryService::Close() {
     if (this->writer) {
         this->indexer.reset();
-        musik::contract::Assert(this->dispatcher.Shutdown() == MC_OK, "library worker failed to stop");
+        const auto stopped = this->dispatcher.Shutdown();
+        musik::contract::Assert(stopped == MC_OK, "library worker failed to stop");
+        this->messageQueue->Unregister(this);
         this->reader.reset();
         /* retained handles may still hold a reader when the writer closes. */
         this->db.Checkpoint();
-        musik::contract::Assert(this->db.Close() == db::Okay, "writable library database failed to close");
+        const auto closed = this->db.Close();
+        musik::contract::Assert(closed == db::Okay, "writable library database failed to close");
         this->writer.reset();
     }
 }
@@ -228,15 +224,28 @@ void LocalLibraryService::ResumePendingMigrationScan() {
         return;
     }
 
-    this->indexer->StartPendingSourceScans();
-
-    auto pending = std::make_shared<query::MigrationScanQuery>();
-    this->EnqueueAndWait(pending);
-    if (pending->GetStatus() != db::IQuery::Finished) {
+    /* this startup query must not notify the host about a library that
+    could still fail to open. */
+    query::MigrationScanQuery pending;
+    const auto status = this->dispatcher.Call([&] {
+        return pending.Run(this->db) ? MC_OK : MC_ERROR_IO;
+    });
+    if (status != MC_OK) {
         throw std::system_error(std::make_error_code(std::errc::io_error), "Could not read pending migration scan");
     }
-    if (pending->IsPending()) {
-        this->indexer->Schedule(core::Indexer::SyncType::Local);
+    this->indexer->StartPendingSourceScans();
+    if (pending.IsPending()) {
+        const auto scheduled = this->indexer->Schedule(MC_INDEXER_SCAN_ALL, [this](mc_result result) {
+            if (result == MC_OK) {
+                musik::debug::info(TAG, "migration scan completed for " + this->name);
+            }
+            else {
+                musik::debug::warning(TAG, "migration scan pending retry for " + this->name);
+            }
+        });
+        if (scheduled != MC_OK) {
+            throw std::system_error(std::make_error_code(std::errc::io_error), "Could not schedule pending migration scan");
+        }
     }
 }
 
@@ -279,14 +288,8 @@ bool LocalLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callb
                 callback(command);
             }
         }
-        else if (this->messageQueue) {
-            this->messageQueue->Post(std::make_shared<QueryCompletedMessage>(this, command, callback));
-        }
         else {
-            this->QueryCompleted.Publish(command.get());
-            if (callback) {
-                callback(command);
-            }
+            this->messageQueue->Post(std::make_shared<QueryCompletedMessage>(this, command, callback));
         }
         return MC_OK;
     };
@@ -884,7 +887,7 @@ static std::string databaseUuid(db::Connection& db) {
     return uuid;
 }
 
-std::string LocalLibraryService::CreateDatabase(db::Connection& db) {
+std::string LocalLibraryService::CreateDatabase(db::Connection& db, std::span<const Shared> writers) {
     /* check the schema before changing persistent settings such as WAL mode. */
     schemaVersion(db);
     requireSchema(sqlite3_exec(db.NativeHandle(),
@@ -899,10 +902,22 @@ std::string LocalLibraryService::CreateDatabase(db::Connection& db) {
     try {
         createSchema(db);
         uuid = databaseUuid(db);
+        /* two copies of a database can have the same UUID. a saved queue
+        could then resolve to either copy. roll back this copy's migrations. */
+        for (const auto& writer : writers) {
+            if (writer->Uuid() == uuid) {
+                throw std::system_error(std::make_error_code(std::errc::device_or_resource_busy),
+                    "A different library with the same UUID is already open");
+            }
+        }
         executeSchema(db, "COMMIT");
     }
     catch (...) {
-        db.Execute("ROLLBACK");
+        /* SQLite may already have rolled back after an I/O failure. */
+        if (!sqlite3_get_autocommit(db.NativeHandle())) {
+            const auto status = db.Execute("ROLLBACK");
+            musik::contract::Assert(status == db::Okay, "library migration rollback failed");
+        }
         throw;
     }
     sqlite3_exec(db.NativeHandle(), "PRAGMA optimize", nullptr, nullptr, nullptr);

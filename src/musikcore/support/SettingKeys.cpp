@@ -65,6 +65,7 @@ namespace musik { namespace core { namespace prefs {
     const std::string keys::DisableAlbumArtistFallback = "DisableAlbumArtistFallback";
     const std::string keys::AuddioApiToken = MC_SETTING_KEY_AUDDIO_API_TOKEN;
     const std::string keys::LibraryType = "LibraryType";
+    const std::string keys::DefaultLocalLibraryId = "DefaultLocalLibraryId";
     const std::string keys::PlaybackTrackQueryTimeoutMs = MC_SETTING_KEY_PLAYBACK_TRACK_QUERY_TIMEOUT_MS;
     const std::string keys::RemoteLibraryHostname = MC_SETTING_KEY_REMOTE_LIBRARY_HOSTNAME;
     const std::string keys::RemoteLibraryWssPort = MC_SETTING_KEY_REMOTE_LIBRARY_WSS_PORT;

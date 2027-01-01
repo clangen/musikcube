@@ -10,15 +10,13 @@
 
 #include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/audio/Visualizer.h>
-#include <musikcore/library/LibraryServices.h>
+#include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/api-impl/plugin/PluginPlaybackRemotes.h>
 #include <musikcore/message-queue.hpp>
 #include <musikcore/debug.h>
-#include <musikcore/support/Settings.h>
-#include <musikcore/support/SettingKeys.h>
 #include <musikcore/support/Messages.h>
 
 #include <musikcore/api-impl/sdk/context-internal.h>
@@ -143,47 +141,20 @@ namespace musik { namespace core { namespace ffi {
                 musik::core::plugin::Initialize(pluginDirectory, context.mainDispatcher);
             }
             if (services & MC_SERVICE_LIBRARY) {
-                this->librariesInitialized = true;
-                /* suppress implicit network startup before the factory constructs its
-                remote, rather than selecting local after Connect already ran. */
-                musik::core::library::Initialize(this->queue, LibraryService::Scope::Context,
-                    (services & MC_SERVICE_INDEXER) != 0, !(flags & MC_CONTEXT_START_LOCAL));
-                this->local = musik::core::library::DefaultLocalService();
-                this->remote = std::static_pointer_cast<library::RemoteLibraryService>(musik::core::library::DefaultRemoteService());
-                this->indexer = this->local->Indexer();
-
-                const auto prefs = Settings::ForComponent(prefs::components::Settings);
-                const auto libraryType = prefs->GetInt(prefs::keys::LibraryType, static_cast<int>(LibraryService::Type::Local));
-                const bool selectRemote = !(flags & MC_CONTEXT_START_LOCAL) &&
-                    libraryType == static_cast<int>(LibraryService::Type::Remote);
-                this->active = selectRemote ? LibraryService::Shared(this->remote) : this->local;
-                this->remoteStateChanged = this->remote->ConnectionStateChanged.Subscribe([this](auto state) {
-                    this->OnRemoteStateChanged(state);
-                });
+                this->local = context.localLibraries.OpenDefault();
+                context.defaultLocalLibrary = CreateLibrary(this->local);
+                publish_library_selection(context, context.defaultLocalLibrary,
+                    CaptureLibraryStatus(this->local, this->local->IsConfigured()), true);
             }
             if (services & MC_SERVICE_PLAYBACK) {
                 this->playback = std::make_unique<audio::LocalPlaybackService>(*this->queue, this->local);
-            }
-            if (this->indexer) {
-                this->indexStarted = this->indexer->Started.Subscribe([this] { this->OnIndexStarted(); });
-                this->indexProgress = this->indexer->Progress.Subscribe([this](int updates) { this->OnIndexProgress(updates); });
-                this->indexFinished = this->indexer->Finished.Subscribe([this](int updates) { this->OnIndexFinished(updates); });
-                this->indexCancelled = this->indexer->Cancelled.Subscribe([this](int updates) {
-                    publish_indexer_event(*this->context, MC_INDEXER_CANCELLED, updates);
-                });
-            }
-            if (this->active) {
-                this->PublishSelection(true);
-            }
-
-            if (this->playback) {
                 this->playback->Initialize();
             }
             this->playbackDestination = std::make_shared<audio::PlaybackDestination>(this->queue, this->playback.get());
-            if (this->indexer) {
+            if (services & MC_SERVICE_INDEXER) {
                 /* automatic scans must see fully constructed libraries, provider
                 bindings, and event subscriptions before their workers start. */
-                std::static_pointer_cast<library::LocalLibraryService>(this->local)->ResumePendingMigrationScan();
+                this->local->ResumePendingMigrationScan();
             }
 
             if (this->playback) {
@@ -194,19 +165,20 @@ namespace musik { namespace core { namespace ffi {
         }
 
         void ProcessMessage(runtime::IMessage&) override {
-            if (!this->explicitLibrary) {
+            if (!this->observedRemote) {
                 return;
             }
-            auto status = CaptureLibraryStatus(this->active, true);
-            const auto connected = this->explicitLibrary->Matches(this->active.get());
+            const auto& service = this->observedRemote->Service();
+            auto status = CaptureLibraryStatus(service, true);
+            const auto connected = this->observedRemote->Matches(service.get());
             if (!connected && status.state == MC_LIBRARY_CONNECTED) {
                 /* a different database on this session needs an explicit selection. */
                 status.state = MC_LIBRARY_DISCONNECTED;
             }
             if (connected && this->playback) {
-                this->playback->RestoreSession(this->explicitLibrary);
+                this->playback->RestoreSession(this->observedRemote);
             }
-            publish_library_selection(*this->context, connected ? this->explicitLibrary : nullptr,
+            publish_library_selection(*this->context, connected ? this->observedRemote : nullptr,
                 std::move(status), false);
         }
 
@@ -241,9 +213,9 @@ namespace musik { namespace core { namespace ffi {
             return mc_playback::Open(*this->context, this->playbackDestination, out);
         }
 
-        void RestorePlaybackSource(const LibraryService::Shared& source) override {
+        void RestorePlaybackSource(const library::Library::Shared& source) override {
             if (this->playback) {
-                this->playback->RestoreSession(CreateLibrary(source));
+                this->playback->RestoreSession(source);
             }
         }
 
@@ -251,77 +223,14 @@ namespace musik { namespace core { namespace ffi {
             if (destination == MC_PLAYBACK_DESTINATION_LOCAL) {
                 return this->playbackDestination->SelectLocal();
             }
-            /* an explicit remote remains the requested server after disconnect.
-            its old connection version must never redirect a command to the default server. */
-            const auto& selected = library ? library : this->explicitLibrary;
-            const auto attached = selected && selected->Kind() == LibraryService::Type::Remote
-                ? std::static_pointer_cast<library::RemoteLibraryService>(selected->Service()) : nullptr;
-            const auto server = attached ? attached : this->remote;
-            if (!server || !server->IsConfigured()) {
+            if (!library || library->Kind() != LibraryService::Type::Remote) {
                 return MC_ERROR_NOT_FOUND;
             }
-            if (attached && !selected->Matches(server.get())) {
+            const auto server = std::static_pointer_cast<library::RemoteLibraryService>(library->Service());
+            if (!library->Matches(server.get())) {
                 return MC_ERROR_STALE_SNAPSHOT;
             }
-            const auto status = this->playbackDestination->SelectRemote(server);
-            if (status == MC_OK && !attached &&
-                server->WebSocketClient().ConnectionState() == net::WebSocketClient::State::Disconnected)
-            {
-                server->Connect();
-            }
-            return status;
-        }
-
-        mc_result ReconnectRemote() override {
-            if (!this->remote || this->explicitLibrary) {
-                return MC_ERROR_UNSUPPORTED;
-            }
-            this->remote->Disconnect();
-            this->remote->Connect();
-            return MC_OK;
-        }
-
-        mc_result IndexerState(mc_indexer_state* state) const override {
-            if (!this->indexer) { return MC_ERROR_UNSUPPORTED; }
-            *state = static_cast<mc_indexer_state>(this->indexer->GetState());
-            return MC_OK;
-        }
-
-        mc_result IndexerPaths(mc_indexer_paths_fn callback, void* data) override {
-            if (!this->indexer) { return MC_ERROR_UNSUPPORTED; }
-            std::vector<std::string> paths;
-            this->indexer->GetPaths(paths);
-            std::vector<const char*> views;
-            views.reserve(paths.size());
-            for (const auto& path : paths) {
-                views.push_back(path.c_str());
-            }
-            callback(data, views.data(), views.size());
-            return MC_OK;
-        }
-
-        mc_result AddIndexerPath(std::string path) override {
-            if (!this->indexer) { return MC_ERROR_UNSUPPORTED; }
-            this->indexer->AddPath(path);
-            return MC_OK;
-        }
-
-        mc_result RemoveIndexerPath(std::string path) override {
-            if (!this->indexer) { return MC_ERROR_UNSUPPORTED; }
-            this->indexer->RemovePath(path);
-            return MC_OK;
-        }
-
-        mc_result ScheduleIndexer(mc_indexer_scan scan) override {
-            if (!this->indexer) { return MC_ERROR_UNSUPPORTED; }
-            this->indexer->Schedule(static_cast<Indexer::SyncType>(scan));
-            return MC_OK;
-        }
-
-        mc_result CancelIndexer() override {
-            if (!this->indexer) { return MC_ERROR_UNSUPPORTED; }
-            this->indexer->Cancel();
-            return MC_OK;
+            return this->playbackDestination->SelectRemote(server);
         }
 
         void Stop() override {
@@ -347,16 +256,11 @@ namespace musik { namespace core { namespace ffi {
                 }
             }
             this->players.clear();
-            if (this->indexer) {
-                this->indexer->Shutdown();
-                this->indexStarted.Reset();
-                this->indexProgress.Reset();
-                this->indexFinished.Reset();
-                this->indexCancelled.Reset();
-                this->indexer = nullptr;
+            if (this->local && this->local->Indexer()) {
+                this->local->Indexer()->Shutdown();
             }
             this->remoteStateChanged.Reset();
-            this->explicitStateChanged.Reset();
+            this->observedRemote.reset();
             this->playbackDestination.reset();
             if (this->queue) {
                 this->queue->Unregister(this);
@@ -377,13 +281,14 @@ namespace musik { namespace core { namespace ffi {
             }
             /* release output instances while their plugin tables are still mapped. */
             this->playback.reset();
+            this->context->localLibraries.Shutdown(this->local.get());
             if (this->pluginsInitialized) {
                 musik::core::plugin::Shutdown();
                 this->pluginsInitialized = false;
             }
-            if (this->librariesInitialized) {
-                musik::core::library::Shutdown();
-                this->librariesInitialized = false;
+            if (this->local) {
+                this->local->Close();
+                this->local.reset();
             }
 
             if (this->ownsLogging) {
@@ -392,61 +297,33 @@ namespace musik { namespace core { namespace ffi {
             }
         }
 
-        mc_result SelectLibrary(mc_library_kind kind) override {
-            if (!this->librariesInitialized) {
+        mc_result SetLibrary(const library::Library::Shared& library) override {
+            const auto& service = library->Service();
+            if (!service) {
                 return MC_ERROR_UNSUPPORTED;
             }
-            const LibraryService::Shared selected = kind == MC_LIBRARY_LOCAL ? this->local : this->remote;
-            const bool changed = this->active != selected || this->explicitLibrary;
-            this->explicitStateChanged.Reset();
-            this->explicitLibrary.reset();
-            if (changed) {
-                this->active = selected;
-                this->PublishSelection(true);
+            if (context_library(*this->context) == library) {
+                return library->Matches(service.get()) ? MC_OK : MC_ERROR_NOT_FOUND;
             }
 
-            Settings::ForComponent(prefs::components::Settings)
-                ->SetInt(prefs::keys::LibraryType, static_cast<int>(selected->GetType()));
-
-            /* a local-only startup has never connected this remote. selection is
-            the explicit opt-in, and must not restart an already pending connection. */
-            if (kind == MC_LIBRARY_REMOTE &&
-                this->remote->WebSocketClient().ConnectionState() == library::RemoteLibraryService::Client::State::Disconnected)
-            {
-                this->remote->Connect();
+            /* only a remote session can disconnect and replace its database. */
+            decltype(this->remoteStateChanged) observer;
+            if (library->Kind() == LibraryService::Type::Remote) {
+                observer = service->ConnectionStateChanged.Subscribe([this](auto) {
+                    this->queue->Post(runtime::Message::Create(this, RemoteLibraryChanged));
+                });
+                if (!library->Matches(service.get())) {
+                    return MC_ERROR_NOT_FOUND;
+                }
+                this->RestorePlaybackSource(library);
             }
-            return MC_OK;
-        }
-
-        mc_result SelectLibrary(const std::shared_ptr<const musik::core::library::Library>& library) override {
-            if (!library || !library->Service()) {
-                return MC_ERROR_UNSUPPORTED;
-            }
-            auto selected = library->Service();
-            if (this->explicitLibrary == library) {
-                return library->Matches(selected.get()) ? MC_OK : MC_ERROR_NOT_FOUND;
-            }
-
-            /* Explicit sessions have their own message pump. The host dispatcher
-               owns playback invalidation and library selection callbacks. */
-            auto observer = selected->ConnectionStateChanged.Subscribe([this](auto) {
-                this->queue->Post(runtime::Message::Create(this, ExplicitLibraryChanged));
-            });
-            if (!library->Matches(selected.get())) {
-                return MC_ERROR_NOT_FOUND;
-            }
-            this->active = std::move(selected);
-            if (this->playback) {
-                this->playback->RestoreSession(library);
-            }
-            this->explicitLibrary = library;
-            this->explicitStateChanged = std::move(observer);
-            return publish_library_selection(*this->context, library, CaptureLibraryStatus(this->active, true), true);
+            this->observedRemote = library->Kind() == LibraryService::Type::Remote ? library : nullptr;
+            this->remoteStateChanged = std::move(observer);
+            return publish_library_selection(*this->context, library, CaptureLibraryStatus(service, true), true);
         }
 
     private:
-        static constexpr int ExplicitLibraryChanged = 1;
-        std::shared_ptr<audio::PlaybackDestination> playbackDestination;
+        static constexpr int RemoteLibraryChanged = 1;
 
         void StartLogging(bool observe) {
             std::vector<std::unique_ptr<debug::IBackend>> backends;
@@ -458,68 +335,18 @@ namespace musik { namespace core { namespace ffi {
             this->ownsLogging = debug::TryStart(std::move(backends));
         }
 
-        void PublishSelection(bool selectionChanged) {
-            auto status = CaptureLibraryStatus(this->active, this->active->IsConfigured());
-            library::Library::Shared identity;
-            if (status.state == MC_LIBRARY_CONNECTED) {
-                /* the socket can close before the host handles its connected event.
-                keep the last authenticated library until a new login replaces it. */
-                identity = CreateLibrary(this->active);
-                if (!identity) {
-                    status.state = MC_LIBRARY_DISCONNECTED;
-                }
-                else if (this->active == this->remote) {
-                    if (!this->configuredRemoteLibrary || !this->configuredRemoteLibrary->SameLibrary(*identity)) {
-                        this->configuredRemoteLibrary = identity;
-                    }
-                    identity = this->configuredRemoteLibrary;
-                }
-            }
-            publish_library_selection(*this->context, std::move(identity), std::move(status), selectionChanged);
-        }
-
-        void OnRemoteStateChanged(LibraryService::ConnectionState state) {
-            if (state == LibraryService::ConnectionState::Connected) {
-                this->RestorePlaybackSource(this->remote);
-            }
-            if (!this->explicitLibrary && this->active == this->remote) {
-                this->PublishSelection(false);
-            }
-        }
-
-        void OnIndexStarted() {
-            publish_indexer_event(*this->context, MC_INDEXER_STARTED, 0);
-        }
-
-        void OnIndexProgress(int updates) {
-            publish_indexer_event(*this->context, MC_INDEXER_PROGRESS, updates);
-        }
-
-        void OnIndexFinished(int updates) {
-            publish_indexer_event(*this->context, MC_INDEXER_FINISHED, updates);
-        }
-
         std::shared_ptr<runtime::IMessageQueue> queue;
-        LibraryService::Shared local;
-        std::shared_ptr<library::RemoteLibraryService> remote;
-        LibraryService::Shared active;
-        std::shared_ptr<const musik::core::library::Library> explicitLibrary;
-        library::Library::Shared configuredRemoteLibrary;
+        std::shared_ptr<library::LocalLibraryService> local;
+        library::Library::Shared observedRemote;
+        std::shared_ptr<audio::PlaybackDestination> playbackDestination;
         std::shared_ptr<CoreNotifications> notifications;
         mc_context* context = nullptr;
         std::unique_ptr<audio::LocalPlaybackService> playback;
         std::unique_ptr<plugin::PluginPlaybackRemotes> playbackRemotes;
         std::vector<std::weak_ptr<ffi::UriPlayer>> players;
         std::unique_ptr<MediaSession> mediaSession;
-        Indexer* indexer = nullptr;
         api::Subscriptions<LibraryService::ConnectionState>::Connection remoteStateChanged;
-        api::Subscriptions<LibraryService::ConnectionState>::Connection explicitStateChanged;
-        api::Subscriptions<>::Connection indexStarted;
-        api::Subscriptions<int>::Connection indexProgress;
-        api::Subscriptions<int>::Connection indexFinished;
-        api::Subscriptions<int>::Connection indexCancelled;
         bool pluginsInitialized = false;
-        bool librariesInitialized = false;
         bool ownsLogging = false;
         bool stopping = false;
     };

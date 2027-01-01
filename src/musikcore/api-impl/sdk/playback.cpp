@@ -29,7 +29,7 @@ mc_result mc_playback::WithService(Operation&& operation, const TrackListData* i
                 if (!library) {
                     return MC_ERROR_NOT_FOUND;
                 }
-                if (!musik::core::ffi::ContextRuntime::Accepts(*dispatcher, *library)) {
+                if (!library->BelongsTo(*dispatcher)) {
                     return MC_ERROR_INVALID_ARGUMENT;
                 }
             }

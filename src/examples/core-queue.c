@@ -40,7 +40,6 @@ int main(int argc, char** argv) {
 
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_PLAYBACK;
-    options.flags = MC_CONTEXT_START_LOCAL;
     options.plugin_directory = argv[1];
 
     mc_context* context = NULL;
@@ -62,7 +61,7 @@ int main(int argc, char** argv) {
         goto cleanup;
     }
 
-    /* NULL selects the library configured on this context. */
+    /* NULL uses the current selection, initially the default local library. */
     status = mc_library_open_track_search_async(context, NULL, &search, tracks_found, &matches, &request);
     if (status != MC_OK) {
         goto cleanup;

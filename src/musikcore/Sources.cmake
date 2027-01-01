@@ -39,7 +39,7 @@ set(musikcore_sources
   io/LocalFileSource.cpp
   library/Indexer.cpp
   library/IndexerTrackMetadata.cpp
-  library/LibraryServices.cpp
+  library/LocalLibraries.cpp
   library/LocalLibraryService.cpp
   library/query/AlbumListQuery.cpp
   library/query/AllCategoriesQuery.cpp
