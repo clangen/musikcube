@@ -1,6 +1,7 @@
 /* one process exercises the SDK adapter against real tagged audio. the launcher
 sets an isolated profile before runtime creation; the user's library is untouched. */
 use crate::{
+    libraries::LOCAL,
     library::Library,
     model::{Choice, Page},
     musikcore::{Result, Wake},
@@ -52,7 +53,8 @@ pub fn run(plugins: &Path, fixture: &Path) -> Result<()> {
     ));
     let mut c = Library::new(runtime, &playback)?;
     until(&mut c, &ui, "initial query", |c| !c.browse.searching)?;
-    c.index_path(fixture.to_str().ok_or("Invalid fixture path")?, true)?;
+    let directory = fixture.to_str().ok_or("Invalid fixture path")?.to_owned();
+    c.apply_local_settings(c.settings().clone(), &[(LOCAL, vec![directory])].into())?;
     until(&mut c, &ui, "index fixture", |c| {
         c.index_state == ::musikcore::IndexerState::Idle && c.count() == 72 && !c.browse.searching
     })?;
@@ -173,7 +175,11 @@ pub fn run(plugins: &Path, fixture: &Path) -> Result<()> {
     })?;
     println!("ok: real decoder playback, queue reorder, pause, exact-row playback and stop");
 
+    /* leave the following UI process with its original local settings. */
+    let saved = c.settings().clone();
     crate::loopback_checks::run(&mut c, &ui, &playback)?;
+    check_offline_library(&mut c)?;
+    c.apply_settings(saved, false)?;
 
     /* shutdown with live requests must cancel safely while callback storage lives. */
     c.navigate(Page::Library)?;
@@ -182,6 +188,46 @@ pub fn run(plugins: &Path, fixture: &Path) -> Result<()> {
     drop(playback);
     drop(c);
     println!("ok: shutdown while queries are pending");
+    Ok(())
+}
+
+fn check_offline_library(c: &mut Library) -> Result<()> {
+    use ::musikcore::{LibraryAccess, SavedLocalLibrary};
+
+    let mut settings = c.settings().clone();
+    let id = crate::libraries::next_id(&settings);
+    let directory = Path::new(&std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("removable");
+    let entry = SavedLocalLibrary {
+        id,
+        name: "Removable".into(),
+        directory: directory.to_str().ok_or("Invalid fixture path")?.into(),
+        options: Default::default(),
+    };
+    settings.locals.push(entry.clone());
+    settings.tabs = vec![id];
+    settings.selected = id;
+    c.apply_settings(settings.clone(), true)?;
+    assert!(c.offline_reason(id).is_some());
+    assert!(!directory.exists());
+
+    /* make the database available after launch. retry must bind the returned
+    library even when the default tab is hidden. */
+    let returned = ::musikcore::Library::open_local(c.core(), &directory, LibraryAccess::ReadWrite)
+        .map_err(|e| e.to_string())?;
+    c.reconnect(id)?;
+    assert!(c.ready(id) && returned.same_library(c.library()));
+    assert!(c.local_paths(id)?.is_empty());
+
+    let duplicate = crate::libraries::next_id(&settings);
+    settings.locals.push(SavedLocalLibrary {
+        id: duplicate,
+        name: "Duplicate".into(),
+        ..entry
+    });
+    assert!(c.apply_local_settings(settings, &Default::default()).is_err());
+    assert!(c.settings().local(duplicate).is_none());
+    assert!(returned.same_library(c.library()));
+    println!("ok: an offline library retries without creating a database or accepting duplicates");
     Ok(())
 }
 
@@ -203,7 +249,7 @@ pub fn daemon(plugins: &Path, enable: bool) -> Result<()> {
     }
     loop {
         library.dispatch(&ui)?;
-        if let Some(error) = library.offline_reason(crate::profiles::LOCAL) {
+        if let Some(error) = library.offline_reason(LOCAL) {
             return Err(error.to_owned());
         }
         if library.using_remote() && library.playback_ready() {
@@ -212,7 +258,7 @@ pub fn daemon(plugins: &Path, enable: bool) -> Result<()> {
         std::thread::park();
     }
     assert!(playback.borrow().status().unwrap().remote);
-    assert_eq!(library.profiles().tabs, [crate::profiles::LOCAL]);
+    assert_eq!(library.settings().tabs, [LOCAL]);
     if !enable {
         library.set_daemon_mode(false)?;
         assert!(!library.using_remote());

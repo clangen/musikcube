@@ -81,7 +81,7 @@ impl Browser {
             colors: palette(ui.ctx()),
             reduced: self.reduced_motion,
         };
-        let tab = self.library.profiles().selected;
+        let tab = self.library.settings().selected;
         let key = Id::unique(("navigation", tab));
         ui.spacing_mut().item_spacing = vec2(0., 0.);
         style.heading(ui, "Library");

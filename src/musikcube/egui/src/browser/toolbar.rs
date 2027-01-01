@@ -3,6 +3,9 @@ use super::*;
 impl Browser {
     fn tab_action(&mut self, action: tabs::Action) {
         let result = match action {
+            tabs::Action::Edit(id) if self.library.settings().remote(id).is_none() => {
+                return self.dialogs.local_libraries(&mut self.library, id);
+            }
             tabs::Action::Edit(id) => return self.dialogs.edit_connection(&self.library, id),
             tabs::Action::Manage => return self.dialogs.connections(&self.library),
             tabs::Action::Close(id) => return self.dialogs.open(Editor::CloseTab(id)),
@@ -81,23 +84,24 @@ impl Browser {
                         let result = self.dialogs.plugins_editor(self.library.core());
                         self.library.action(result);
                     }
-                    if ui.button("Connections…").clicked() {
+                    let selected = self.library.settings().selected;
+                    if ui.button("Local Libraries…").clicked() {
+                        self.dialogs.local_libraries(&mut self.library, selected);
+                    }
+                    if ui.button("Remote Libraries…").clicked() {
                         self.dialogs.connections(&self.library);
                     }
                     if ui.button("Activity log…").clicked() {
                         self.library.activity.open();
                     }
                     ui.separator();
-                    ui.add_enabled_ui(!self.library.daemon_mode(), |ui| {
-                        if ui.button("Music folders…").clicked() {
-                            self.dialogs.folders();
-                        }
+                    ui.add_enabled_ui(self.library.local_state(selected).is_some(), |ui| {
                         if ui.button("Scan library").clicked() {
-                            let result = self.library.scan();
+                            let result = self.library.scan_local(selected);
                             self.library.action(result);
                         }
                         if ui.button("Stop scan").clicked() {
-                            let result = self.library.cancel_scan();
+                            let result = self.library.cancel_local_scan(selected);
                             self.library.action(result);
                         }
                     });

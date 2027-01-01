@@ -130,7 +130,7 @@ impl Browser {
                                     if category.total == 0 && (self.library.category_loading(i) || category.failed_pages.contains(&0)) {
                                         count = count.max(((height - 28.0) / ROW_HEIGHT).ceil() as usize);
                                     }
-                                    let scroll_id = ("category", i, self.library.profiles().selected);
+                                    let scroll_id = ("category", i, self.library.settings().selected);
                                     let mut scroll = egui::ScrollArea::vertical()
                                         .id_salt(scroll_id)
                                         .auto_shrink([false, false])

@@ -162,7 +162,7 @@ available as their servers connect. Playback skips entries that are still offlin
 
 ## Shared library settings
 
-TUI and AppKit use `libraries.json` in the musikcube data directory. A
+The TUI, AppKit and [egui](../egui.md) use `libraries.json` in the musikcube data directory. A
 missing file starts with the default local library alone. The clients leave
 the experimental `remote-libraries.json` untouched.
 
@@ -188,7 +188,7 @@ to select an existing library directory. Double-click a name to rename it.
 **Apply** saves the list, scan preferences and changes to each library's music paths.
 A warning precedes opening an existing database for the first time.
 
-Both clients keep music files and databases on disk when removing entries.
+All three clients keep music files and databases on disk when removing entries.
 New libraries get fresh storage under `libraries/`. A saved library whose
 database is missing stays unavailable until the file returns.
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::profiles::LOCAL;
+use crate::libraries::LOCAL;
 use eframe::egui::{Painter, Shape};
 
 const WIDTH: f32 = 144.0;
@@ -155,9 +155,9 @@ impl TabStrip {
         bar: Rect,
     ) -> Option<Action> {
         let colors = palette(ui.ctx());
-        let profiles = library.profiles();
-        let tabs = &profiles.tabs;
-        let active = tabs.iter().position(|id| *id == profiles.selected).unwrap();
+        let settings = library.settings();
+        let tabs = &settings.tabs;
+        let active = tabs.iter().position(|id| *id == settings.selected).unwrap();
         let step = self.layout(width, tabs.len(), active);
         let max = tabs.len() - self.capacity;
         let now = ui.input(|i| i.time);
@@ -169,7 +169,7 @@ impl TabStrip {
             vec2(BUTTON, BUTTON),
         );
         let mut action = None;
-        if round_button(ui, control, Symbol::Add, "Connections", true, Id::unique("new-tab"))
+        if round_button(ui, control, Symbol::Add, "Remote Libraries", true, Id::unique("new-tab"))
             .clicked()
         {
             action = Some(Action::Manage);
@@ -237,12 +237,12 @@ impl TabStrip {
         {
             let id = tabs[i];
             let tab = rect(i);
-            let remote = id != LOCAL;
+            let remote = settings.remote(id).is_some();
             let offline = library.offline_reason(id);
             let label = if id == LOCAL && library.daemon_mode() {
                 "Local (daemon)"
             } else {
-                profiles.title(id)
+                settings.title(id)
             };
             let title = if offline.is_none() && !library.ready(id) {
                 format!("{label}…")
@@ -251,7 +251,7 @@ impl TabStrip {
             };
             let content = tab.with_max_x(
                 tab.right()
-                    - if remote {
+                    - if id != LOCAL {
                         BUTTON + 4.
                     } else {
                         0.
@@ -277,7 +277,7 @@ impl TabStrip {
             let galley = p.layout_job(job);
             let x = (content.center().x - (22. + galley.size().x) / 2.).floor();
             let image = Rect::from_min_size(pos2(x, tab.center().y - 8.), vec2(16., 16.));
-            let icon = if !remote && !library.daemon_mode() {
+            let icon = if !remote && !(id == LOCAL && library.daemon_mode()) {
                 Icon::Desktop
             } else if library.controls_server(id) {
                 Icon::Server
@@ -306,9 +306,16 @@ impl TabStrip {
             if hit.drag_started() {
                 self.drag = Some((i, now + 0.24));
             }
-            if remote {
+            if id != LOCAL {
                 hit.context_menu(|ui| {
                     ui.spacing_mut().button_padding.x = MENU_HORIZONTAL_PADDING;
+                    if !remote {
+                        if ui.button("Edit Library…").clicked() {
+                            action = Some(Action::Edit(id));
+                            ui.close();
+                        }
+                        return;
+                    }
                     let (label, command) = if offline.is_some() {
                         ("Reconnect", Action::Reconnect(id))
                     } else {

@@ -1,17 +1,20 @@
 mod browse;
 mod connections;
 mod dispatch;
+mod local;
 mod playback;
 mod playlists;
 
 /* coordinate typed requests and presentation caches on the UI thread. the
 binding layer owns native callbacks and handles; rendering never waits for
 library or network I/O. */
+use crate::libraries::LOCAL;
 use crate::{
     model::{self, CATEGORY_PAGE_SIZE, Category, Choice, Page as View, Row, Viewport},
     musikcore::{Result, Runtime},
 };
 use ::musikcore::track_fields;
+use connections::Tab;
 use eframe::egui;
 use std::{
     cell::RefCell,
@@ -92,7 +95,7 @@ enum Event {
     Remote(u64, u64, Option<String>),
     Queue,
     Playlist(::musikcore::PlaylistEvent, i64),
-    Index(::musikcore::IndexerEvent),
+    Index(u64, ::musikcore::IndexerEvent),
 }
 type Inbox = Rc<RefCell<Vec<Event>>>;
 /* preserve the view generation across asynchronous work so a cancelled or
@@ -196,18 +199,16 @@ impl Requests {
 callbacks run only during dispatch on the thread that created the library. */
 pub struct Library {
     musikcore: Runtime,
-    local: ::musikcore::Library,
+    locals: HashMap<u64, Result<local::Local>>,
     connections: connections::Connections,
     // The browser owns playback. Queue views observe that same session.
     playback: Weak<RefCell<::musikcore::Playback>>,
     events: ::musikcore::ContextEvents,
-    indexer: ::musikcore::Indexer,
     saw_index_progress: bool,
     playback_key: Option<String>,
     queue_snapshot: Option<Queue>,
     pub notice: Option<Notice>,
     pub activity: crate::activity_log::ActivityLog,
-    pub paths: Vec<String>,
     pub index_state: ::musikcore::IndexerState,
     pub index_updates: i32,
     index_dirty: bool,
@@ -221,24 +222,23 @@ pub struct Library {
 }
 impl Library {
     pub fn new(musikcore: Runtime, playback: &Rc<RefCell<::musikcore::Playback>>) -> Result<Self> {
-        let local = musikcore.core().library().map_err(|e| e.to_string())?;
+        let core = musikcore.core();
+        let view = core.default_local_library().map_err(|e| e.to_string())?;
+        let local = local::Local::new(core, view)?;
         let events = musikcore.core().events().map_err(|e| e.to_string())?;
-        let indexer = musikcore.core().indexer().map_err(|e| e.to_string())?;
         musikcore.core().visualizers().set_spectrum_enabled(true).map_err(|e| e.to_string())?;
         let playback_state = playback.borrow().state().map_err(|e| e.to_string())?;
         let mut c = Self {
             musikcore,
-            local,
+            locals: HashMap::from([(LOCAL, Ok(local))]),
             connections: Default::default(),
             playback: Rc::downgrade(playback),
             events,
-            indexer,
             saw_index_progress: false,
             playback_key: None,
             queue_snapshot: None,
             notice: None,
             activity: Default::default(),
-            paths: Vec::new(),
             index_state: ::musikcore::IndexerState::Idle,
             index_updates: 0,
             index_dirty: false,
@@ -254,7 +254,8 @@ impl Library {
         if crate::daemon::enabled(c.core())? {
             c.set_daemon_mode(true)?;
         }
-        c.refresh_index()?;
+        c.load_settings();
+        c.refresh_index();
         c.update_player();
         c.refresh_lists()?;
         c.refresh()?;
@@ -367,14 +368,12 @@ impl Library {
     pub fn ids(&self) -> &[i64] {
         &self.window.ids
     }
-    fn local_key() -> String {
-        format!("local:{}", std::env::var("XDG_CONFIG_HOME").unwrap_or_else(|_| "default".into()))
-    }
     fn selected_key(&self) -> String {
-        if let Some(id) = self.connections.bound {
-            self.connections.sessions[&id].as_ref().ok().unwrap().key.clone()
-        } else {
-            Self::local_key()
+        match self.connections.bound {
+            Tab::Local(id) => self.local_key(id),
+            Tab::Remote(id) => {
+                self.connections.sessions[&id].as_ref().expect("bound remote").key.clone()
+            }
         }
     }
     pub fn playing_in_view(&self) -> bool {
@@ -500,38 +499,12 @@ impl Library {
         self.window.pending_pages.insert(offset, ticket);
         Ok(())
     }
-
-    pub fn refresh_index(&mut self) -> Result<()> {
-        self.index_state = self.indexer.state().map_err(|e| e.to_string())?;
-        self.paths = self.indexer.paths().map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    pub fn index_path(&mut self, path: &str, add: bool) -> Result<()> {
-        if add {
-            self.indexer.add_path(path)
-        } else {
-            self.indexer.remove_path(path)
-        }
-        .map_err(|e| e.to_string())?;
-        self.refresh_index()?;
-        self.scan()
-    }
-
-    pub fn cancel_scan(&mut self) -> Result<()> {
-        self.indexer.cancel().map_err(|e| e.to_string())?;
-        self.refresh_index()
-    }
-
-    pub fn scan(&mut self) -> Result<()> {
-        self.indexer.schedule(::musikcore::Scan::Local).map_err(|e| e.to_string())?;
-        self.refresh_index()
-    }
 }
 impl Drop for Library {
     fn drop(&mut self) {
         let _ = self.core().visualizers().set_spectrum_enabled(false);
         self.connections.sessions.clear();
+        self.locals.clear();
         /* shutdown settles callbacks while the presentation inbox is alive. */
         if let Err(error) = self.musikcore.close() {
             eprintln!("{error}");

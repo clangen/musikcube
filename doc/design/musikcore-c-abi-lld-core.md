@@ -455,7 +455,9 @@ service. Plugins use the C provider ABI and are built with the same release.
   arm64. The additive `MC_LIBRARY_READ_WRITE_EXISTING` mode keeps the same
   enum width, existing values and function signatures. The isolated contexts
   test verifies edits, missing directories, missing files and empty databases.
-  Linux and Windows acceptance and the remaining bindings are open.
+  The Rust `runtime` and `safe_api` tests passed on macOS arm64 with explicit
+  context ownership, existing-only opens and per-library scan completions.
+  Linux and Windows acceptance remains open.
 
 - [ ] **LIBRARY-SETTINGS** Replace the experimental
   `mc_remote_library_settings_*` calls with `mc_library_settings_read()` and
@@ -466,9 +468,8 @@ service. Plugins use the C provider ABI and are built with the same release.
   `musikcore.integration.api.managed_runtime` and the public surface in
   `musikcore.abi.inventory`, `musikcore.abi.exports` and `musikcore.abi.layout`.
   The C and shared C++ tests passed on macOS arm64 Release. The Rust
-  `library_settings` integration test passed in isolation against the same
-  library. Re-run it through Cargo after updating the context, library and
-  indexer bindings. The TUI and AppKit use the shared list on macOS arm64.
+  `library_settings` integration test passed in the Cargo workspace against
+  the installed SDK. The TUI, AppKit and egui use the shared list on macOS arm64.
   `musikcube.integration.tui.libraries` checks aliases. `musikcube.ui.library-tabs`
   and `appkit.library` verify reattaching a saved database in place and retaining
   its contents. The experimental ABI now embeds `mc_local_library_options`
@@ -476,7 +477,9 @@ service. Plugins use the C provider ABI and are built with the same release.
   test checks defaults, invalid values and round trips. The two client tests
   check startup scanning after relaunch. The TUI also checks retention of
   missing tracks. `musikcubed.integration.lifecycle` checks default library
-  startup and manual scans. WinAPI, egui and Linux and Windows verification
+  startup and manual scans. The egui `--verify-ui` scenario covers mixed
+  library IDs, tab changes, independent paths, saved preferences and
+  reopening an existing database. WinAPI and Linux and Windows verification
   remain open.
 
 - [x] **PUB-001** Add setting namespace, typed values, batch updates, and

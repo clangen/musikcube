@@ -137,23 +137,15 @@ impl Browser {
             Default::default()
         });
         appearance.apply(ctx);
-        if let Some(search) = search {
-            library.browse.filter = search.into();
-            library.refresh()?;
-        }
         #[cfg(feature = "ui-tests")]
         crate::capture::prepare(&mut library, ctx)?;
-        let (mut profiles, revision) = crate::profiles::Profiles::load().unwrap_or_else(|error| {
-            library.report(format!("Could not load connections. {error}"), true, false);
-            Default::default()
-        });
-        let mut dialogs = Dialogs::new(ctx, revision);
+        let mut settings = library.settings().clone();
+        let mut dialogs = Dialogs::new();
         if let Some(host) = remote {
-            let id = profiles.servers.iter().find(|s| s.host == host).map(|s| s.id).unwrap_or_else(
+            let id = settings.servers.iter().find(|s| s.host == host).map(|s| s.id).unwrap_or_else(
                 || {
-                    let id =
-                        profiles.servers.iter().map(|s| s.id).max().unwrap_or(0).saturating_add(1);
-                    profiles.servers.push(crate::profiles::Server {
+                    let id = crate::libraries::next_id(&settings);
+                    settings.servers.push(crate::libraries::Server {
                         id,
                         host: host.into(),
                         ..Default::default()
@@ -161,15 +153,22 @@ impl Browser {
                     id
                 },
             );
-            profiles.set_open(id, true);
-            profiles.selected = id;
+            settings.set_open(id, true);
+            settings.selected = id;
         }
-        if !library.daemon_mode()
-            && (screen == Screen::Indexer || library.paths.is_empty() && profiles.tabs.len() == 1)
+        library.apply_settings(settings, true)?;
+        if let Some(search) = search {
+            library.browse.filter = search.into();
+            library.refresh()?;
+        }
+        let selected = library.settings().selected;
+        if screen == Screen::Indexer
+            || (library.settings().tabs.len() == 1
+                && library.local_state(selected).is_some()
+                && library.local_paths(selected)?.is_empty())
         {
-            dialogs.folders();
+            dialogs.local_libraries(&mut library, selected);
         }
-        library.apply_profiles(profiles, true)?;
         let eq_enabled = library.core().equalizer().state().is_ok_and(|eq| eq.enabled);
         let app = Self {
             appearance,
@@ -415,7 +414,6 @@ impl eframe::App for Browser {
         media keys and completions are handled on the owner thread. */
         let result = self.library.dispatch(ctx);
         self.library.action(result);
-        self.dialogs.poll(&mut self.library, ctx);
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
@@ -447,7 +445,7 @@ impl Browser {
             self.selection_revision = self.library.browse.revision;
         }
         if self.playlist_draft.as_ref().is_some_and(|draft| {
-            !self.library.ready(self.library.profiles().selected)
+            !self.library.ready(self.library.settings().selected)
                 || draft.revision != self.library.source_revision()
         }) {
             self.playlist_draft = None;
@@ -480,7 +478,7 @@ impl Browser {
         {
             self.dialogs.connections(&self.library);
         }
-        if self.library.ready(self.library.profiles().selected) {
+        if self.library.ready(self.library.settings().selected) {
             self.reveal_playback(ui);
             self.category_keyboard(ui);
         }
@@ -519,10 +517,10 @@ impl Browser {
             .exact_size(tabs::BAR_HEIGHT)
             .frame(surface(colors.base))
             .show(ui, |ui| self.top_bar(ui));
-        let selected = self.library.profiles().selected;
+        let selected = self.library.settings().selected;
         if !self.library.ready(selected) {
             egui::CentralPanel::default().frame(Frame::new().fill(colors.base)).show(ui, |ui| {
-                let title = self.library.profiles().title(selected).to_owned();
+                let title = self.library.settings().title(selected).to_owned();
                 let error = self.library.offline_reason(selected).map(str::to_owned);
                 ui.style_mut().interaction.selectable_labels = false;
                 let rect = Rect::from_center_size(
@@ -554,6 +552,7 @@ impl Browser {
                 );
             });
             self.dialogs.show(ui.ctx(), &mut self.library);
+            self.library.save_changes();
             #[cfg(feature = "ui-tests")]
             self.capture.tick(ui.ctx());
             return;
@@ -603,13 +602,19 @@ impl Browser {
                 self.tracks(ui, loading);
             });
         self.dialogs.show(ui.ctx(), &mut self.library);
+        self.library.save_changes();
         #[cfg(feature = "ui-tests")]
         self.capture.tick(ui.ctx());
     }
 
     fn connection_actions(&mut self, ui: &mut Ui, selected: u64) {
-        let editable = selected != crate::profiles::LOCAL;
-        let edit = "Edit Connection…";
+        let editable = selected != crate::libraries::LOCAL;
+        let local = self.library.settings().local(selected).is_some();
+        let edit = if local {
+            "Edit Library…"
+        } else {
+            "Edit Connection…"
+        };
         let font = egui::TextStyle::Button.resolve(ui.style());
         let label = ui.painter().layout_no_wrap(edit.into(), font, ui.visuals().text_color());
         let width = (label.size().x + 2. * MENU_HORIZONTAL_PADDING).ceil().max(110.);
@@ -624,7 +629,11 @@ impl Browser {
                 self.library.action(result);
             }
             if editable && ui.add_sized(vec2(width, 28.), egui::Button::new(edit)).clicked() {
-                self.dialogs.edit_connection(&self.library, selected);
+                if local {
+                    self.dialogs.local_libraries(&mut self.library, selected);
+                } else {
+                    self.dialogs.edit_connection(&self.library, selected);
+                }
             }
         });
     }

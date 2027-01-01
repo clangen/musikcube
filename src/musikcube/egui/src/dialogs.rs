@@ -1,10 +1,11 @@
 mod connections;
+mod local;
 mod preferences;
 mod server;
-use crate::profiles::Profiles;
+use ::musikcore::LibrarySettings;
 
 /* modal editors own their drafts. closing an editor cannot leave references into
-an SDK callback, and slow platform dialogs/settings storage run off the UI thread. */
+an SDK callback, and platform directory pickers run off the UI thread. */
 use crate::{
     library::Library,
     musikcore::Result,
@@ -12,7 +13,6 @@ use crate::{
     widgets::*,
 };
 use eframe::egui::{self, RichText, vec2};
-use std::sync::mpsc;
 
 pub enum Editor {
     Advanced(Vec<Setting>),
@@ -25,10 +25,7 @@ pub enum Editor {
         source: Option<i32>,
         selected: Option<i64>,
     },
-    Folders {
-        selected: Option<usize>,
-        path: String,
-    },
+    LocalLibraries(Box<local::Manager>),
     Equalizer {
         state: Box<::musikcore::EqualizerState>,
         preset: usize,
@@ -47,52 +44,17 @@ pub struct SettingsEditor {
     enabled: bool,
     tab: usize,
 }
-enum Background {
-    Saved(Result<()>),
-    #[cfg(any(target_os = "macos", windows))]
-    Folder(Result<Option<String>>),
-}
+#[derive(Default)]
 pub struct Dialogs {
     pub open: Option<Editor>,
     pub smart: Option<crate::smart::Editor>,
     first_frame: bool,
-    writer: Option<mpsc::Sender<Profiles>>,
-    worker: Option<std::thread::JoinHandle<()>>,
-    #[cfg(any(target_os = "macos", windows))]
-    folder_tx: mpsc::Sender<Background>,
-    rx: mpsc::Receiver<Background>,
     status: Option<String>,
-    picking_folder: bool,
     source_revision: u64,
 }
 impl Dialogs {
-    pub fn new(ctx: &egui::Context, mut revision: u64) -> Self {
-        let (sender, rx) = mpsc::channel();
-        #[cfg(any(target_os = "macos", windows))]
-        let folder_tx = sender.clone();
-        let wake = ctx.clone();
-        let (writer, saves) = mpsc::channel::<Profiles>();
-        let worker = std::thread::spawn(move || {
-            while let Ok(snapshot) = saves.recv() {
-                if let Err(error) = snapshot.save(&mut revision) {
-                    let _ = sender.send(Background::Saved(Err(error.to_string())));
-                    wake.request_repaint();
-                }
-            }
-        });
-        Self {
-            open: None,
-            smart: None,
-            first_frame: false,
-            writer: Some(writer),
-            worker: Some(worker),
-            #[cfg(any(target_os = "macos", windows))]
-            folder_tx,
-            rx,
-            status: None,
-            picking_folder: false,
-            source_revision: 0,
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
     pub fn open(&mut self, editor: Editor) {
         self.smart = None;
@@ -101,10 +63,10 @@ impl Dialogs {
         self.status = None;
     }
     pub fn connections(&mut self, library: &Library) {
-        self.edit_connection(library, library.profiles().selected);
+        self.edit_connection(library, library.settings().selected);
     }
     pub fn edit_connection(&mut self, library: &Library, id: u64) {
-        self.open(Editor::Connections(Box::new(connections::Manager::new(library.profiles(), id))));
+        self.open(Editor::Connections(Box::new(connections::Manager::new(library.settings(), id))));
     }
     pub fn local_server(&mut self, library: &mut Library) {
         match server::LocalServer::read(library.core()) {
@@ -116,11 +78,8 @@ impl Dialogs {
         self.open(Editor::Advanced(settings::advanced_settings(context)?));
         Ok(())
     }
-    pub fn folders(&mut self) {
-        self.open(Editor::Folders {
-            selected: None,
-            path: String::new(),
-        });
+    pub fn local_libraries(&mut self, library: &mut Library, id: u64) {
+        self.open(Editor::LocalLibraries(Box::new(local::Manager::new(library, id))));
     }
     pub fn settings(&mut self, musikcore: &::musikcore::Context) -> Result<()> {
         self.preferences(musikcore, 0)
@@ -160,48 +119,14 @@ impl Dialogs {
         });
     }
 
-    pub fn poll(&mut self, library: &mut Library, ctx: &egui::Context) {
-        while let Ok(event) = self.rx.try_recv() {
-            match event {
-                Background::Saved(result) => library.action(result),
-                #[cfg(any(target_os = "macos", windows))]
-                Background::Folder(result) => {
-                    self.picking_folder = false;
-                    match result {
-                        Ok(Some(path)) if matches!(self.open, Some(Editor::Folders { .. })) => {
-                            let result = library.index_path(&path, true);
-                            library.action(result);
-                        }
-                        Err(error) => self.status = Some(error),
-                        _ => {}
-                    }
-                }
-            }
-        }
-        if self.picking_folder {
-            ctx.request_repaint_after(std::time::Duration::from_millis(100));
-        }
-    }
     pub fn show(&mut self, ctx: &egui::Context, library: &mut Library) {
         library.activity.show(ctx);
-        self.draw(ctx, library);
-        if library.take_profiles_changed() {
-            self.writer
-                .as_ref()
-                .unwrap()
-                .send(library.profiles().clone())
-                .expect("connection settings writer stopped");
-        }
-    }
-    fn draw(&mut self, ctx: &egui::Context, library: &mut Library) {
         let colors = palette(ctx);
         if self.source_revision != library.source_revision() {
             self.source_revision = library.source_revision();
             /* playlist IDs are source-scoped. never confirm an old editor against
             a newly selected library after an asynchronous disconnect. */
-            if matches!(self.open, Some(Editor::Delete(..) | Editor::AddToPlaylist { .. }))
-                || library.using_remote() && matches!(self.open, Some(Editor::Folders { .. }))
-            {
+            if matches!(self.open, Some(Editor::Delete(..) | Editor::AddToPlaylist { .. })) {
                 self.open = None;
             }
         }
@@ -215,7 +140,7 @@ impl Dialogs {
             return;
         };
         let title = match &editor {
-            Editor::Connections(_) => "Connections",
+            Editor::Connections(_) => "Remote Libraries",
             Editor::CloseTab(_) => "Close tab?",
             Editor::LocalServer(_) => "Local server",
             Editor::Advanced(_) => "Advanced settings",
@@ -223,9 +148,7 @@ impl Dialogs {
             Editor::AddToPlaylist {
                 ..
             } => "Add to playlist",
-            Editor::Folders {
-                ..
-            } => "Music folders",
+            Editor::LocalLibraries(_) => "Local Libraries",
             Editor::Equalizer {
                 ..
             } => "Equalizer",
@@ -235,10 +158,8 @@ impl Dialogs {
             Editor::Settings(_) => "Settings",
         };
         let width: f32 = match editor {
-            Editor::Settings(_)
-            | Editor::Folders {
-                ..
-            } => 500.0,
+            Editor::Settings(_) => 500.0,
+            Editor::LocalLibraries(_) => 676.0,
             Editor::Equalizer {
                 ..
             } => 312.0,
@@ -263,14 +184,16 @@ impl Dialogs {
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         match &mut editor {
-                            Editor::Connections(manager) => manager.show(ui, library.profiles()),
+                            Editor::Connections(manager) => manager.show(ui, library.settings()),
                             Editor::LocalServer(server) => server.show(ui),
                             Editor::Advanced(fields) => preferences::fields(ui, fields),
                             Editor::CloseTab(id) => {
-                                ui.label(format!(
-                                    "Closing this tab disconnects “{}”. You can reopen it from Connections.",
-                                    library.profiles().title(*id)
-                                ));
+                                let title = library.settings().title(*id);
+                                ui.label(if library.settings().local(*id).is_some() {
+                                    format!("You can reopen “{title}” from Local Libraries.")
+                                } else {
+                                    format!("Closing this tab disconnects “{title}”. You can reopen it from Remote Libraries.")
+                                });
                             }
                             Editor::Delete(_, name) => {
                                 ui.label(format!("Remove “{name}” from your library?"));
@@ -325,104 +248,7 @@ impl Dialogs {
                                         });
                                 }
                             }
-                            Editor::Folders {
-                                selected,
-                                path,
-                            } => {
-                                ui.label("Folders indexed by this computer");
-                                ui.add_space(8.0);
-                                egui::ScrollArea::vertical()
-                                    .id_salt("folders")
-                                    .auto_shrink([false, false])
-                                    .min_scrolled_height(180.0)
-                                    .max_height(215.0)
-                                    .show(ui, |ui| {
-                                        for (i, folder) in library.paths.iter().enumerate() {
-                                            if ui
-                                                .add_sized(
-                                                    vec2(ui.available_width(), 30.0),
-                                                    egui::Button::new("")
-                                                        .left_text(folder)
-                                                        .selected(*selected == Some(i))
-                                                        .truncate(),
-                                                )
-                                                .on_hover_text(folder)
-                                                .clicked()
-                                            {
-                                                *selected = Some(i);
-                                            }
-                                        }
-                                    });
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .add_enabled(
-                                            !self.picking_folder,
-                                            egui::Button::new("Add folder"),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.pick_folder(ctx);
-                                    }
-                                    if ui
-                                        .add_enabled(
-                                            selected.is_some_and(|i| i < library.paths.len()),
-                                            egui::Button::new("Remove folder"),
-                                        )
-                                        .clicked()
-                                        && let Some(folder) =
-                                            selected.and_then(|i| library.paths.get(i)).cloned()
-                                    {
-                                        let result = library.index_path(&folder, false);
-                                        library.action(result);
-                                        *selected = None;
-                                    }
-                                    let scanning =
-                                        library.index_state == ::musikcore::IndexerState::Indexing;
-                                    if ui
-                                        .add_enabled(
-                                            scanning || !library.paths.is_empty(),
-                                            egui::Button::new(if scanning {
-                                                "Stop scan"
-                                            } else {
-                                                "Scan now"
-                                            }),
-                                        )
-                                        .clicked()
-                                    {
-                                        let result = if scanning {
-                                            library.cancel_scan()
-                                        } else {
-                                            library.scan()
-                                        };
-                                        library.action(result);
-                                    }
-                                });
-                                #[cfg(not(target_os = "macos"))]
-                                ui.horizontal(|ui| {
-                                    ui.add(
-                                        egui::TextEdit::singleline(path)
-                                            .hint_text("Absolute folder path").select_on_tab(),
-                                    );
-                                    if ui.button("Add").clicked() {
-                                        let result = library.index_path(path, true);
-                                        library.action(result);
-                                        path.clear();
-                                    }
-                                });
-                                #[cfg(target_os = "macos")]
-                                let _ = path;
-                                ui.add_space(8.0);
-                                let running = library.index_state
-                                    == ::musikcore::IndexerState::Indexing
-                                    || library.index_state == ::musikcore::IndexerState::Stopping;
-                                ui.label(if self.picking_folder {
-                                    "Choosing a folder…".into()
-                                } else if running {
-                                    format!("Scanning… {} processed", library.index_updates)
-                                } else {
-                                    format!("{} configured.", library.paths.len())
-                                });
-                            }
+                            Editor::LocalLibraries(manager) => manager.show(ui, library),
                             Editor::Equalizer {
                                 state,
                                 preset,
@@ -587,6 +413,7 @@ impl Dialogs {
                                 Err(error) => self.status = Some(error),
                             }
                         }
+                        Editor::LocalLibraries(manager) => close = manager.footer(ui, library),
                         Editor::Connections(_) | Editor::LocalServer(_) | Editor::Advanced(_) => {
                             let label = "Apply";
                             let w = pair.min(118.);
@@ -673,63 +500,20 @@ impl Dialogs {
         if let Editor::Connections(manager) = &mut editor
             && manager.removing
         {
-            if manager.confirm_removal(ctx, library.profiles()) {
+            if manager.confirm_removal(ctx, library.settings()) {
                 self.status = None;
             }
             self.open = Some(editor);
-        } else if close || escape_pressed && modal.should_close() {
-            self.open = None;
         } else {
-            self.open = Some(editor);
+            if escape_pressed && modal.should_close() {
+                close = match &mut editor {
+                    Editor::LocalLibraries(manager) => manager.cancel(),
+                    _ => true,
+                };
+            }
+            self.open = (!close).then_some(editor);
         }
         self.first_frame = false;
-    }
-    fn pick_folder(&mut self, ctx: &egui::Context) {
-        #[cfg(windows)]
-        {
-            self.picking_folder = true;
-            let tx = self.folder_tx.clone();
-            let ui = ctx.clone();
-            std::thread::spawn(move || {
-                let result = rfd::FileDialog::new()
-                    .set_title("Choose a music folder")
-                    .pick_folder()
-                    .map(|path| path.to_string_lossy().into_owned());
-                let _ = tx.send(Background::Folder(Ok(result)));
-                ui.request_repaint();
-            });
-        }
-        #[cfg(target_os = "macos")]
-        {
-            self.picking_folder = true;
-            let tx = self.folder_tx.clone();
-            let ui = ctx.clone();
-            std::thread::spawn(move || {
-                let result = std::process::Command::new("/usr/bin/osascript")
-                    .args([
-                        "-e",
-                        "POSIX path of (choose folder with prompt \"Choose a music folder\")",
-                    ])
-                    .output()
-                    .map_err(|e| e.to_string())
-                    .and_then(|out| {
-                        if out.status.success() {
-                            Ok(Some(String::from_utf8_lossy(&out.stdout).trim().to_owned()))
-                        } else if String::from_utf8_lossy(&out.stderr).contains("-128") {
-                            Ok(None)
-                        } else {
-                            Err(String::from_utf8_lossy(&out.stderr).into_owned())
-                        }
-                    });
-                let _ = tx.send(Background::Folder(result));
-                ui.request_repaint();
-            });
-        }
-        #[cfg(not(any(target_os = "macos", windows)))]
-        {
-            let _ = ctx;
-            self.status = Some("Enter a folder path below.".into());
-        }
     }
 }
 fn apply_eq(musikcore: &::musikcore::Context, state: &::musikcore::EqualizerState) -> Result<()> {
@@ -843,13 +627,4 @@ fn footer(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
         ui.spacing_mut().item_spacing.x = 8.0;
         content(ui);
     });
-}
-
-impl Drop for Dialogs {
-    fn drop(&mut self) {
-        self.writer.take();
-        if let Some(worker) = self.worker.take() {
-            worker.join().expect("connection settings writer failed");
-        }
-    }
 }

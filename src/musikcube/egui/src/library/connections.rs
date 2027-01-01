@@ -1,6 +1,6 @@
 use super::*;
-use crate::profiles::{LOCAL, Profiles, Server};
-use ::musikcore::{PlaybackDestination, RemoteSession, RemoteState};
+use crate::libraries::Server;
+use ::musikcore::{LibrarySettings, PlaybackDestination, RemoteSession, RemoteState};
 
 pub(super) struct Remote {
     ticket: u64,
@@ -15,10 +15,10 @@ pub(super) struct Remote {
 
 impl Remote {
     fn start(owner: &mut Library, server: &Server) -> Result<Self> {
-        let endpoint = crate::profiles::endpoint(server, owner.core())?;
+        let endpoint = crate::libraries::endpoint(server, owner.core())?;
         let mut session = RemoteSession::new(endpoint.options()).map_err(|e| e.to_string())?;
 
-        /* a replacement can reuse the profile ID while callbacks from the
+        /* a replacement can reuse the server ID while callbacks from the
         old session are still queued. browsing revisions are independent. */
         let id = server.id;
         let ticket = owner.requests.next_ticket();
@@ -71,29 +71,71 @@ struct Sidebar {
     playlists: Rc<Vec<::musikcore::Playlist>>,
 }
 
+/* the daemon and the default local library share a saved ID but have
+separate views, source filters and playlist selections. */
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Tab {
+    Local(u64),
+    Remote(u64),
+}
+
+impl Default for Tab {
+    fn default() -> Self {
+        Self::Local(LOCAL)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Connections {
-    inactive: HashMap<Option<u64>, Sidebar>,
-    pub(super) profiles: Profiles,
+    inactive: HashMap<Tab, Sidebar>,
+    pub(super) settings: LibrarySettings,
     pub(super) sessions: HashMap<u64, Result<Remote>>,
-    /* bind a session only after login. None uses the embedded library,
-    including while the selected tab is offline. Some(LOCAL) is the daemon. */
-    pub(super) bound: Option<u64>,
+    pub(super) bound: Tab,
     pending: Option<u64>,
     dirty: bool,
+    revision: u64,
 }
 
 impl Library {
-    pub fn take_profiles_changed(&mut self) -> bool {
-        std::mem::take(&mut self.connections.dirty)
+    pub(super) fn load_settings(&mut self) {
+        match LibrarySettings::load() {
+            Ok((settings, revision)) => {
+                self.connections.settings = settings;
+                self.connections.revision = revision;
+                if self.daemon_mode() && !self.settings().tabs.contains(&LOCAL) {
+                    self.connections.settings.set_open(LOCAL, true);
+                    self.connections.dirty = true;
+                }
+            }
+            Err(error) => {
+                self.report(format!("Could not load library settings. {error}"), true, false)
+            }
+        }
     }
 
-    pub fn profiles(&self) -> &Profiles {
-        &self.connections.profiles
+    pub(super) fn persist(&mut self, settings: &LibrarySettings) -> Result<()> {
+        settings.save(&mut self.connections.revision).map_err(|e| e.to_string())?;
+        self.connections.dirty = false;
+        Ok(())
+    }
+
+    pub fn save_changes(&mut self) {
+        if std::mem::take(&mut self.connections.dirty) {
+            let result = self
+                .connections
+                .settings
+                .save(&mut self.connections.revision)
+                .map_err(|e| e.to_string());
+            self.action(result);
+        }
+    }
+
+    pub fn settings(&self) -> &LibrarySettings {
+        &self.connections.settings
     }
 
     pub fn using_remote(&self) -> bool {
-        self.connections.bound.is_some()
+        matches!(self.connections.bound, Tab::Remote(_))
     }
 
     pub fn remote_loading(&self) -> bool {
@@ -101,6 +143,9 @@ impl Library {
     }
 
     pub fn offline_reason(&self, id: u64) -> Option<&str> {
+        if let Some(Err(error)) = self.locals.get(&id) {
+            return Some(error);
+        }
         match self.connections.sessions.get(&id)? {
             Ok(remote) => remote.failure.as_deref(),
             Err(error) => Some(error),
@@ -108,7 +153,8 @@ impl Library {
     }
 
     pub fn ready(&self, id: u64) -> bool {
-        (id == LOCAL && !self.daemon_mode())
+        (!self.connections.sessions.contains_key(&id)
+            && matches!(self.locals.get(&id), Some(Ok(_))))
             || matches!(self.connections.sessions.get(&id), Some(Ok(remote)) if remote.view.is_some())
     }
 
@@ -147,24 +193,26 @@ impl Library {
         } else {
             let started = matches!(self.connections.sessions.get(&LOCAL), Some(Ok(_)));
             daemon::stop(self.core(), started)?;
-            if self.connections.bound.is_some() {
-                self.bind_tab(None)?;
+            if self.connections.bound != Tab::Local(LOCAL) {
+                self.bind_tab(Tab::Local(LOCAL))?;
             }
             self.connections.sessions.remove(&LOCAL);
-            self.connections.inactive.remove(&Some(LOCAL));
+            self.connections.inactive.remove(&Tab::Remote(LOCAL));
             self.core()
                 .plugins()
                 .apply_settings(crate::settings::SERVER_ID)
                 .map_err(|e| e.to_string())?;
         }
         self.connections.pending = None;
-        self.connections.dirty |= self.profiles().selected != LOCAL;
-        self.connections.profiles.selected = LOCAL;
+        self.connections.dirty |=
+            self.settings().selected != LOCAL || !self.settings().tabs.contains(&LOCAL);
+        self.connections.settings.set_open(LOCAL, true);
+        self.connections.settings.selected = LOCAL;
         Ok(())
     }
 
     pub fn move_tab(&mut self, from: usize, to: usize) {
-        let tabs = &mut self.connections.profiles.tabs;
+        let tabs = &mut self.connections.settings.tabs;
         if from < tabs.len() && to < tabs.len() {
             let id = tabs.remove(from);
             tabs.insert(to, id);
@@ -173,10 +221,9 @@ impl Library {
     }
 
     pub fn close_tab(&mut self, id: u64) -> Result<()> {
-        self.disconnect(id)?;
-        self.connections.profiles.set_open(id, false);
-        self.connections.dirty = true;
-        Ok(())
+        let mut settings = self.settings().clone();
+        settings.set_open(id, false);
+        self.apply_settings(settings, false)
     }
 
     fn disconnected_by_user(&self, id: u64) -> bool {
@@ -187,8 +234,8 @@ impl Library {
         if id == LOCAL {
             return Ok(());
         }
-        if self.connections.bound == Some(id) {
-            self.bind_tab(None)?;
+        if self.connections.bound == Tab::Remote(id) {
+            self.bind_tab(Tab::Local(LOCAL))?;
         }
         if self.connections.pending == Some(id) {
             self.connections.pending = None;
@@ -200,7 +247,7 @@ impl Library {
             remote.session.disconnect().map_err(|e| e.to_string())?;
             remote.disconnected_by_user = true;
             remote.view = None;
-            if let Some(sidebar) = self.connections.inactive.get_mut(&Some(id)) {
+            if let Some(sidebar) = self.connections.inactive.get_mut(&Tab::Remote(id)) {
                 sidebar.playlists = Rc::default();
                 sidebar.page = View::Library;
             }
@@ -210,12 +257,19 @@ impl Library {
     }
 
     pub fn reconnect(&mut self, id: u64) -> Result<()> {
-        if self.profiles().tabs.contains(&id) && self.offline_reason(id).is_some() {
+        if self.settings().tabs.contains(&id) && self.offline_reason(id).is_some() {
             #[cfg(unix)]
             if id == LOCAL {
                 return self.set_daemon_mode(true);
             }
-            let server = self.profiles().get(id).unwrap().clone();
+            if let Some(local) = self.settings().local(id).cloned() {
+                self.open_local(&local);
+                if self.ready(id) && self.settings().selected == id {
+                    self.bind_tab(Tab::Local(id))?;
+                }
+                return Ok(());
+            }
+            let server = self.settings().remote(id).ok_or("Unknown server.")?.clone();
             self.open_session(&server)?;
         }
         Ok(())
@@ -245,67 +299,104 @@ impl Library {
         Ok(())
     }
 
-    pub fn apply_profiles(&mut self, profiles: Profiles, startup: bool) -> Result<()> {
-        profiles.validate().map_err(|e| e.message)?;
-        let old = self.profiles().clone();
+    pub fn apply_settings(&mut self, settings: LibrarySettings, startup: bool) -> Result<()> {
+        settings.validate().map_err(|e| e.message)?;
+        if !startup {
+            self.persist(&settings)?;
+        }
+        self.activate_settings(settings, startup)
+    }
+
+    pub(super) fn activate_settings(
+        &mut self,
+        settings: LibrarySettings,
+        startup: bool,
+    ) -> Result<()> {
+        let old = self.settings().clone();
         let mut focus = None;
         for server in &old.servers {
             let id = server.id;
-            if !profiles.get(id).is_some_and(|updated| server.same_session(updated)) {
+            if !settings.remote(id).is_some_and(|updated| server.same_session(updated)) {
                 self.disconnect(id)?;
                 self.connections.sessions.remove(&id);
-                self.connections.inactive.remove(&Some(id));
-            } else if old.tabs.contains(&id) && !profiles.tabs.contains(&id) {
-                self.close_tab(id)?;
+                self.connections.inactive.remove(&Tab::Remote(id));
+            } else if old.tabs.contains(&id) && !settings.tabs.contains(&id) {
+                self.disconnect(id)?;
             }
         }
-        for &id in &profiles.tabs {
-            if id == LOCAL || (old.tabs.contains(&id) && self.disconnected_by_user(id)) {
+        for local in &old.locals {
+            if settings.local(local.id).is_none() {
+                if self.connections.bound == Tab::Local(local.id) {
+                    self.bind_tab(Tab::Local(LOCAL))?;
+                }
+                self.connections.inactive.remove(&Tab::Local(local.id));
+                self.locals.remove(&local.id);
+            }
+        }
+        for &id in &settings.tabs {
+            /* only open new tabs or changed endpoints. editing another library
+            must leave a failed or manually disconnected session alone. */
+            if id == LOCAL
+                || (old.tabs.contains(&id) && self.connections.sessions.contains_key(&id))
+            {
                 continue;
             }
-            self.open_session(profiles.get(id).unwrap())?;
+            if let Some(local) = settings.local(id) {
+                self.open_local(local);
+            } else if let Some(server) = settings.remote(id) {
+                self.open_session(server)?;
+            }
             if !startup && !old.tabs.contains(&id) {
                 focus = Some(id);
             }
         }
-        let mut profiles = profiles;
+        let mut settings = settings;
         if let Some(id) = focus.filter(|id| self.ready(*id)) {
-            profiles.selected = id;
+            self.connections.dirty |= settings.selected != id;
+            settings.selected = id;
             focus = None;
         }
-        let selected = profiles.selected;
+        let selected = settings.selected;
         let playback_changed = old
-            .get(selected)
-            .zip(profiles.get(selected))
+            .remote(selected)
+            .zip(settings.remote(selected))
             .is_some_and(|(a, b)| a.control_playback_on_server != b.control_playback_on_server);
-        self.connections.dirty |= !startup;
-        self.connections.profiles = profiles;
+        self.connections.settings = settings;
         self.connections.pending = focus;
-        let target = self.session_for(selected);
-        if self.ready(selected) && (self.connections.bound != target || playback_changed) {
+        let target = self.tab_for(selected);
+        if self.connections.bound != target || playback_changed {
             self.bind_tab(target)?;
+        }
+        if startup {
+            self.scan_on_startup();
         }
         Ok(())
     }
 
-    fn session_for(&self, id: u64) -> Option<u64> {
-        (self.ready(id) && self.connections.sessions.contains_key(&id)).then_some(id)
+    fn tab_for(&self, id: u64) -> Tab {
+        if !self.ready(id) {
+            Tab::Local(LOCAL)
+        } else if self.connections.sessions.contains_key(&id) {
+            Tab::Remote(id)
+        } else {
+            Tab::Local(id)
+        }
     }
 
     pub fn select_tab(&mut self, id: u64) -> Result<()> {
-        if !self.profiles().tabs.contains(&id) {
-            return Err("This connection is closed.".into());
+        if !self.settings().tabs.contains(&id) {
+            return Err("This library tab is closed.".into());
         }
         self.connections.pending = None;
         if !self.disconnected_by_user(id) {
             self.reconnect(id)?;
         }
-        let bound = self.session_for(id);
+        let bound = self.tab_for(id);
         if bound != self.connections.bound {
             self.bind_tab(bound)?;
         }
-        self.connections.dirty |= self.profiles().selected != id;
-        self.connections.profiles.selected = id;
+        self.connections.dirty |= self.settings().selected != id;
+        self.connections.settings.selected = id;
         Ok(())
     }
 
@@ -334,10 +425,10 @@ impl Library {
                     }
                 }
                 remote.failure = None;
-                if self.connections.pending == Some(id) || self.profiles().selected == id {
-                    self.bind_tab(Some(id))?;
-                    self.connections.dirty |= self.profiles().selected != id;
-                    self.connections.profiles.selected = id;
+                if self.connections.pending == Some(id) || self.settings().selected == id {
+                    self.bind_tab(Tab::Remote(id))?;
+                    self.connections.dirty |= self.settings().selected != id;
+                    self.connections.settings.selected = id;
                     if self.connections.pending == Some(id) {
                         self.connections.pending = None;
                     }
@@ -357,14 +448,14 @@ impl Library {
             }
         }
         if let Some(error) = remote.failure.clone() {
-            self.activity.append(&format!("{}: {error}", self.profiles().title(id)));
+            self.activity.append(&format!("{}: {error}", self.settings().title(id)));
         }
-        if self.connections.bound == Some(id) {
-            self.bind_tab(None)?;
+        if self.connections.bound == Tab::Remote(id) {
+            self.bind_tab(Tab::Local(LOCAL))?;
         }
         if let Some(Ok(remote)) = self.connections.sessions.get_mut(&id) {
             remote.view = None;
-            if let Some(sidebar) = self.connections.inactive.get_mut(&Some(id)) {
+            if let Some(sidebar) = self.connections.inactive.get_mut(&Tab::Remote(id)) {
                 sidebar.playlists = Rc::default();
                 sidebar.page = View::Library;
             }
@@ -373,25 +464,25 @@ impl Library {
     }
 
     pub fn toggle_server_playback(&mut self, id: u64) -> Result<()> {
-        let Some(server) = self.connections.profiles.servers.iter_mut().find(|s| s.id == id) else {
-            return Err("This connection is closed.".into());
+        let Some(server) = self.connections.settings.servers.iter_mut().find(|s| s.id == id) else {
+            return Err("This library tab is closed.".into());
         };
         server.control_playback_on_server = !server.control_playback_on_server;
         self.connections.dirty = true;
-        if self.connections.bound == Some(id) {
-            self.bind_tab(Some(id))?;
+        if self.connections.bound == Tab::Remote(id) {
+            self.bind_tab(Tab::Remote(id))?;
         }
         Ok(())
     }
 
     pub(crate) fn controls_server(&self, id: u64) -> bool {
         (id == LOCAL && self.daemon_mode())
-            || self.profiles().get(id).is_some_and(|server| server.control_playback_on_server)
+            || self.settings().remote(id).is_some_and(|server| server.control_playback_on_server)
     }
 
-    fn bind_tab(&mut self, id: Option<u64>) -> Result<()> {
+    fn bind_tab(&mut self, id: Tab) -> Result<()> {
         let view = self.view(id);
-        let destination = if id.is_some_and(|key| self.controls_server(key)) {
+        let destination = if matches!(id, Tab::Remote(key) if self.controls_server(key)) {
             PlaybackDestination::Remote(Some(view))
         } else {
             PlaybackDestination::Local
@@ -413,6 +504,10 @@ impl Library {
         );
         let sidebar = self.connections.inactive.remove(&id).unwrap_or_default();
         self.connections.bound = id;
+        self.index_dirty = false;
+        self.saw_index_progress = false;
+        self.index_updates = 0;
+        self.refresh_index();
         self.requests.source_revision += 1;
         self.browse = Browsing {
             page: if self.browse.page == View::Queue {
@@ -465,14 +560,16 @@ impl Library {
             }
             return Ok(true);
         }
-        let sidebar = if belongs(&self.local) {
-            self.connections.inactive.get_mut(&None)
+        let sidebar = if let Some((&key, _)) =
+            self.locals.iter().find(|(_, local)| local.as_ref().is_ok_and(|l| belongs(&l.view)))
+        {
+            self.connections.inactive.get_mut(&Tab::Local(key))
         } else {
             let session =
                 self.connections.sessions.iter().find_map(|(key, remote)| {
                     belongs(remote.as_ref().ok()?.view()?).then_some(*key)
                 });
-            session.and_then(|id| self.connections.inactive.get_mut(&Some(id)))
+            session.and_then(|id| self.connections.inactive.get_mut(&Tab::Remote(id)))
         };
         if let Some(sidebar) = sidebar {
             Rc::make_mut(&mut sidebar.playlists).retain(|p| p.id != id);
@@ -487,21 +584,20 @@ impl Library {
 
     pub(super) fn remote_playlist_view(&self) -> ::musikcore::Result<::musikcore::Library> {
         /* a second view shares the connection without inheriting the track filter. */
-        self.connections.sessions[&self.connections.bound.expect("remote library")]
-            .as_ref()
-            .expect("bound remote")
-            .session
-            .library()
+        let Tab::Remote(id) = self.connections.bound else {
+            unreachable!("remote playlist query requires a remote library");
+        };
+        self.connections.sessions[&id].as_ref().expect("bound remote").session.library()
     }
 
-    pub(super) fn view(&self, id: Option<u64>) -> &::musikcore::Library {
-        let Some(id) = id else {
-            return &self.local;
-        };
-        self.connections.sessions[&id]
-            .as_ref()
-            .ok()
-            .and_then(Remote::view)
-            .expect("bound remote library")
+    pub(super) fn view(&self, tab: Tab) -> &::musikcore::Library {
+        match tab {
+            Tab::Local(id) => &self.locals[&id].as_ref().expect("bound local library").view,
+            Tab::Remote(id) => self.connections.sessions[&id]
+                .as_ref()
+                .ok()
+                .and_then(Remote::view)
+                .expect("bound remote library"),
+        }
     }
 }

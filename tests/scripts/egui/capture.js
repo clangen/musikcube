@@ -20,7 +20,7 @@ for (const view of [
   'queue',
   'new-playlist',
   'smart-playlist',
-  'folders',
+  'local-libraries',
   'equalizer',
   'visualizers',
   'settings',

@@ -1,10 +1,21 @@
 use crate::musikcore::Result;
+pub use ::musikcore::DEFAULT_LOCAL_LIBRARY_ID as LOCAL;
 pub use ::musikcore::{
-    RemoteEncoder as Encoder, RemoteLibrarySettings as Profiles, RemoteTranscoding as Streaming,
-    SavedRemoteLibrary as Server,
+    RemoteEncoder as Encoder, RemoteTranscoding as Streaming, SavedRemoteLibrary as Server,
 };
 use std::path::PathBuf;
-pub const LOCAL: u64 = 0;
+
+pub fn next_id(settings: &::musikcore::LibrarySettings) -> u64 {
+    settings
+        .servers
+        .iter()
+        .map(|s| s.id)
+        .chain(settings.locals.iter().map(|l| l.id))
+        .max()
+        .unwrap_or(LOCAL)
+        + 1
+}
+
 pub const BITRATES: [u32; 7] = [64, 96, 128, 192, 196, 256, 320];
 
 pub fn endpoint(server: &Server, context: &::musikcore::Context) -> Result<Server> {

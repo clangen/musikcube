@@ -9,7 +9,10 @@ impl Library {
         }
         if self.window.ids[index] == 0 {
             // Server queues can have display-only entries with no local ID.
-            return (None, !self.connections.bound.is_some_and(|id| self.controls_server(id)));
+            return (
+                None,
+                !matches!(self.connections.bound, Tab::Remote(id) if self.controls_server(id)),
+            );
         }
         let Some(library) = self
             .window
@@ -20,11 +23,11 @@ impl Library {
         else {
             return (None, true);
         };
-        if library.same_library(&self.local) {
-            return (Some("Local"), false);
+        if let Some(id) = self.local_id(&library) {
+            return (Some(self.settings().title(id)), false);
         }
         let name = self.connections.sessions.iter().find_map(|(id, remote)| {
-            remote.as_ref().ok()?.view()?.same_library(&library).then(|| self.profiles().title(*id))
+            remote.as_ref().ok()?.view()?.same_library(&library).then(|| self.settings().title(*id))
         });
         let connected = library
             .status()
@@ -134,9 +137,9 @@ impl Library {
         self.play_result(&tracks)
     }
     pub fn playback_ready(&self) -> bool {
-        let selected = self.profiles().selected;
+        let selected = self.settings().selected;
         let remote = self.controls_server(selected);
-        if remote && Some(selected) != self.connections.bound {
+        if remote && Tab::Remote(selected) != self.connections.bound {
             return false;
         }
         self.playback().is_ok_and(|playback| {
@@ -304,8 +307,8 @@ impl Library {
             .and_then(|track| track.library())
             .ok()
             .and_then(|library| {
-                if library.same_library(&self.local) {
-                    Some(Self::local_key())
+                if let Some(id) = self.local_id(&library) {
+                    Some(self.local_key(id))
                 } else {
                     self.connections
                         .sessions

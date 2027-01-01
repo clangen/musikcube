@@ -2,6 +2,7 @@
 GPU screenshot comparison, or timing-dependent OS input injection is required. */
 use crate::{
     browser::{Browser, Screen},
+    libraries::LOCAL,
     model::Page,
     musikcore::Result,
 };
@@ -110,6 +111,14 @@ impl Driver {
         self.text(name)
             .map(|(rect, _)| rect.center())
             .ok_or_else(|| format!("UI text missing: {name}"))
+    }
+    /* the shared modal uses its previous size for the first frame.
+    wait for the actual controls to settle before clicking them. */
+    fn centered_dialog(&self, title: &str, action: &str) -> bool {
+        let (Ok(top), Ok(bottom)) = (self.point(title), self.point(action)) else {
+            return false;
+        };
+        ((top.y + bottom.y) / 2. - self.ctx.content_rect().center().y).abs() < 6.
     }
     /* separate pointer press/release frames to exercise focus and drag arbitration. */
     fn click_at(&mut self, pos: Pos2, button: PointerButton) {
@@ -608,7 +617,7 @@ pub fn run(plugins: &Path) -> Result<()> {
         .ok_or("Missing new tab button")?
         .rect
         .center();
-    let local = d.ctx.read_response(egui::Id::unique(("tab", 0_u64))).ok_or("Missing Local tab")?;
+    let local = d.ctx.read_response(egui::Id::unique(("tab", LOCAL))).ok_or("Missing Local tab")?;
     let screen = d.ctx.content_rect();
     let center_y = (screen.top() + local.rect.bottom()) / 2.;
     let settings = fill_at(
@@ -648,18 +657,18 @@ pub fn run(plugins: &Path) -> Result<()> {
         println!("ok: transport toggles {} directly", names[0]);
     }
     d.click_at(settings.center(), PointerButton::Primary);
-    d.until("settings menu", |d| d.text("Music folders…").is_some())?;
-    let folders = d.point("Music folders…")?;
-    d.frame(vec![Event::PointerMoved(folders)]);
-    d.frame(vec![Event::PointerMoved(folders)]);
-    let label = d.text("Music folders…").unwrap().0;
-    let hover = fill_at(&d, folders, crate::appearance::palette(&d.ctx).line)
+    d.until("settings menu", |d| d.text("Local Libraries…").is_some())?;
+    let locals = d.point("Local Libraries…")?;
+    d.frame(vec![Event::PointerMoved(locals)]);
+    d.frame(vec![Event::PointerMoved(locals)]);
+    let label = d.text("Local Libraries…").unwrap().0;
+    let hover = fill_at(&d, locals, crate::appearance::palette(&d.ctx).line)
         .ok_or("Settings hover missing")?;
     assert!(label.left() - hover.left() >= 11.0 && hover.right() - label.right() >= 11.0);
-    d.click("Music folders…")?;
-    d.until("music folders editor", |d| d.text("Music folders").is_some())?;
+    d.click("Local Libraries…")?;
+    d.until("local library editor", |d| d.text("Default local library").is_some())?;
     d.key(egui::Key::Escape);
-    d.until("return from folders", |d| d.app.dialogs.open.is_none())?;
+    d.until("return from local libraries", |d| d.app.dialogs.open.is_none())?;
     for (initial, edited, button) in
         [("1500", "1600", "Cancel"), ("1500", "1600", "Apply"), ("1600", "1500", "Apply")]
     {
@@ -686,7 +695,7 @@ pub fn run(plugins: &Path) -> Result<()> {
     println!("ok: advanced settings validate the whole draft, cancel and persist on Apply");
     d.click_at(add, PointerButton::Primary);
     d.frame(vec![]);
-    assert!(d.text("Connections").is_some());
+    assert!(d.text("Remote Libraries").is_some());
     assert!(d.text("WebSocket").is_some() && d.text("Streaming").is_some());
     let password = d.text("Optional").ok_or("Missing password hint")?.0;
     let port = d.text("7905").ok_or("Missing WebSocket port")?.0;
@@ -715,7 +724,7 @@ pub fn run(plugins: &Path) -> Result<()> {
     assert!(d.text("Enter a host and valid port numbers.").is_none());
     d.key(egui::Key::Escape);
     d.frame(vec![]);
-    assert!(d.text("Connections").is_none());
+    assert!(d.text("Remote Libraries").is_none());
     d.click_icon(crate::icons::Icon::Settings)?;
     d.until("server settings menu", |d| d.text("Server settings…").is_some())?;
     d.click("Server settings…")?;
@@ -940,10 +949,10 @@ pub fn run(plugins: &Path) -> Result<()> {
     }
     /* every editor must keep its actions reachable at the supported minimum. */
     for name in
-        ["folders", "equalizer", "settings", "advanced", "server", "connections", "visualizers"]
+        ["locals", "equalizer", "settings", "advanced", "server", "connections", "visualizers"]
     {
         match name {
-            "folders" => d.app.dialogs.folders(),
+            "locals" => d.app.dialogs.local_libraries(&mut d.app.library, LOCAL),
             "equalizer" => d.app.dialogs.equalizer(d.app.library.core())?,
             "settings" => d.app.dialogs.settings(d.app.library.core())?,
             "advanced" => d.app.dialogs.advanced(d.app.library.core())?,
@@ -958,11 +967,12 @@ pub fn run(plugins: &Path) -> Result<()> {
             let token = d.text("AudD API token for lyrics").ok_or("Missing lyrics token field")?.0;
             assert!(token.bottom() < d.point("Apply")?.y - 30.);
         }
-        let action = if matches!(name, "advanced" | "server" | "connections" | "visualizers") {
-            "Cancel"
-        } else {
-            "Close"
-        };
+        let action =
+            if matches!(name, "locals" | "advanced" | "server" | "connections" | "visualizers") {
+                "Cancel"
+            } else {
+                "Close"
+            };
         let rect = d.text(action).ok_or_else(|| format!("Missing {name} footer action"))?.0;
         assert!(
             rect.top() >= 0.0 && rect.bottom() <= d.size.y,
@@ -974,6 +984,7 @@ pub fn run(plugins: &Path) -> Result<()> {
     }
     println!("ok: all modal actions remain visible at 800x490");
 
+    check_local_tabs(&mut d)?;
     check_tabs(&mut d)?;
     d.until("settle source reset", |d| {
         !d.app.library.browse.searching && !d.app.library.categories_loading()
@@ -1686,14 +1697,102 @@ fn smart_playlist_checks(d: &mut Driver) -> Result<()> {
     Ok(())
 }
 
+/* the launcher copies one fixture track into a second directory so stale
+results or paths from the default library cannot satisfy these checks. */
+fn check_local_tabs(d: &mut Driver) -> Result<()> {
+    let path = Path::new(&std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("subset");
+    let path = path.to_str().ok_or("Invalid fixture path")?;
+    let default_paths = d.app.library.local_paths(LOCAL)?;
+    let original = d.app.library.settings().clone();
+
+    let editor = |d: &Driver| d.centered_dialog("Local Libraries", "Apply");
+    let edit = |d: &mut Driver| -> Result<()> {
+        d.click_icon(crate::icons::Icon::Settings)?;
+        d.until("local library settings", |d| d.text("Local Libraries…").is_some())?;
+        d.click("Local Libraries…")?;
+        d.until("local library editor", editor)
+    };
+    edit(d)?;
+    d.click("New")?;
+    d.until("inline library name", |d| d.text("Library name").is_some())?;
+    d.frame(vec![Event::Text("B-Sides".into())]);
+    d.until("named draft", |d| d.text("B-Sides").is_some())?;
+    d.click("Scan on startup")?;
+    d.click("Absolute directory path")?;
+    d.frame(vec![Event::Text(path.into())]);
+    d.click("Add")?;
+    d.click("Apply")?;
+    d.until("named tab", |d| d.app.dialogs.open.is_none() && d.text("B-Sides").is_some())?;
+    let (saved, _) = ::musikcore::LibrarySettings::load().map_err(|e| e.to_string())?;
+    let entry = saved.locals.first().ok_or("Missing saved local library")?;
+    assert_eq!(entry.name, "B-Sides");
+    assert_eq!(d.app.library.settings().selected, entry.id);
+    assert!(!entry.options.scan_on_startup && entry.options.remove_missing_files);
+    assert_eq!(saved.default_local, original.default_local);
+    let paths = d.app.library.local_paths(entry.id)?;
+    assert_eq!(paths.len(), 1);
+    assert_eq!(Path::new(&paths[0]), Path::new(path));
+    assert_eq!(d.app.library.local_paths(LOCAL)?, default_paths);
+
+    d.click("Local")?;
+    d.until("default tab after adding a library", |d| {
+        d.app.library.settings().selected == LOCAL && d.app.library.count() == 72
+    })?;
+    d.click("B-Sides")?;
+    d.until("named library scan", |d| {
+        d.app.library.settings().selected == entry.id && d.app.library.count() == 1
+    })?;
+    edit(d)?;
+    d.click("Remove…")?;
+    d.until("confirm local library removal", |d| d.centered_dialog("Local Libraries", "Remove"))?;
+    d.click("Remove")?;
+    d.until("default after removal", editor)?;
+    d.click("Apply")?;
+    d.until("return to default library", |d| {
+        d.app.dialogs.open.is_none()
+            && d.app.library.settings().locals.is_empty()
+            && d.app.library.count() == 72
+    })?;
+    assert!(Path::new(&entry.directory).join("musik.db").is_file());
+
+    edit(d)?;
+    d.click("Open…")?;
+    d.until("existing library path", |d| d.centered_dialog("Local Libraries", "Open"))?;
+    d.click("Library directory")?;
+    d.frame(vec![Event::Text(entry.directory.clone())]);
+    d.click("Open")?;
+    d.until("pending library", editor)?;
+    d.command(egui::Key::A);
+    d.frame(vec![Event::Text("Archive".into())]);
+    d.until("renamed existing library", |d| d.text("Archive").is_some())?;
+    d.click("Apply")?;
+    d.until("database upgrade warning", |d| d.centered_dialog("Local Libraries", "Open in Place"))?;
+    d.click("Cancel")?;
+    d.until("preserved draft", |d| editor(d) && d.text("Archive").is_some())?;
+    assert!(d.app.library.settings().locals.is_empty());
+    d.click("Apply")?;
+    d.until("confirm opening in place", |d| d.centered_dialog("Local Libraries", "Open in Place"))?;
+    d.click("Open in Place")?;
+    d.until("reopened library", |d| {
+        d.app.dialogs.open.is_none() && d.text("Archive").is_some() && d.app.library.count() == 1
+    })?;
+    let reopened = d.app.library.settings().selected;
+    assert_eq!(d.app.library.local_paths(reopened)?, paths);
+    d.app.library.apply_settings(original, false)?;
+    d.until("restore fixture library", |d| d.app.library.count() == 72)?;
+    println!("ok: named local tabs keep separate paths, scan preferences and databases on reopen");
+    Ok(())
+}
+
 /* exercise the painted strip with a closed loopback port. no public host or
 saved credential is needed to hold multiple tabs in the offline state. */
 fn check_tabs(d: &mut Driver) -> Result<()> {
-    use crate::profiles::{Profiles, Server};
+    use crate::libraries::Server;
+    use ::musikcore::LibrarySettings;
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     drop(listener);
-    let profiles = Profiles {
+    let settings = LibrarySettings {
         servers: (1..=7)
             .map(|id| Server {
                 id,
@@ -1704,10 +1803,10 @@ fn check_tabs(d: &mut Driver) -> Result<()> {
                 ..Default::default()
             })
             .collect(),
-        tabs: (0..=7).collect(),
-        selected: 0,
+        tabs: (LOCAL..=7).collect(),
+        ..Default::default()
     };
-    d.app.library.apply_profiles(profiles, true)?;
+    d.app.library.apply_settings(settings, true)?;
     d.until("offline tabs", |d| (1..=7).all(|id| d.app.library.offline_reason(id).is_some()))?;
     d.frame(vec![]);
     assert!(d.text("Room 3").is_some() && d.text("Room 4").is_none());
@@ -1724,15 +1823,15 @@ fn check_tabs(d: &mut Driver) -> Result<()> {
     if !d.app.reduced_motion {
         assert!(end < midway && midway < x);
     }
-    assert_eq!(d.app.library.profiles().selected, 0);
+    assert_eq!(d.app.library.settings().selected, LOCAL);
     d.drag(d.point("Room 1")?, d.point("Room 3")?);
     d.frame(vec![]);
-    assert_eq!(d.app.library.profiles().tabs, [0, 2, 3, 1, 4, 5, 6, 7]);
+    assert_eq!(d.app.library.settings().tabs, [LOCAL, 2, 3, 1, 4, 5, 6, 7]);
     d.click_at(d.point("Room 2")?, PointerButton::Secondary);
     d.until("offline tab menu", |d| d.text("Reconnect").is_some())?;
     d.click("Control playback on the server")?;
     d.until("change background playback mode", |d| d.app.library.controls_server(2))?;
-    assert_eq!(d.app.library.profiles().selected, 0);
+    assert_eq!(d.app.library.settings().selected, LOCAL);
     assert!(d.app.library.offline_reason(2).is_some());
     d.click_at(d.point("Room 2")?, PointerButton::Secondary);
     d.until("offer streaming", |d| d.text("Stream to this computer").is_some())?;
@@ -1741,15 +1840,7 @@ fn check_tabs(d: &mut Driver) -> Result<()> {
     d.click_at(d.point("Room 2")?, PointerButton::Secondary);
     d.until("reopen tab menu", |d| d.text("Edit Connection…").is_some())?;
     let wait_for_editor = |d: &mut Driver| -> Result<()> {
-        d.until("centered connection form", |d| {
-            let Ok(top) = d.point("Connections") else {
-                return false;
-            };
-            let Ok(bottom) = d.point("Apply") else {
-                return false;
-            };
-            ((top.y + bottom.y) / 2. - d.ctx.content_rect().center().y).abs() < 6.
-        })
+        d.until("centered connection form", |d| d.centered_dialog("Remote Libraries", "Apply"))
     };
     assert!(d.point("Edit Connection…")?.y > d.point("Reconnect")?.y);
     d.click("Edit Connection…")?;
@@ -1760,22 +1851,22 @@ fn check_tabs(d: &mut Driver) -> Result<()> {
     d.until("back to connection editor", |d| d.text("Remove").is_none())?;
     d.click("Apply")?;
     d.until("background tab offline after Apply", |d| {
-        d.text("Connections").is_none()
+        d.text("Remote Libraries").is_none()
             && d.text("Room 2").is_some()
             && d.app.library.offline_reason(2).is_some()
     })?;
-    assert_eq!(d.app.library.profiles().selected, 0);
+    assert_eq!(d.app.library.settings().selected, LOCAL);
     d.click_at(d.point("Room 2")?, PointerButton::Secondary);
     d.until("reopen offline tab menu", |d| d.text("Reconnect").is_some())?;
     d.click("Reconnect")?;
     d.until("background retry", |d| d.app.library.offline_reason(2).is_some())?;
-    assert_eq!(d.app.library.profiles().selected, 0);
+    assert_eq!(d.app.library.settings().selected, LOCAL);
     d.app.begin_playlist_edit(None, "Must not cross sources".into(), None);
     d.frame(vec![]);
     assert!(d.app.playlist_draft.is_some());
     d.click("Room 3")?;
     d.until("selected offline tab", |d| d.text("Room 3 is disconnected").is_some())?;
-    assert_eq!(d.app.library.profiles().selected, 3);
+    assert_eq!(d.app.library.settings().selected, 3);
     assert!(d.app.playlist_draft.is_none());
     assert!(d.text("Playback unavailable").is_some());
     assert!(
@@ -1794,15 +1885,19 @@ fn check_tabs(d: &mut Driver) -> Result<()> {
     assert!(d.text("Close tab?").is_some());
     d.click("Cancel")?;
     d.frame(vec![]);
-    assert!(d.app.library.profiles().tabs.contains(&2));
+    assert!(d.app.library.settings().tabs.contains(&2));
     d.click_at(d.point("Room 2")?, PointerButton::Middle);
     d.frame(vec![]);
     assert!(d.text("Close tab?").is_some());
     d.click("Close tab")?;
     d.frame(vec![]);
-    assert!(!d.app.library.profiles().tabs.contains(&2));
-    assert!(d.app.library.profiles().get(2).is_some());
-    assert_eq!(d.app.library.profiles().selected, 3);
+    assert!(!d.app.library.settings().tabs.contains(&2));
+    assert!(d.app.library.settings().remote(2).is_some());
+    assert_eq!(d.app.library.settings().selected, 3);
+    assert!(
+        d.app.library.offline_reason(3).is_some(),
+        "closing another tab retried the selected offline server"
+    );
     let open_manager = |d: &mut Driver| -> Result<()> {
         d.click_at(control(d, egui::Id::unique("new-tab")), PointerButton::Primary);
         wait_for_editor(d)
@@ -1827,22 +1922,22 @@ fn check_tabs(d: &mut Driver) -> Result<()> {
         d.until("confirmation dismissed", |d| {
             d.text("Remove").is_none() && d.text("Apply").is_some()
         })?;
-        assert!(d.app.library.profiles().tabs.contains(&3));
+        assert!(d.app.library.settings().tabs.contains(&3));
         d.click(finish)?;
-        d.until("connections closed", |d| d.text("Connections").is_none())?;
+        d.until("connections closed", |d| d.text("Remote Libraries").is_none())?;
         if finish == "Cancel" {
-            assert!(d.app.library.profiles().get(3).is_some());
-            assert_eq!(d.app.library.profiles().selected, 3);
+            assert!(d.app.library.settings().remote(3).is_some());
+            assert_eq!(d.app.library.settings().selected, 3);
             open_manager(d)?;
         }
     }
-    assert!(d.app.library.profiles().get(3).is_none());
-    assert!(!d.app.library.profiles().tabs.contains(&3));
-    assert_eq!(d.app.library.profiles().selected, 0);
+    assert!(d.app.library.settings().remote(3).is_none());
+    assert!(!d.app.library.settings().tabs.contains(&3));
+    assert_eq!(d.app.library.settings().selected, LOCAL);
     println!(
-        "ok: removal keeps the form visible, Escape preserves the draft and only Apply removes the profile"
+        "ok: removal keeps the form visible, Escape preserves the draft and only Apply removes the remote library"
     );
-    d.app.library.apply_profiles(Profiles::default(), false)?;
+    d.app.library.apply_settings(LibrarySettings::default(), false)?;
     d.frame(vec![]);
     assert!(d.text("Local").is_some() && d.text("Browse by source").is_some());
     println!(

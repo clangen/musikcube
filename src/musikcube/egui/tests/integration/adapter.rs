@@ -62,7 +62,10 @@ pub(crate) fn run(c: &mut Library, ui: &egui::Context) -> Result<()> {
     c.window.rows.get_mut(&0).unwrap().title = "Old cached title".into();
     /* simulate the indexer's committed-batch signal, retaining visible metadata
     while a fresh typed query/page read replaces it. no music file is modified. */
-    c.requests.inbox.borrow_mut().push(Event::Index(::musikcore::IndexerEvent::Progress(72)));
+    c.requests
+        .inbox
+        .borrow_mut()
+        .push(Event::Index(crate::libraries::LOCAL, ::musikcore::IndexerEvent::Progress(72)));
     c.dispatch(ui)?;
     if c.row(0).is_none_or(|r| r.title != "Old cached title") {
         return Err(

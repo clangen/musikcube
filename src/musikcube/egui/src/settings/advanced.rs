@@ -37,7 +37,6 @@ fn schema(read: impl Fn(&str, Value) -> Result<Value>) -> Result<Vec<Setting>> {
         integer("PlaybackTrackQueryTimeoutMs", "Track lookup timeout (ms)", 30000, i32::MAX)?,
         integer("IndexerThreadCount", "Scanner threads", threads, 32)?,
         integer("IndexerTransactionInterval", "Files per database update", 300, 1024)?,
-        toggle("RemoveMissingFiles", "Remove missing files from the library", true)?,
         toggle("IndexerLogEnabled", "Write a scan log", false)?,
         token,
     ])

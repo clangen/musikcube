@@ -253,7 +253,7 @@ impl Browser {
         let mut remove = None;
         let mut jump = std::mem::take(&mut self.jump_revealed_track);
         let page = self.library.browse.page;
-        let tab = (page != Page::Queue).then_some(self.library.profiles().selected);
+        let tab = (page != Page::Queue).then_some(self.library.settings().selected);
         let scroll_id = ("tracks", tab, page);
         let state_id = ui.make_persistent_id(scroll_id);
         let mut scroll =

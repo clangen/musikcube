@@ -1,4 +1,4 @@
-/* GPU captures use the real SDK and isolated fixture/remote profiles. selecting
+/* GPU captures use the real SDK and isolated fixture and remote libraries. selecting
 an editor here is test setup; normal builds contain none of these entry points. */
 use super::*;
 impl Browser {
@@ -11,11 +11,11 @@ impl Browser {
         let view = std::env::var("MUSIKCUBE_CAPTURE_VIEW").unwrap_or_else(|_| "library".into());
         if view.starts_with("remote") {
             let id =
-                self.library.profiles().servers.first().ok_or("No saved remote for capture")?.id;
-            let mut profiles = self.library.profiles().clone();
-            profiles.set_open(id, true);
-            profiles.selected = id;
-            self.library.apply_profiles(profiles, true)?;
+                self.library.settings().servers.first().ok_or("No saved remote for capture")?.id;
+            let mut settings = self.library.settings().clone();
+            settings.set_open(id, true);
+            settings.selected = id;
+            self.library.apply_settings(settings, true)?;
             self.capture_wait(ctx, |c| {
                 c.using_remote()
                     && !c.browse.searching
@@ -73,7 +73,9 @@ impl Browser {
                     self.capture_wait(ctx, |c| !c.browse.searching && !c.categories_loading())?;
                 }
             }
-            "folders" => self.dialogs.folders(),
+            "local-libraries" => {
+                self.dialogs.local_libraries(&mut self.library, crate::libraries::LOCAL)
+            }
             "equalizer" => self.dialogs.equalizer(self.library.core())?,
             "visualizers" => {
                 let names = self.library.core().visualizers().list().map_err(|e| e.to_string())?;

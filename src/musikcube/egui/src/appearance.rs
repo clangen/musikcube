@@ -110,7 +110,7 @@ pub fn palette(ctx: &egui::Context) -> &'static Palette {
 
 impl Appearance {
     pub fn load() -> Result<Self, String> {
-        match std::fs::read(crate::profiles::appearance_path()) {
+        match std::fs::read(crate::libraries::appearance_path()) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e.to_string()),
@@ -118,7 +118,7 @@ impl Appearance {
     }
 
     pub fn save(self) -> Result<(), String> {
-        let path = crate::profiles::appearance_path();
+        let path = crate::libraries::appearance_path();
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         std::fs::write(path, serde_json::to_vec(&self).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())

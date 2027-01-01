@@ -4,7 +4,17 @@ See the [build instructions](../src/musikcube/egui/README.md). Run commands from
 
 ## Using the app
 
-- Open **Connections** with the tab bar **+**, the Settings menu, or
+- Open **Settings → Local Libraries…** to create a library with **New**.
+  Type its name in the list, add music directories and choose **Apply**.
+  Select an existing name to edit it. The default local library has a fixed
+  name and cannot be removed. Check a library to show its tab. Removing an
+  entry leaves the database and music files on disk.
+- To attach a library from another installation, choose **Open…** and
+  enter the directory containing `musik.db`. Back up the database before
+  confirming **Open in Place**. An upgrade can prevent older versions from
+  opening it. If a saved database goes offline, reconnect its drive and
+  choose **Reconnect** to retry.
+- Open **Remote Libraries** with the tab bar **+**, the Settings menu, or
   Command/Ctrl+Shift+K. Choose **New** to add a server. Check the libraries to
   open and choose **Apply**. The app restores open tabs, order and selection
   on launch. Command/Ctrl+K still reveals the playing track.
@@ -13,7 +23,7 @@ See the [build instructions](../src/musikcube/egui/README.md). Run commands from
   and **Control playback on the server**. Each tab remembers its mode.
   You can also **Disconnect**, **Reconnect**,
   or **Edit Connection…** without switching tabs. Click **×** or middle-click and confirm **Close tab**
-  to disconnect and hide the tab. Reopen it from **Connections**. Queued
+  to disconnect and hide the tab. Reopen it from **Remote Libraries**. Queued
   tracks from that server stay unavailable until it reconnects.
 - **Settings → Appearance** defaults to **System**.
   Choose **Light**, **Dark** or **Gruvbox** to override the system palette.
@@ -93,19 +103,24 @@ See the [build instructions](../src/musikcube/egui/README.md). Run commands from
   playback, crossfade duration, track lookup timeout, local scans, or the AudD
   lyrics token. Select **Apply** to save changes to this computer's musikcore
   profile. The token is masked in the editor and stored as plain text in the profile.
-- Open **Settings → Music folders** to manage local folders. Stop scan keeps
-  updates already processed. Changing the output driver in Audio settings
-  applies immediately so its devices can be enumerated.
+- In **Local Libraries**, each library has its own **Scan on startup** and
+  **Remove missing files from the library** preferences. Both start enabled.
+  Startup scans cover visible local tabs. Applying changed music directories
+  also starts a scan. **Stop scan** keeps updates already processed.
+- Changing the output driver in Audio settings applies immediately so its
+  devices can be enumerated.
 
-**Connections** stores a name, host, WebSocket and audio ports, TLS settings
+**Remote Libraries** stores a name, host, WebSocket and audio ports, TLS settings
 and password for each server. **Use local server settings** fills in the connection
 details from this computer's server configuration. Control playback
 on the server or stream to this computer. For streaming, choose original files,
 transcode only unrecognized formats, or always transcode. Pick an encoder and,
 for lossy formats, a bitrate.
 
-**Apply** saves connections, tab order and selection in
-`remote-libraries.json`. Migration to the [shared library settings](design/tui-library-tabs.md#shared-library-settings) used by TUI and AppKit is pending.
+The TUI, AppKit and egui share [library settings](design/tui-library-tabs.md#shared-library-settings)
+in `libraries.json`, including tab order and selection. Each database stores
+its own music directories. The older experimental `remote-libraries.json`
+file is left untouched.
 The data directory is `%APPDATA%/musikcube` on Windows and
 `$XDG_CONFIG_HOME/musikcube` or `~/.config/musikcube` on Unix.
 Windows protects the file contents with DPAPI. Unix builds store passwords
@@ -114,8 +129,9 @@ Set `MUSIKCUBE_GUI_CONFIG` to use an isolated directory for the file.
 
 On macOS and Linux, enable the local server first, then choose **Settings → Use
 local daemon** to start `musikcubed`. The Local tab controls the daemon and
-playback continues after you exit. Turn this off to edit music folders or
-server settings again. The TUI and AppKit share this preference. If the daemon
+playback continues after you exit. Turn this off to edit the default library's
+directories or server settings. Other local libraries remain available in
+egui. The TUI and AppKit share this preference. If the daemon
 is installed separately, put it on `PATH` or set `DaemonExecutablePath` in
 `settings.json`.
 
@@ -178,7 +194,8 @@ playback through Null output, authenticated loopback HTTP playback/artwork,
 and pointer/keyboard UI checks. Tests cover
 stale completions, row continuity, contextual categories, playlist duplicates and
 mutation serialization, source-bound dialogs, selection/playing visuals,
-minimum-size dialogs, playback controls, artwork caching, and idle repaint
+minimum-size dialogs, independent library paths, reopening a library in place,
+playback controls, artwork caching, and idle repaint
 behavior. Rust tests live under `src/musikcube/egui/tests`; scripts and generated data live under `tests/scripts/egui` and `build/`.
 The `checks` feature adds test CLI entry points to a development binary.
 On a desktop with one visualizer installed, set `MUSIKCUBE_TEST_VISUALIZER=1`

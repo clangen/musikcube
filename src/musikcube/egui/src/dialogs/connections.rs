@@ -1,9 +1,9 @@
 use super::*;
-use crate::profiles::{BITRATES, Encoder, Profiles, Server, Streaming};
+use crate::libraries::{BITRATES, Encoder, LOCAL, Server, Streaming, next_id};
 use egui::{Align, Layout, Ui};
 
 pub struct Manager {
-    profiles: Profiles,
+    settings: LibrarySettings,
     row: usize,
     next_id: u64,
     pub(super) removing: bool,
@@ -12,16 +12,16 @@ pub struct Manager {
 }
 
 impl Manager {
-    pub fn new(profiles: &Profiles, id: u64) -> Self {
+    pub fn new(settings: &LibrarySettings, id: u64) -> Self {
         let mut editor = Self {
-            profiles: profiles.clone(),
-            row: profiles.servers.iter().position(|s| s.id == id).unwrap_or(0),
-            next_id: profiles.servers.iter().map(|s| s.id).max().unwrap_or(0).saturating_add(1),
+            settings: settings.clone(),
+            row: settings.servers.iter().position(|s| s.id == id).unwrap_or(0),
+            next_id: next_id(settings),
             removing: false,
-            focus_name: id != crate::profiles::LOCAL,
+            focus_name: id != LOCAL,
             ports: Default::default(),
         };
-        if profiles.servers.is_empty() {
+        if settings.servers.is_empty() {
             editor.add();
         }
         editor
@@ -30,18 +30,18 @@ impl Manager {
     fn add(&mut self) {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
-        self.row = self.profiles.servers.len();
-        self.profiles.servers.push(Server {
+        self.row = self.settings.servers.len();
+        self.settings.servers.push(Server {
             id,
             host: "localhost".into(),
             ..Default::default()
         });
-        self.profiles.set_open(id, true);
+        self.settings.set_open(id, true);
         self.focus_name = true;
     }
 
     pub fn request_removal(&mut self) {
-        self.removing = !self.profiles.servers.is_empty();
+        self.removing = !self.settings.servers.is_empty();
     }
 
     fn list(&mut self, ui: &mut Ui) {
@@ -57,12 +57,12 @@ impl Manager {
                     .max_height(220.)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for i in 0..self.profiles.servers.len() {
-                            let id = self.profiles.servers[i].id;
-                            let mut checked = self.profiles.tabs.contains(&id);
+                        for i in 0..self.settings.servers.len() {
+                            let id = self.settings.servers[i].id;
+                            let mut checked = self.settings.tabs.contains(&id);
                             ui.push_id(id, |ui| {
                                 ui.horizontal(|ui| {
-                                    let title = self.profiles.title(id);
+                                    let title = self.settings.title(id);
                                     let row = ui.available_rect_before_wrap();
                                     let background = ui.painter().add(egui::Shape::Noop);
                                     ui.add_space(6.);
@@ -122,7 +122,7 @@ impl Manager {
                                         response.scroll_to_me(None);
                                     }
                                     if toggle.changed() {
-                                        self.profiles.set_open(id, checked);
+                                        self.settings.set_open(id, checked);
                                     }
                                 })
                             });
@@ -136,13 +136,13 @@ impl Manager {
             if action(ui, "New", false, true, w) {
                 self.add();
             }
-            if action(ui, "Remove…", false, !self.profiles.servers.is_empty(), w) {
+            if action(ui, "Remove…", false, !self.settings.servers.is_empty(), w) {
                 self.request_removal();
             }
         });
     }
 
-    pub fn show(&mut self, ui: &mut Ui, saved: &Profiles) {
+    pub fn show(&mut self, ui: &mut Ui, saved: &LibrarySettings) {
         let colors = palette(ui.ctx());
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(vec2(204., 276.), Layout::top_down(Align::Min), |ui| {
@@ -150,7 +150,7 @@ impl Manager {
             });
             ui.add_space(6.);
             ui.vertical(|ui| {
-                if let Some(server) = self.profiles.servers.get_mut(self.row) {
+                if let Some(server) = self.settings.servers.get_mut(self.row) {
                     let ports = self.ports.entry(server.id).or_insert_with(|| {
                         [server.metadata_port.to_string(), server.audio_port.to_string()]
                     });
@@ -160,7 +160,7 @@ impl Manager {
                             server,
                             ports,
                             std::mem::take(&mut self.focus_name),
-                            saved.get(server.id),
+                            saved.remote(server.id),
                         )
                     });
                 } else {
@@ -177,9 +177,9 @@ impl Manager {
         ui.colored_label(colors.muted, "Passwords are saved as plain text.");
     }
 
-    pub(super) fn confirm_removal(&mut self, ctx: &egui::Context, saved: &Profiles) -> bool {
+    pub(super) fn confirm_removal(&mut self, ctx: &egui::Context, saved: &LibrarySettings) -> bool {
         let colors = palette(ctx);
-        let server = &self.profiles.servers[self.row];
+        let server = &self.settings.servers[self.row];
         let mut remove = false;
         let mut cancel = false;
         let prompt = editor_modal(ctx, "remove-connection").show(ctx, |ui| {
@@ -194,7 +194,7 @@ impl Manager {
             ui.add_space(12.);
             ui.label(if saved.tabs.contains(&server.id) {
                 "Clicking Apply will close this tab and remove the saved connection and password."
-            } else if saved.get(server.id).is_some() {
+            } else if saved.remote(server.id).is_some() {
                 "Clicking Apply will remove this connection and its saved password."
             } else {
                 "Discard the settings for this new connection?"
@@ -214,10 +214,10 @@ impl Manager {
             });
         });
         if remove {
-            let server = self.profiles.servers.remove(self.row);
-            self.profiles.set_open(server.id, false);
+            let server = self.settings.servers.remove(self.row);
+            self.settings.set_open(server.id, false);
             self.ports.remove(&server.id);
-            self.row = self.row.min(self.profiles.servers.len().saturating_sub(1));
+            self.row = self.row.min(self.settings.servers.len().saturating_sub(1));
         }
         if remove || cancel || prompt.should_close() {
             self.removing = false;
@@ -227,15 +227,18 @@ impl Manager {
     }
 
     pub fn apply(&self, library: &mut Library) -> Result<()> {
-        let mut profiles = self.profiles.clone();
-        for server in &mut profiles.servers {
+        let mut settings = self.settings.clone();
+        for server in &mut settings.servers {
             server.host = server.host.trim().to_owned();
             server.name = server.name.trim().to_owned();
             if !server.tls {
                 server.allow_untrusted = false;
             }
         }
-        library.apply_profiles(profiles, false)
+        if settings.tabs.contains(&library.settings().selected) {
+            settings.selected = library.settings().selected;
+        }
+        library.apply_settings(settings, false)
     }
 }
 

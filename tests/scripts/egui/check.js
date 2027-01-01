@@ -33,7 +33,11 @@ const profile = {
   XDG_CONFIG_HOME: directory,
   MUSIKCUBE_GUI_CONFIG: directory,
 };
-run(binary, ['--verify-fixture', path.join(build, 'fixtures/library')], profile);
+const fixture = path.join(build, 'fixtures/library');
+const subset = path.join(directory, 'subset');
+fs.mkdirSync(subset);
+fs.copyFileSync(path.join(fixture, '1-1-1.flac'), path.join(subset, '1-1-1.flac'));
+run(binary, ['--verify-fixture', fixture], profile);
 run(binary, ['--verify-ui'], profile, 60000);
 const runtime =
   process.env.MUSIKCORE_RUNTIME_DIR ??

@@ -1,10 +1,11 @@
 /* read-only checks against the connection explicitly configured in the preview.
 settings are loaded through the same path as the app. */
 use crate::{
+    libraries::LOCAL,
     library::Library,
     musikcore::{Result, Wake},
-    profiles::Profiles,
 };
+use ::musikcore::LibrarySettings;
 use eframe::egui;
 use std::{
     path::Path,
@@ -36,14 +37,14 @@ fn until(
 }
 /* use the saved connection without exposing credentials or modifying remote playlists. */
 pub fn run(plugins: &Path) -> Result<()> {
-    let (mut profiles, _) = Profiles::load().map_err(|e| e.to_string())?;
-    let id = profiles
-        .get(profiles.selected)
-        .or(profiles.servers.first())
+    let (mut settings, _) = LibrarySettings::load().map_err(|e| e.to_string())?;
+    let id = settings
+        .remote(settings.selected)
+        .or(settings.servers.first())
         .ok_or("No saved connections.")?
         .id;
-    profiles.tabs = vec![0, id];
-    profiles.selected = id;
+    settings.tabs = vec![LOCAL, id];
+    settings.selected = id;
     let ui = egui::Context::default();
     let runtime =
         crate::musikcore::Runtime::library(plugins, Wake::Thread(std::thread::current()))?;
@@ -51,7 +52,7 @@ pub fn run(plugins: &Path) -> Result<()> {
         runtime.core().playback().map_err(|e| e.to_string())?,
     ));
     let mut c = Library::new(runtime, &playback)?;
-    c.apply_profiles(profiles, true)?;
+    c.apply_settings(settings, true)?;
     until(&mut c, &ui, "remote connection and library", |c| {
         c.using_remote()
             && !c.browse.searching

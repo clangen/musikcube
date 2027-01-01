@@ -1,11 +1,12 @@
 /* a disposable server runs against tagged silence. this covers remote
 categories and streamed playback without accessing the user's server or credentials. */
 use crate::{
+    libraries::{Encoder, LOCAL, Server, Streaming},
     library::Library,
     model::Page,
     musikcore::Result,
-    profiles::{Encoder, Profiles, Server, Streaming},
 };
+use ::musikcore::LibrarySettings;
 use eframe::egui;
 use std::{
     net::TcpListener,
@@ -129,7 +130,7 @@ fn playlist_changes(
     until(c, ui, "deleted smart playlist", |c| {
         c.browse.page == Page::Library && !c.browse.searching && c.count() == 72
     })?;
-    assert_eq!(c.profiles().selected, 1);
+    assert_eq!(c.settings().selected, 1);
     println!("ok: a second session creates, renames, edits and deletes manual and smart playlists");
     Ok(())
 }
@@ -185,23 +186,24 @@ pub fn run(
             streaming: Streaming::Unrecognized,
             ..first.clone()
         };
-        let profiles = Profiles {
+        let settings = LibrarySettings {
             servers: vec![first, second],
-            tabs: vec![2, 0, 1],
+            tabs: vec![2, LOCAL, 1],
             selected: 1,
+            ..Default::default()
         };
-        let mut rejected = profiles.clone();
+        let mut rejected = settings.clone();
         rejected.servers[0].password.clear();
-        c.apply_profiles(rejected, true)?;
+        c.apply_settings(rejected, true)?;
         until(c, ui, "password rejected", |c| c.offline_reason(1).is_some())?;
         assert!(c.offline_reason(1).unwrap().contains("password"));
-        c.apply_profiles(profiles, true)?;
+        c.apply_settings(settings, true)?;
         /* let the initial library reads finish before stopping the server.
         otherwise their errors can arrive before the disconnect event. */
         until(c, ui, "both tabs connected and library loaded", |c| {
             c.ready(1) && c.ready(2) && c.count() == 72 && c.requests_idle()
         })?;
-        assert_eq!(c.profiles().selected, 1);
+        assert_eq!(c.settings().selected, 1);
         let set_listeners = |c: &Library, enabled| -> Result<()> {
             let mut plugins = c.core().plugins();
             plugins
@@ -219,21 +221,21 @@ pub fn run(
         until(c, ui, "both tabs stay open offline", |c| {
             c.offline_reason(1).is_some() && c.offline_reason(2).is_some()
         })?;
-        assert_eq!(c.profiles().tabs, [2, 0, 1]);
-        assert_eq!(c.profiles().selected, 1);
+        assert_eq!(c.settings().tabs, [2, LOCAL, 1]);
+        assert_eq!(c.settings().selected, 1);
         set_listeners(c, true)?;
         until(c, ui, "tabs recover automatically", |c| {
             c.ready(1) && c.ready(2) && c.using_remote()
         })?;
-        assert_eq!(c.profiles().selected, 1);
-        let mut edited = c.profiles().clone();
+        assert_eq!(c.settings().selected, 1);
+        let mut edited = c.settings().clone();
         edited.servers[1].streaming = Streaming::Always;
         edited.servers[1].encoder = Encoder::Opus;
         let revision = c.source_revision();
-        c.apply_profiles(edited, false)?;
+        c.apply_settings(edited, false)?;
         until(c, ui, "background transcode options reconnect", |c| c.ready(2))?;
         assert_eq!(c.source_revision(), revision);
-        assert_eq!(c.profiles().selected, 1);
+        assert_eq!(c.settings().selected, 1);
         c.select_tab(2)?;
         let writer = c.core().library().map_err(|e| e.to_string())?;
         c.select_tab(1)?;
@@ -275,7 +277,7 @@ pub fn run(
             !c.browse.searching && c.count() == 0
         })?;
         c.rename(id, "Inactive rename")?;
-        c.select_tab(0)?;
+        c.select_tab(LOCAL)?;
         until(c, ui, "finish background rename", |c| c.requests_idle())?;
         assert!(c.browse.expanded.is_empty());
         assert!(!c.browse.nested_playlist);
@@ -356,7 +358,7 @@ pub fn run(
             .current_track()
             .and_then(|track| track.library())
             .map_err(|error| error.to_string())?;
-        c.select_tab(0)?;
+        c.select_tab(LOCAL)?;
         assert!(!c.playing_in_view());
         c.navigate(crate::model::Page::Queue)?;
         let selection = [0, 0];
@@ -382,7 +384,7 @@ pub fn run(
         until(c, ui, "stop fixture stream", |c| {
             c.playback_state.transport_state == ::musikcore::PlaybackTransportState::Stopped
         })?;
-        c.select_tab(0)?;
+        c.select_tab(LOCAL)?;
         assert!(c.ready(1), "browsing Local keeps the remote available");
         until(c, ui, "restore fixture local", |c| {
             !c.using_remote() && !c.browse.searching && c.count() == 72
@@ -401,7 +403,7 @@ pub fn run(
         until(c, ui, "mixed origins before reorder", |c| {
             c.row(2).is_some_and(|row| row.library_name.as_deref() == Some("Local"))
                 && c.row(1)
-                    .is_some_and(|row| row.library_name.as_deref() == Some(c.profiles().title(1)))
+                    .is_some_and(|row| row.library_name.as_deref() == Some(c.settings().title(1)))
         })?;
         // The ID vector and first origin stay unchanged across this reorder.
         c.reorder_rows(&[2], 1)?;
@@ -411,26 +413,26 @@ pub fn run(
         until(c, ui, "mixed queue metadata", |c| {
             c.row(1).is_some_and(|row| row.library_name.as_deref() == Some("Local"))
                 && c.row(2)
-                    .is_some_and(|row| row.library_name.as_deref() == Some(c.profiles().title(1)))
+                    .is_some_and(|row| row.library_name.as_deref() == Some(c.settings().title(1)))
         })?;
         c.disconnect(1)?;
-        assert!(c.profiles().tabs.contains(&1) && !c.ready(1));
-        c.apply_profiles(c.profiles().clone(), false)?;
+        assert!(c.settings().tabs.contains(&1) && !c.ready(1));
+        c.apply_settings(c.settings().clone(), false)?;
         c.reconnect(1)?;
         until(c, ui, "background reconnect", |c| c.ready(1))?;
-        assert_eq!(c.profiles().selected, 0);
+        assert_eq!(c.settings().selected, LOCAL);
         c.select_tab(1)?;
         assert!(origin.same_library(c.library()), "reconnecting must reuse the session");
         c.disconnect(1)?;
-        assert_eq!(c.profiles().selected, 1);
-        c.select_tab(0)?;
+        assert_eq!(c.settings().selected, 1);
+        c.select_tab(LOCAL)?;
         c.select_tab(1)?;
         assert!(c.offline_reason(1).is_some(), "manual disconnect survives selection");
         c.reconnect(1)?;
         until(c, ui, "active tab reconnect", |c| c.ready(1) && c.using_remote())?;
         c.close_tab(1)?;
-        assert!(!c.ready(1) && !c.profiles().tabs.contains(&1));
-        assert_eq!(c.profiles().selected, 0);
+        assert!(!c.ready(1) && !c.settings().tabs.contains(&1));
+        assert_eq!(c.settings().selected, LOCAL);
         assert_eq!(c.browse.page, Page::Queue);
         until(c, ui, "disconnected remote rows remain visible", |c| {
             c.row(0).is_some_and(|row| row.unavailable)
@@ -466,11 +468,12 @@ pub fn run(
             control_playback_on_server: true,
             ..Default::default()
         };
-        c.apply_profiles(
-            Profiles {
+        c.apply_settings(
+            LibrarySettings {
                 servers: vec![local],
-                tabs: vec![0, 1],
+                tabs: vec![LOCAL, 1],
                 selected: 1,
+                ..Default::default()
             },
             true,
         )?;
@@ -493,7 +496,7 @@ pub fn run(
         c.navigate(Page::Queue)?;
         until(c, ui, "server queue", |c| c.count() == 72 && c.row(0).is_some())?;
         assert!(playback.borrow().status().unwrap().remote);
-        c.select_tab(0)?;
+        c.select_tab(LOCAL)?;
         assert!(!playback.borrow().status().unwrap().remote);
         assert_eq!(c.browse.page, Page::Queue);
         c.select_tab(1)?;

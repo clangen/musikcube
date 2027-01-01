@@ -23,7 +23,13 @@ impl Library {
         if self.playback()?.borrow().take_queue_changed() {
             notifications.push(Event::Queue);
         }
-        notifications.extend(self.indexer.take_events().into_iter().map(Event::Index));
+        for (&id, local) in &self.locals {
+            if let Ok(local) = local {
+                notifications.extend(
+                    local.indexer.take_events().into_iter().map(|event| Event::Index(id, event)),
+                );
+            }
+        }
         self.requests.inbox.borrow_mut().extend(notifications);
 
         while let Some(ready) = self.artwork.cache.poll() {
@@ -64,8 +70,19 @@ impl Library {
                     playlist_tracks |= event == ::musikcore::PlaylistEvent::ContentsChanged
                         && self.browse.page == View::Playlist(id);
                 }
-                Event::Index(event) => {
+                Event::Index(id, event) => {
+                    if let ::musikcore::IndexerEvent::Failed(error) = event {
+                        self.report(
+                            format!("{} scan failed: {error:?}", self.settings().title(id)),
+                            true,
+                            false,
+                        );
+                    }
+                    if self.connections.bound != Tab::Local(id) {
+                        continue;
+                    }
                     let count = match event {
+                        ::musikcore::IndexerEvent::Failed(_) => self.index_updates,
                         ::musikcore::IndexerEvent::Started(n)
                         | ::musikcore::IndexerEvent::Progress(n)
                         | ::musikcore::IndexerEvent::Finished(n)
@@ -73,7 +90,7 @@ impl Library {
                         | ::musikcore::IndexerEvent::Unknown(_, n) => n,
                     };
                     self.index_updates = count;
-                    self.refresh_index()?;
+                    self.refresh_index();
                     if matches!(event, ::musikcore::IndexerEvent::Started(_)) {
                         self.saw_index_progress = false;
                     } else {
@@ -81,7 +98,11 @@ impl Library {
                         self.index_dirty = true;
                         if !self.saw_index_progress
                             || matches!(event, ::musikcore::IndexerEvent::Finished(_))
-                            || matches!(event, ::musikcore::IndexerEvent::Cancelled(_))
+                            || matches!(
+                                event,
+                                ::musikcore::IndexerEvent::Cancelled(_)
+                                    | ::musikcore::IndexerEvent::Failed(_)
+                            )
                         {
                             self.next_index_refresh = Instant::now();
                             self.saw_index_progress = true;

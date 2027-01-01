@@ -291,7 +291,7 @@ impl Browser {
         if button(1, 1, play_icon, play_label, !stopped) {
             if !stopped {
                 self.control(Command::TogglePause);
-            } else if self.library.ready(self.library.profiles().selected)
+            } else if self.library.ready(self.library.settings().selected)
                 && let Some(&first) = self.library.ids().first()
             {
                 let result = self.library.play(0, first);
