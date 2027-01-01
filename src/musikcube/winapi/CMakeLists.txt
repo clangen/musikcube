@@ -88,6 +88,7 @@ add_executable(musikcube-winapi WIN32
     app/layout/panes.cpp
     app/layout/resize.cpp
 
+    app/library/data-refresh.cpp
     app/library/category-browser.cpp
     app/library/category-events.cpp
     app/library/category-filter.cpp

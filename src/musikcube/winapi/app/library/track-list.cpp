@@ -5,6 +5,7 @@
 #include "shared/text/encoding.h"
 #include "app/settings/localization.h"
 #include <algorithm>
+#include "queue-selection.h"
 
 namespace api = musik::core::api;
 
@@ -218,17 +219,22 @@ void TrackList::ReadSortPage(api::Context& context, bool manual, size_t version,
     if (rows.Size() == window->Result().Size()) {
         rows.Sort(column, descending);
 
-        // Publishing a display permutation keeps duplicate queue entries independently editable.
+        TrackSortRows previous;
         if (manual) {
-            sortedRows = std::move(rows);
+            previous = std::exchange(this->sortedRows, std::move(rows));
         }
         else {
             done(rows.TrackIds());
         }
 
-        ++generation;
-        control.SetItemState(-1, 0, LVIS_SELECTED | LVIS_FOCUSED);
-        control.Invalidate(FALSE);
+        ++this->generation;
+        if (previous.Size()) {
+            RemapQueueSelection(this->control, previous, this->sortedRows);
+        }
+        else {
+            this->control.SetItemState(-1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+        }
+        this->control.Invalidate(FALSE);
         UpdateSortHeader(column, descending);
         complete();
         return;

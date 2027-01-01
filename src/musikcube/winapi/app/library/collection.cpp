@@ -88,6 +88,7 @@ void MainWindow::LoadCollection() {
     if (navigation.editingSearch) {
         navigation.sidebar.SetFocus();
     }
+    this->pendingRefresh = {};
     SaveLibraryView();
     previousAllTracks.reset();
 
@@ -141,6 +142,17 @@ void MainWindow::LoadCollection() {
     const auto capabilities = libraryStatus.capabilities;
     navigation.writable = (capabilities & MC_LIBRARY_CAPABILITY_WRITE) != 0;
     navigation.smartPlaylists = (capabilities & MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS) != 0;
+    this->categories.Bind(
+        *this->session.musikcore, *this->library,
+        [this](mc_result error) {
+            this->Report(error);
+        },
+        [this] {
+            this->SetTimer(CategoryRetryTimer, CategoryRetryMs);
+        },
+        [this](CategoryField field) {
+            this->QueueCategorySelection(field, -1);
+        });
     EnableLibraryControls(true);
     RestoreLibraryView();
     if (const auto desired = navigation.SelectedSource()) {
@@ -177,15 +189,11 @@ void MainWindow::LoadCollection() {
             RebuildSidebar();
             LayoutBrowse();
         });
-    RefreshCategories();
-
-    if (navigation.showQueue) {
-        RefreshQueue(QueueRefresh::TabChange);
-    }
-    else if (navigation.selectedPlaylist) {
-        OpenSelectedPlaylist();
+    if (this->navigation.showQueue || this->navigation.selectedPlaylist) {
+        this->RefreshCategories();
+        this->ReloadRows(QueueRefresh::TabChange);
     }
     else {
-        Refresh();
+        this->ResolveCategoryFilters();
     }
 }

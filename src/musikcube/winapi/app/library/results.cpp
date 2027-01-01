@@ -1,6 +1,6 @@
 #include "app/main-window.h"
 
-void MainWindow::Refresh(int64_t revealTrack, TrackRefresh reason) {
+void MainWindow::RefreshTracks(int64_t revealTrack, TrackRefresh reason) {
     if (!library || !session.musikcore || navigation.showQueue || navigation.selectedPlaylist) {
         return;
     }
@@ -100,7 +100,7 @@ void MainWindow::RefreshPlaylists() {
                 ClearDisplayedResult();
                 navigation.selectedPlaylist = 0;
                 navigation.search.EnableWindow(TRUE);
-                Refresh();
+                this->RefreshTracks();
                 LayoutBrowse();
             }
 
@@ -146,8 +146,8 @@ void MainWindow::RefreshQueue(QueueRefresh reason) {
         auto queue = session.playback->Queue();
 
         if (queue) {
-            if (reason != QueueRefresh::Metadata && visibleQueue && trackList.window &&
-                visibleQueue->SameEntries(*queue))
+            if (reason != QueueRefresh::Reload && this->visibleQueue && this->trackList.window &&
+                this->visibleQueue->SameEntries(*queue))
             {
                 const bool currentChanged = visibleQueue->CurrentIndex() != queue->CurrentIndex();
                 visibleQueue = std::move(queue);
@@ -156,6 +156,21 @@ void MainWindow::RefreshQueue(QueueRefresh reason) {
                     trackList.control.Invalidate(FALSE);
                 }
 
+                if (reason == QueueRefresh::Scan || reason == QueueRefresh::Rating) {
+                    this->trackList.window->Clear();
+                    if (this->trackList.manualColumn >= 0) {
+                        /* keep the displayed permutation until its replacement is ready. */
+                        ++this->trackList.generation;
+                        this->SortResult(0);
+                    }
+                    else {
+                        this->RequestVisible();
+                    }
+                }
+                if (reason == QueueRefresh::Scan) {
+                    this->ResetSummary();
+                    this->ReadSummaryPage();
+                }
                 SelectCurrentQueueRow();
                 return;
             }
@@ -234,7 +249,11 @@ void MainWindow::FinishSourceRefresh(int64_t revealTrack) {
 }
 
 void MainWindow::SetResult(api::TrackList found, int64_t revealTrack) {
-    InstallResult(std::move(found));
+    this->InstallResult(std::move(found));
+    this->SortResult(revealTrack);
+}
+
+void MainWindow::SortResult(int64_t revealTrack) {
     const bool manual = navigation.showQueue || navigation.selectedPlaylist;
     trackList.ApplySort(
         *session.musikcore, manual,

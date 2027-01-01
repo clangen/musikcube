@@ -4,7 +4,7 @@ use super::*;
 
 // Let the renderer exercise an offline row without a second network fixture.
 pub(crate) fn cached_row(c: &mut Library, index: usize) -> &mut Row {
-    c.window.rows.get_mut(&index).unwrap()
+    &mut c.window.rows.get_mut(&index).unwrap().value
 }
 
 /* hold a scan open across deterministic UI frames. */
@@ -40,6 +40,19 @@ pub(crate) fn run(c: &mut Library, ui: &egui::Context) -> Result<()> {
     if original.len() < 2 {
         return Err("Adapter checks need at least two tracks.".into());
     }
+    c.browse.descending = !c.browse.descending;
+    c.refresh_track_order()?;
+    assert!(c.browse.searching && !c.categories_loading());
+    until(c, ui, |c| c.requests.active.is_empty())?;
+    assert!(c.ids().iter().eq(original.iter().rev()));
+    c.refresh_categories()?;
+    let pages: Vec<_> = c.requests.active.keys().copied().collect();
+    assert!(!pages.is_empty());
+    c.browse.descending = !c.browse.descending;
+    c.refresh_track_order()?;
+    assert!(pages.iter().all(|ticket| c.requests.active.contains_key(ticket)));
+    until(c, ui, |c| c.requests.active.is_empty())?;
+    assert_eq!(c.ids(), original.as_slice());
     c.cancel_query();
     let first = c.make_result(&original[..2])?;
     c.adopt(first);
@@ -73,7 +86,7 @@ pub(crate) fn run(c: &mut Library, ui: &egui::Context) -> Result<()> {
     c.read_page(0)?;
     until(c, ui, |c| c.row(0).is_some())?;
     let title = c.row(0).unwrap().title.clone();
-    c.window.rows.get_mut(&0).unwrap().title = "Old cached title".into();
+    cached_row(c, 0).title = "Old cached title".into();
     /* simulate the indexer's committed-batch signal, retaining visible metadata
     while a fresh typed query/page read replaces it. no music file is modified. */
     index_event(c, LOCAL, ::musikcore::IndexerEvent::Progress(72));
@@ -134,6 +147,22 @@ pub(crate) fn run(c: &mut Library, ui: &egui::Context) -> Result<()> {
     until(c, ui, |c| !c.browse.searching && !c.categories_loading())?;
     assert_eq!(c.ids(), original);
     println!("ok: index updates replace stale metadata without clearing visible rows");
+
+    /* a filter that matched nothing before indexing must discover new keys. */
+    c.filter_category(1, "Artist 002".into());
+    c.browse.categories[1].matching_keys = Some(Vec::new());
+    c.refresh()?;
+    assert_eq!(c.count(), 0);
+    index_event(c, LOCAL, ::musikcore::IndexerEvent::Finished(216));
+    c.dispatch(ui)?;
+    until(c, ui, |c| !c.browse.searching && !c.categories_loading())?;
+    assert_eq!(c.count(), 24);
+    assert_eq!(c.browse.categories[1].name_filter, "Artist 002");
+    c.filter_category(1, String::new());
+    c.refresh()?;
+    until(c, ui, |c| !c.browse.searching && !c.categories_loading())?;
+    assert_eq!(c.ids(), original);
+    println!("ok: scan completion resolves previously empty category filters");
 
     /* hold an already delivered SDK completion before Library processes it.
     a second keystroke edits the filter during its debounce interval. */
@@ -204,10 +233,37 @@ pub(crate) fn run(c: &mut Library, ui: &egui::Context) -> Result<()> {
         !c.writing() && !c.browse.playlists.iter().any(|p| p.id.as_raw() == playlist)
     })?;
 
-    let tracks = c.make_result(&fixture)?;
+    /* the same track on two pages must be refreshed at both positions. */
+    let last = c.page_size();
+    let repeated = vec![original[0]; last + 1];
+    let tracks = c.make_result(&repeated)?;
     c.playback()?.borrow_mut().replace_queue(&tracks).map_err(|e| e.to_string())?;
     c.navigate(View::Queue)?;
-    until(c, ui, |c| !c.browse.searching && c.count() == 4)?;
+    until(c, ui, |c| c.ids() == repeated)?;
+    c.viewport(0..last + 1, ui);
+    until(c, ui, |c| c.row(0).is_some() && c.row(last).is_some() && c.totals().is_some())?;
+    let revision = c.browse.revision;
+    let title = c.row(0).unwrap().title.clone();
+    cached_row(c, 0).title = "Old queue title".into();
+    cached_row(c, last).title = "Old duplicate".into();
+    c.window.summary = Some((0., 0));
+    index_event(c, LOCAL, ::musikcore::IndexerEvent::Finished(72));
+    c.dispatch(ui)?;
+    assert_eq!(c.row(0).unwrap().title, "Old queue title");
+    c.viewport(0..4, ui);
+    assert!(!c.window.pending_pages.is_empty(), "queue metadata stayed cached after scan");
+    until(c, ui, |c| c.row(0).unwrap().title == title && c.totals().is_some())?;
+    assert_ne!(c.totals(), Some((0., 0)));
+    assert_eq!(c.browse.revision, revision);
+    assert_eq!(c.ids(), repeated);
+    c.viewport(last..last + 1, ui);
+    assert!(c.window.pending_pages.contains_key(&last));
+    until(c, ui, |c| c.row(last).is_some_and(|row| row.title == title))?;
+    println!("ok: a scan refreshes queue metadata and totals across duplicate positions");
+
+    let tracks = c.make_result(&fixture)?;
+    c.playback()?.borrow_mut().replace_queue(&tracks).map_err(|e| e.to_string())?;
+    until(c, ui, |c| c.ids() == fixture)?;
     c.reorder_rows(&[0, 2], 4)?;
     until(c, ui, |c| c.ids() == [original[1], original[2], original[0], original[0]])?;
     c.reorder_rows(&[2, 3], 0)?;

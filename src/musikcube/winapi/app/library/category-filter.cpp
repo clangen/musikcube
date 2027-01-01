@@ -6,6 +6,10 @@
 
 namespace api = musik::core::api;
 
+namespace {
+    constexpr int64_t NoMatch = std::numeric_limits<int64_t>::max();
+}
+
 void CategoryBrowser::ClearFilters() {
     for (auto& state : this->states) {
         state.position.reset();
@@ -43,6 +47,9 @@ bool CategoryBrowser::TypeFilter(CategoryField field, wchar_t character) {
         return false;
     }
 
+    auto& state = this->State(field);
+    state.matchingKeys.clear();
+    ++state.filterGeneration;
     auto prior = std::find_if(this->constraints.begin(), this->constraints.end(), [field](const auto& item) {
         return item.field == FieldKey(field);
     });
@@ -68,6 +75,10 @@ std::vector<api::CategorySelection> CategoryBrowser::EffectiveSelections(
             continue;
         }
 
+        /* an unrelated refresh during a lookup must not drop the filter. */
+        if (state.matchingKeys.empty()) {
+            result.push_back({ FieldKey(field), NoMatch });
+        }
         for (auto key : state.matchingKeys) {
             result.push_back({ FieldKey(field), key });
         }
@@ -76,15 +87,35 @@ std::vector<api::CategorySelection> CategoryBrowser::EffectiveSelections(
     return result;
 }
 
-void CategoryBrowser::ResolveFilter(CategoryField field, std::function<void()> complete) {
-    auto& state = State(field);
-    const auto version = ++state.filterGeneration;
-    state.matchingKeys.clear();
+void CategoryBrowser::ResolveFilters(std::function<void()> complete, bool invalidate) {
+    std::vector<CategoryField> unresolved;
+    for (auto field : { CategoryField::Genre, CategoryField::Artist, CategoryField::Album }) {
+        const auto& state = this->State(field);
+        if (!state.nameFilter.empty() && (invalidate || state.matchingKeys.empty())) {
+            unresolved.push_back(field);
+        }
+    }
 
-    if (state.nameFilter.empty()) {
+    if (unresolved.empty()) {
         complete();
         return;
     }
+
+    /* wait for all fields before querying the dependent lists. */
+    auto remaining = std::make_shared<size_t>(unresolved.size());
+    for (auto field : unresolved) {
+        this->ResolveFilter(field, [remaining, complete] {
+            if (--*remaining == 0) {
+                complete();
+            }
+        });
+    }
+}
+
+void CategoryBrowser::ResolveFilter(CategoryField field, std::function<void()> complete) {
+    auto& state = this->State(field);
+    const auto version = ++state.filterGeneration;
+    state.matchingKeys.clear();
 
     /* collect every matching key before applying the filter so the
     other lists never see a partial result. */
@@ -126,7 +157,7 @@ void CategoryBrowser::ResolveFilter(CategoryField field, std::function<void()> c
                     }
 
                     if (keys->empty()) {
-                        keys->push_back(std::numeric_limits<int64_t>::max());
+                        keys->push_back(NoMatch);
                     }
 
                     State(field).matchingKeys = std::move(*keys);

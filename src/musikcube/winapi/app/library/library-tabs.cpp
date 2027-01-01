@@ -25,38 +25,8 @@ void MainWindow::OnScan(LibraryId id, const mc_indexer_event& event) {
     if (event.type == MC_INDEXER_FAILED) {
         this->Report(event.payload.result);
     }
-    if (!this->library || id != this->connections->Active()) {
-        return;
-    }
-
-    if (event.type == MC_INDEXER_PROGRESS) {
-        /* a batch is already committed. let the current read finish before
-        submitting another and leave specific selections alone. */
-        const auto& changes = this->categorySelectionChanges;
-        const bool selecting = std::any_of(changes.begin(), changes.end(), [](const auto& row) {
-            return row.has_value();
-        });
-        if (selecting || this->categories.Busy() || !this->ShowingAllTracks()) {
-            return;
-        }
-
-        /* a selected track pins its row, but does not filter the categories. */
-        this->RefreshCategories();
-        if (!this->trackList.control.GetSelectedCount()) {
-            this->Refresh(0, TrackRefresh::ScanProgress);
-        }
-        return;
-    }
-
-    /* even a cancelled or failed scan can commit earlier batches. */
-    this->previousAllTracks.reset();
-    this->RefreshCategories();
-    if (this->navigation.selectedPlaylist) {
-        this->OpenSelectedPlaylist();
-    }
-    else {
-        this->Refresh();
-    }
+    const auto scan = event.type == MC_INDEXER_PROGRESS ? DataRefresh::Scan::Progress : DataRefresh::Scan::Finished;
+    this->pendingRefresh.ScanChanged(scan, id == this->connections->Active());
 }
 
 void MainWindow::SyncLibraryTabs() {

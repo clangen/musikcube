@@ -133,6 +133,7 @@ pub fn run(plugins: &Path, fixture: &Path) -> Result<()> {
     assert!(!c.notice.as_ref().is_some_and(|n| n.text == "Playlist updated."));
     c.rename(playlist, "Renamed playlist")?;
     until(&mut c, &ui, "rename playlist", |c| c.playlist_name(playlist) == "Renamed playlist")?;
+    assert!(!c.browse.searching, "renaming a playlist restarted its track query");
     c.append(playlist, ids[1])?;
     until(&mut c, &ui, "append playlist", |c| {
         !c.writing() && !c.browse.searching && c.count() == 5

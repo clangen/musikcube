@@ -56,9 +56,11 @@ impl Library {
         match queue.tracks() {
             Ok(tracks) => self.adopt(tracks),
             Err(error) if error.kind == ::musikcore::ErrorKind::NotFound => {
-                self.window.ids.clear();
-                self.window.rows.clear();
-                self.window.tracks = None;
+                self.cancel_reads(Kind::metadata_read);
+                if self.window.tracks.is_some() {
+                    self.browse.revision += 1;
+                }
+                self.window = TrackWindow::default();
             }
             Err(error) => return Err(error.to_string()),
         }
@@ -202,7 +204,7 @@ impl Library {
                 self.request(
                     Kind::Write("Tracks removed.".into()),
                     |c, done| c.library().remove_playlist_rows(c.core(), &playlist, rows, done),
-                    |_| Payload::Written,
+                    move |_| Payload::PlaylistContentsChanged(id),
                 )?;
                 Ok(())
             }
@@ -237,7 +239,7 @@ impl Library {
                     |c, done| {
                         c.library().move_playlist_rows(c.core(), &playlist, rows, insertion, done)
                     },
-                    |_| Payload::Written,
+                    move |_| Payload::PlaylistContentsChanged(id),
                 )?;
             }
             View::Queue => {

@@ -137,13 +137,17 @@ impl Library {
         if query.empty {
             return Ok(());
         }
+        self.request_search(Kind::CategoryAction(action, query.descending), query)
+    }
+
+    fn request_search(&mut self, kind: Kind, query: CategoryQuery) -> Result<()> {
         let selections: Vec<_> = query
             .selections
             .iter()
             .map(|(field, key)| ::musikcore::CategorySelection::new(CATEGORY_FIELDS[*field], *key))
             .collect();
         self.request(
-            Kind::CategoryAction(action, query.descending),
+            kind,
             |c, done| {
                 c.library().search(
                     c.core(),
@@ -213,46 +217,34 @@ impl Library {
             View::Playlist(id) => {
                 let playlist = self.playlist_id(id)?;
                 self.browse.searching = true;
-                self.requests.parts.insert(0, None);
                 self.request(
-                    Kind::Search(0),
+                    Kind::Search,
                     |c, done| c.library().playlist(c.core(), &playlist, done),
                     Payload::Tracks,
                 )?;
             }
             View::Library => {
-                self.browse.searching = true;
-                let text = self.browse.filter.trim().to_owned();
-                let keys = self.selections(&[0, 1, 2]);
-                let selections: Vec<_> = keys
-                    .iter()
-                    .map(|(field, key)| {
-                        ::musikcore::CategorySelection::new(CATEGORY_FIELDS[*field], *key)
-                    })
-                    .collect();
-                self.requests.parts.insert(0, None);
-                self.request(
-                    Kind::Search(0),
-                    |c, done| {
-                        c.library().search(
-                            c.core(),
-                            ::musikcore::Search {
-                                filter: ::musikcore::LibraryFilter {
-                                    track_filter: &text,
-                                    selections: &selections,
-                                    ..Default::default()
-                                },
-                                sort: c.browse.order,
-                            },
-                            done,
-                        )
-                    },
-                    Payload::Tracks,
-                )?;
+                self.search_tracks(Kind::Search)?;
                 self.refresh_categories()?;
             }
         }
         Ok(())
+    }
+
+    pub fn refresh_track_order(&mut self) -> Result<()> {
+        if self.browse.page != View::Library || self.category_matches_nothing() {
+            return Ok(());
+        }
+        /* sorting leaves category pages and reveal requests in flight. */
+        self.cancel_reads(Kind::track_read);
+        self.search_tracks(Kind::Search)
+    }
+
+    pub(super) fn search_tracks(&mut self, kind: Kind) -> Result<()> {
+        let mut query = self.category_query()?;
+        query.text = query.text.trim().to_owned();
+        self.browse.searching = true;
+        self.request_search(kind, query)
     }
 
     pub(super) fn refresh_categories(&mut self) -> Result<()> {
@@ -434,22 +426,16 @@ impl Library {
             .any(|(_, kind)| matches!(kind, Kind::Category(index, _) if *index == field))
     }
 
-    pub(super) fn finish_search(&mut self) -> Result<()> {
-        if self.requests.parts.is_empty() || self.requests.parts.values().any(Option::is_none) {
-            return Ok(());
+    pub(super) fn finish_search(&mut self, tracks: Tracks) -> Result<()> {
+        /* the SDK applies the category filter and returns the ordered result.
+        only descending display order needs a new list. */
+        if self.browse.page == View::Library && self.browse.descending {
+            let mut ids: Vec<_> = tracks.ids().collect();
+            ids.reverse();
+            self.adopt(self.make_result(&ids)?);
+        } else {
+            self.adopt(tracks);
         }
-        let mut parts = std::mem::take(&mut self.requests.parts);
-        let ids = parts.remove(&0).flatten().unwrap_or_default();
-        let categories: [Option<Vec<i64>>; 3] =
-            std::array::from_fn(|i| parts.remove(&(i + 1)).flatten());
-        let constraints = categories.iter().flatten().cloned().collect::<Vec<_>>();
-        let visible = model::intersect(
-            ids.clone(),
-            &constraints,
-            self.browse.page == View::Library && self.browse.descending,
-        );
-        let tracks = self.make_result(&visible)?;
-        self.adopt(tracks);
         self.browse.searching = false;
         Ok(())
     }
@@ -459,17 +445,9 @@ impl Library {
 
     pub(super) fn adopt(&mut self, tracks: Tracks) {
         let ids = tracks.ids().collect::<Vec<_>>();
-        for (_, ticket) in std::mem::take(&mut self.window.pending_pages) {
-            if let Some((id, _)) = self.requests.active.remove(&ticket) {
-                let _ = id.cancel();
-            }
-        }
-        // refresh_queue already filters out position-only changes. A new revision
-        // can have identical IDs but different libraries or availability.
-        if self.browse.page == View::Queue {
-            self.window.failed_pages.clear();
-            self.window.dirty_rows.clear();
-        }
+        self.cancel_reads(Kind::metadata_read);
+        /* only a replaced queue reaches this point. even identical IDs can
+        come from other libraries or have different availability. */
         let same_source = self.browse.page != View::Queue
             && self.window.tracks.as_ref().is_some_and(|old| {
                 let origin = |list: &Tracks| list.track(0).and_then(|track| track.library()).ok();
@@ -482,7 +460,7 @@ impl Library {
             /* carry metadata by identity across a reorder; positional caches cannot
             be reused directly because duplicates and moved rows have new indices. */
             let cache: HashMap<_, _> =
-                self.window.rows.values().map(|row| (row.id, row.clone())).collect();
+                self.window.rows.values().map(|row| (row.value.id, row.clone())).collect();
             self.window.rows = ids
                 .iter()
                 .enumerate()
@@ -492,6 +470,10 @@ impl Library {
             self.browse.revision += 1;
         }
         self.window.tracks = Some(tracks);
+        self.restart_summary();
+    }
+
+    pub(super) fn restart_summary(&mut self) {
         self.window.summary = None;
         if self.count() > 0 {
             self.read_summary(0, 0., 0);

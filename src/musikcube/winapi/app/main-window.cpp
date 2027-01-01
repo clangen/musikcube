@@ -149,10 +149,10 @@ LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
 
 void MainWindow::ListenForUpdates() {
     session.playbackListener = session.playback->RegisterListener([this](const mc_playback_event& notification) {
-        this->UpdatePlayback();
-
+        this->pendingRefresh.playback = true;
         if (notification.type == MC_PLAYBACK_CHANGED_TRACK || notification.type == MC_PLAYBACK_CHANGED_TARGET) {
-            this->ReadCover();
+            this->pendingRefresh.cover = true;
+            this->pendingRefresh.queue = true;
         }
     });
 
@@ -166,9 +166,7 @@ void MainWindow::ListenForUpdates() {
                 Report(error.Result());
             }
         }
-        if (navigation.showQueue) {
-            this->RefreshQueue();
-        }
+        this->pendingRefresh.queue = true;
     });
 
     session.playlistListener = session.musikcore->RegisterPlaylistListener([this](const mc_playlist_event& event) {
@@ -179,11 +177,11 @@ void MainWindow::ListenForUpdates() {
         if (event.type == MC_PLAYLIST_DELETED && this->connections->ActiveIsLocal()) {
             Navigation::ApplyPlaylistEdit(navigation.playlists, event.type, { event.payload.playlist_id, {}, {} });
         }
-        this->RefreshPlaylists();
-        if (event.type == MC_PLAYLIST_CONTENTS_CHANGED && this->library && this->navigation.selectedPlaylist &&
-            this->navigation.selectedPlaylist == event.payload.playlist_id)
-        {
-            this->OpenSelectedPlaylist();
+        if (event.type == MC_PLAYLIST_CONTENTS_CHANGED) {
+            this->pendingRefresh.PlaylistChanged(event.payload.playlist_id, this->navigation.selectedPlaylist);
+        }
+        else {
+            this->pendingRefresh.playlists = true;
         }
     });
 }
@@ -309,7 +307,9 @@ LRESULT MainWindow::OnDestroy(UINT, WPARAM, LPARAM, BOOL&) {
 
 LRESULT MainWindow::OnWake(UINT, WPARAM, LPARAM, BOOL&) {
     if (session.musikcore) {
+        /* callbacks record changes during dispatch. apply the batch once on the window thread. */
         Report(session.musikcore->Dispatch());
+        this->ApplyDataRefresh();
     }
 
     return 0;

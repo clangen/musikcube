@@ -192,24 +192,19 @@ LRESULT MainWindow::OnTrackClick(int, LPNMHDR header, BOOL&) {
 
     try {
         auto track = trackList.window->Result().Ref(trackList.SourceRow(click.iItem));
-        track.SetRating(*session.musikcore, rating, [this](mc_result result, std::string_view) {
-            if (this->closing) {
-                return;
-            }
+        track.SetRating(
+            *session.musikcore, rating, [this, ticket = this->collectionTicket](mc_result result, std::string_view) {
+                if (this->closing) {
+                    return;
+                }
 
-            if (result != MC_OK) {
-                this->Report(result);
-            }
-            else if (navigation.showQueue) {
-                this->RefreshQueue(QueueRefresh::Metadata);
-            }
-            else if (navigation.selectedPlaylist) {
-                this->OpenSelectedPlaylist();
-            }
-            else {
-                this->Refresh();
-            }
-        });
+                if (result != MC_OK) {
+                    this->Report(result);
+                }
+                else {
+                    this->pendingRefresh.RatingChanged(ticket == this->collectionTicket, this->navigation.showQueue);
+                }
+            });
     }
     catch (const api::Error& error) {
         this->Report(error.Result());
@@ -259,16 +254,7 @@ LRESULT MainWindow::OnColumnClick(int, LPNMHDR header, BOOL&) {
         return 0;
     }
 
-    if (navigation.showQueue) {
-        visibleQueue.reset();
-        RefreshQueue();
-    }
-    else if (navigation.selectedPlaylist) {
-        OpenSelectedPlaylist();
-    }
-    else {
-        Refresh();
-    }
+    this->ReloadRows();
 
     return 0;
 }

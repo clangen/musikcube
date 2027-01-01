@@ -11,6 +11,7 @@ function(winapi_unit_test name)
     wtl_test(wtl-${name} ${target})
 endfunction()
 
+winapi_unit_test(data-refresh)
 winapi_unit_test(dock-tree app/layout/dock-tree.cpp)
 
 winapi_unit_test(dialog-layout app/dialogs/dialog-layout.cpp app/settings/localization.cpp resources/app.rc)

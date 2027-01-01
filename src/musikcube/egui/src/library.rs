@@ -1,5 +1,6 @@
 mod browse;
 mod connections;
+mod data_refresh;
 mod dispatch;
 mod local;
 mod playback;
@@ -49,7 +50,8 @@ const CATEGORY_FIELDS: [::musikcore::TrackField<'static>; 3] =
 
 #[derive(Clone)]
 enum Kind {
-    Search(usize),
+    Search,
+    ScanProgress,
     Category(usize, usize),
     CategoryNames(usize, usize),
     RevealCategoryName(usize),
@@ -69,6 +71,28 @@ enum Kind {
     CoverId(u64),
     Thumbnail(i64, u64),
 }
+
+impl Kind {
+    fn metadata_read(&self) -> bool {
+        matches!(self, Kind::Page(_) | Kind::Summary { .. })
+    }
+
+    fn track_read(&self) -> bool {
+        self.metadata_read() || matches!(self, Kind::Search | Kind::ScanProgress)
+    }
+
+    fn query_read(&self) -> bool {
+        self.track_read()
+            || matches!(
+                self,
+                Kind::Category(..)
+                    | Kind::CategoryNames(..)
+                    | Kind::RevealCategoryName(_)
+                    | Kind::RevealCategoryAnchor(..)
+            )
+    }
+}
+
 enum Payload {
     Tracks(Tracks),
     Choices(::musikcore::CategoryPage),
@@ -76,6 +100,7 @@ enum Payload {
     Sources(Vec<::musikcore::LibrarySource>),
     Rows(TrackPage),
     Written,
+    PlaylistContentsChanged(i64),
     PlaylistSaved(::musikcore::Playlist),
     PlaylistDeleted(::musikcore::PlaylistId),
     CoverId(i64),
@@ -90,10 +115,7 @@ struct Completion {
 }
 enum Event {
     Completion(Completion),
-    Playback,
-    Library,
     Remote(u64, u64, Option<String>),
-    Queue,
     Playlist(::musikcore::PlaylistEvent, i64),
     Index(u64, ::musikcore::IndexerEvent),
 }
@@ -131,11 +153,17 @@ struct Requests {
     inbox: Inbox,
     source_revision: u64,
     generation: u64,
-    refreshing_index: bool,
     ticket: u64,
     active: BTreeMap<u64, (::musikcore::Request, Kind)>,
-    parts: BTreeMap<usize, Option<Vec<i64>>>,
     playlist_ticket: u64,
+}
+
+/* a track ID may occur in several queue positions and libraries. keep
+freshness with the displayed row, including when a search remaps it. */
+#[derive(Clone)]
+struct CachedRow {
+    value: Row,
+    stale: bool,
 }
 
 /* retains loaded track rows while missing metadata arrives asynchronously. */
@@ -144,8 +172,7 @@ struct TrackWindow {
     tracks: Option<Tracks>,
     summary: Option<(f64, u64)>,
     ids: Vec<i64>,
-    rows: BTreeMap<usize, Row>,
-    dirty_rows: HashSet<i64>,
+    rows: BTreeMap<usize, CachedRow>,
     pending_pages: BTreeMap<usize, u64>,
     failed_pages: HashSet<usize>,
     viewport: Viewport,
@@ -306,36 +333,22 @@ impl Library {
 
     fn cancel_query(&mut self) {
         self.requests.generation += 1;
-        self.requests.refreshing_index = false;
-        let obsolete: Vec<_> = self
-            .requests
-            .active
-            .iter()
-            .filter(|(_, (_, kind))| {
-                matches!(
-                    kind,
-                    Kind::Search(_)
-                        | Kind::Category(..)
-                        | Kind::CategoryNames(..)
-                        | Kind::Page(_)
-                        | Kind::Summary { .. }
-                        | Kind::RevealCategoryName(_)
-                        | Kind::RevealCategoryAnchor(..)
-                )
-            })
-            .map(|(ticket, _)| *ticket)
-            .collect();
-        for ticket in obsolete {
-            if let Some((id, kind)) = self.requests.active.remove(&ticket) {
-                if let Kind::CategoryNames(field, _) = kind {
-                    self.browse.categories[field].matching_keys = None;
-                }
-                let _ = id.cancel();
-            }
-        }
-        self.requests.parts.clear();
         self.browse.category_scroll = [None; 3];
         self.browse.pending_category_reveal = Default::default();
+        self.cancel_reads(Kind::query_read);
+    }
+
+    fn cancel_reads(&mut self, matches: fn(&Kind) -> bool) {
+        self.requests.active.retain(|_, (id, kind)| {
+            if !matches(kind) {
+                return true;
+            }
+            if let Kind::CategoryNames(field, _) = kind {
+                self.browse.categories[*field].matching_keys = None;
+            }
+            let _ = id.cancel();
+            false
+        });
         self.window.pending_pages.clear();
         self.window.failed_pages.clear();
     }
@@ -388,7 +401,7 @@ impl Library {
         self.requests.source_revision
     }
     pub fn row(&self, index: usize) -> Option<&Row> {
-        self.window.rows.get(&index)
+        self.window.rows.get(&index).map(|row| &row.value)
     }
     pub fn failed(&self, index: usize) -> bool {
         self.window.failed_pages.contains(&(index / self.page_size() * self.page_size()))
@@ -447,12 +460,8 @@ impl Library {
             let limit = size.min(self.count().saturating_sub(offset));
             if self.window.failed_pages.contains(&offset)
                 || self.window.pending_pages.contains_key(&offset)
-                || (offset..offset + limit).all(|row| {
-                    self.window
-                        .rows
-                        .get(&row)
-                        .is_some_and(|r| !self.window.dirty_rows.contains(&r.id))
-                })
+                || (offset..offset + limit)
+                    .all(|row| self.window.rows.get(&row).is_some_and(|r| !r.stale))
             {
                 continue;
             }

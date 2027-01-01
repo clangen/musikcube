@@ -175,7 +175,7 @@ impl Browser {
                     self.library.browse.order = order;
                     self.library.browse.descending = false;
                 }
-                let result = self.library.refresh();
+                let result = self.library.refresh_track_order();
                 self.library.action(result);
             }
             response.dnd_set_drag_payload(DraggedColumn(column));

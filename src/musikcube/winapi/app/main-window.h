@@ -14,6 +14,7 @@
 #include "../../shared/queue-removal.h"
 #include "app/layout/dock-controller.h"
 #include "app/library/category-browser.h"
+#include "app/library/data-refresh.h"
 #include "shared/controls/pane-host.h"
 #include "app/playback/playback-panel.h"
 #include "app/library/result-summary.h"
@@ -353,7 +354,7 @@ private:
     LRESULT OnFolders(WORD, WORD, HWND, BOOL&);
 
     // Playlist editing
-    void PlaylistWritten(mc_result result);
+    void PlaylistRowsWritten(mc_result result, unsigned ticket, int64_t playlist);
     api::PlaylistWriteCompletion PlaylistEditCompletion(mc_playlist_event_type type, api::PlaylistEntry edit);
     void OpenSavedPlaylist(int64_t id, std::optional<int32_t> source);
     void EditSmartPlaylist(int64_t id, std::optional<int32_t> source);
@@ -413,14 +414,17 @@ private:
     LRESULT OnCategoryClick(int, LPNMHDR header, BOOL&);
     LRESULT OnCategoryChanged(int, LPNMHDR header, BOOL&);
     LRESULT OnApplyCategorySelection(UINT, WPARAM value, LPARAM, BOOL&);
+    void ResolveCategoryFilters(bool invalidate = false);
     void RefreshCategories(bool selectionUpdate = false, int64_t revealTrack = 0);
 
     // Asynchronous library results
     enum class TrackRefresh { Normal, ScanProgress };
-    void Refresh(int64_t revealTrack = 0, TrackRefresh reason = TrackRefresh::Normal);
+    void ApplyDataRefresh();
+    void RefreshFilters(bool selectionUpdate = false);
+    void RefreshTracks(int64_t revealTrack = 0, TrackRefresh reason = TrackRefresh::Normal);
     void RefreshPlaylists();
     void OpenSelectedPlaylist();
-    enum class QueueRefresh { Update, Metadata, TabChange };
+    void ReloadRows(QueueRefresh queue = QueueRefresh::Reload);
     void RefreshQueue(QueueRefresh reason = QueueRefresh::Update);
     void ClearDisplayedResult();
     bool ShowingAllTracks() const;
@@ -428,6 +432,7 @@ private:
     void ReadSummaryPage();
     void FinishSourceRefresh(int64_t revealTrack = 0);
     void SetResult(api::TrackList found, int64_t revealTrack = 0);
+    void SortResult(int64_t revealTrack);
     void RevealStartupTrack();
     bool RevealTrackRow(int64_t id);
     void SelectCurrentQueueRow();
@@ -449,6 +454,7 @@ private:
     TrackList trackList;
     CategoryBrowser categories;
     ResultSummary summary;
+    DataRefresh pendingRefresh;
 
     // Only inactive tabs need a saved view. The displayed controls own the
     // active view until the next tab switch or disconnect.

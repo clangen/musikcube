@@ -184,11 +184,11 @@ impl Library {
         } else {
             String::new()
         };
-        let playlist = self.playlist_id(playlist)?;
+        let target = self.playlist_id(playlist)?;
         self.request(
             Kind::Write(message),
-            |c, done| c.library().append_tracks_to_playlist(c.core(), &playlist, tracks, done),
-            |_| Payload::Written,
+            |c, done| c.library().append_tracks_to_playlist(c.core(), &target, tracks, done),
+            move |_| Payload::PlaylistContentsChanged(playlist),
         )?;
         Ok(())
     }

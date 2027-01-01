@@ -35,8 +35,7 @@ void MainWindow::ClearSearch() {
         SelectSidebar();
     }
     else if ((hadSearch || pending) && !navigation.showQueue && !navigation.selectedPlaylist) {
-        RefreshCategories();
-        Refresh();
+        this->RefreshFilters();
     }
 }
 
@@ -52,8 +51,7 @@ void MainWindow::ApplySearch() {
     KillTimer(SearchTimer);
     if (searchRefreshPending) {
         searchRefreshPending = false;
-        RefreshCategories();
-        Refresh();
+        this->RefreshFilters();
     }
 }
 
@@ -553,7 +551,7 @@ LRESULT MainWindow::SelectSidebar(SidebarIntent intent, int64_t revealTrack) {
                 status.SetWindowText(summary.Caption(trackList.window->Result().Size()).c_str());
             }
             pendingSourceRefresh = true;
-            Refresh(revealTrack);
+            this->RefreshTracks(revealTrack);
 
             if (revealTrack) {
                 FinishSourceRefresh(revealTrack);

@@ -80,11 +80,7 @@ void CategoryBrowser::LoadPage(CategoryField field, size_t offset) {
                 if (page.total != current.total) {
                     /* the library changed while this page was loading. fetch the new rows together. */
                     auto search = current.search;
-                    auto onError = this->report;
-                    auto retry = this->scheduleRetry;
-                    auto onSelectionReady = this->selectionReady;
-                    Refresh(*this->context, *this->library, search, std::move(onError), std::move(retry),
-                        std::move(onSelectionReady));
+                    Refresh(search);
                     return;
                 }
 
@@ -187,11 +183,7 @@ void CategoryBrowser::InitialPageFailed(mc_result error) {
 void CategoryBrowser::RetryPages() {
     if (this->initialRetryPending && this->context && this->library) {
         auto search = this->states[0].search;
-        auto onError = this->report;
-        auto retry = this->scheduleRetry;
-        auto onSelectionReady = this->selectionReady;
-        Refresh(*this->context, *this->library, search, std::move(onError), std::move(retry),
-            std::move(onSelectionReady), false, true);
+        Refresh(search, false, true);
         return;
     }
 

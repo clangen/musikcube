@@ -284,18 +284,6 @@ impl Category {
     }
 }
 
-/* retain the search's order; category result order is irrelevant to membership. */
-pub fn intersect(mut ids: Vec<i64>, categories: &[Vec<i64>], descending: bool) -> Vec<i64> {
-    for category in categories {
-        let members: HashSet<_> = category.iter().copied().collect();
-        ids.retain(|id| members.contains(id));
-    }
-    if descending {
-        ids.reverse();
-    }
-    ids
-}
-
 /* positions, rather than IDs, distinguish duplicate entries in playlists. */
 pub fn move_row<T>(values: &mut Vec<T>, from: usize, to: usize) -> bool {
     if from >= values.len() || to >= values.len() || from == to {

@@ -21,7 +21,6 @@ public:
         std::vector<musik::core::api::CategorySelection> selections;
         std::string search;
         std::wstring nameFilter;
-        std::vector<int64_t> matchingKeys;
         size_t total = 0;
         bool initialized = false;
         std::optional<wtl::ListPosition> position;
@@ -40,13 +39,14 @@ public:
     bool HasNameFilter(CategoryField field) const { return !this->State(field).nameFilter.empty(); }
     void Reset();
     void ClearFilters();
-    void ResolveFilter(CategoryField field, std::function<void()> complete);
+    void ResolveFilters(std::function<void()> complete, bool invalidate = false);
     std::vector<musik::core::api::CategorySelection> EffectiveSelections(
         const std::vector<musik::core::api::CategorySelection>& selections,
         std::optional<CategoryField> excluded = std::nullopt) const;
-    void Refresh(musik::core::api::Context& context, const musik::core::api::Library& selectedLibrary,
-        std::string_view filter, std::function<void(mc_result)> report, std::function<void()> scheduleRetry,
-        std::function<void(CategoryField)> selectionReady, bool selectionUpdate = false, bool retrying = false,
+    void Bind(musik::core::api::Context& context, const musik::core::api::Library& selectedLibrary,
+        std::function<void(mc_result)> report, std::function<void()> scheduleRetry,
+        std::function<void(CategoryField)> selectionReady);
+    void Refresh(std::string_view filter, bool selectionUpdate = false, bool retrying = false,
         const std::array<std::string, 3>& revealNames = {});
     void LoadVisible();
     void RevealCategories(const std::array<std::string, 3>& names);
@@ -84,6 +84,7 @@ private:
         std::map<size_t, unsigned> retryCounts;
         std::string revealName;
         std::optional<PendingReveal> pendingReveal;
+        std::vector<int64_t> matchingKeys;
         size_t filterGeneration = 0;
         bool loading = false;
         bool selectionPending = false;
@@ -99,6 +100,7 @@ private:
     CListViewCtrl& List(CategoryField field);
     CStatic& Heading(CategoryField field);
     void ResetSelection(CategoryField field);
+    void ResolveFilter(CategoryField field, std::function<void()> complete);
 
     std::optional<CategoryField> ClearInvalidSelections(std::string_view filter, bool sameScope, bool selectionUpdate);
     void RequestRefresh(FieldRefresh&& request);

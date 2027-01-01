@@ -159,13 +159,6 @@ fn category_range_selection_cannot_silently_skip_unloaded_ids() {
 }
 
 #[test]
-fn category_intersections_preserve_search_order_and_duplicate_positions() {
-    /* category order cannot replace the selected sort or collapse duplicates. */
-    assert_eq!(intersect(vec![4, 2, 4, 3, 1], &[vec![2, 4, 3], vec![4, 2]], false), vec![4, 2, 4]);
-    assert_eq!(intersect(vec![4, 2, 3, 1], &[vec![2, 4]], true), vec![2, 4]);
-    assert!(intersect(vec![1, 2], &[vec![]], false).is_empty());
-}
-#[test]
 fn playlist_moves_target_a_position_even_when_ids_repeat() {
     /* moving the second occurrence must leave the first occurrence untouched. */
     let mut rows = vec![(7, "first"), (3, "middle"), (7, "second")];

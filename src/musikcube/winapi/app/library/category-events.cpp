@@ -19,11 +19,7 @@ LRESULT CALLBACK MainWindow::CategoryTyping(HWND window, UINT message, WPARAM w,
         self.categories.TypeFilter(CategoryFor(::GetDlgCtrlID(window)), static_cast<wchar_t>(w)))
     {
         self.trackList.ResetLibrarySort();
-        auto field = CategoryFor(::GetDlgCtrlID(window));
-        self.categories.ResolveFilter(field, [&self] {
-            self.RefreshCategories();
-            self.Refresh();
-        });
+        self.ResolveCategoryFilters();
         return 0;
     }
 
@@ -102,13 +98,11 @@ LRESULT MainWindow::OnApplyCategorySelection(UINT, WPARAM value, LPARAM, BOOL&) 
 
         trackList.ResetLibrarySort();
         trackList.control.EnsureVisible(0, FALSE);
-        RefreshCategories();
-        Refresh();
+        this->RefreshFilters();
     }
     else if (categories.Select(field, *row)) {
         trackList.ResetLibrarySort();
-        RefreshCategories(true);
-        Refresh();
+        this->RefreshFilters(true);
     }
 
     return 0;
@@ -119,18 +113,7 @@ void MainWindow::RefreshCategories(bool selectionUpdate, int64_t revealTrack) {
         return;
     }
 
-    categories.Refresh(
-        *session.musikcore, *library, wtl::Utf8(navigation.SearchText()),
-        [this](mc_result error) {
-            Report(error);
-        },
-        [this] {
-            SetTimer(CategoryRetryTimer, CategoryRetryMs);
-        },
-        [this](CategoryField field) {
-            QueueCategorySelection(field, -1);
-        },
-        selectionUpdate, false,
+    this->categories.Refresh(wtl::Utf8(this->navigation.SearchText()), selectionUpdate, false,
         revealTrack && revealTrack == transport.playingId
             ? std::array { transport.playingGenre, transport.playingArtist, transport.playingAlbum }
             : std::array<std::string, 3> {});

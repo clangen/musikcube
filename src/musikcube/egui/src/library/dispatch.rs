@@ -1,3 +1,4 @@
+use super::data_refresh::DataRefresh;
 use super::*;
 
 impl Library {
@@ -9,25 +10,23 @@ impl Library {
     pub fn dispatch_events(&mut self, ui: &egui::Context, allow_track_refresh: bool) -> Result<()> {
         self.musikcore.dispatch()?;
         self.activity.collect(self.core().take_logs());
+        let mut changes = DataRefresh::default();
         let mut notifications = Vec::new();
         for event in self.events.take_events() {
-            notifications.push(match event {
+            match event {
                 ::musikcore::ContextEvent::LibraryChanged {
                     ..
-                } => Event::Library,
+                } => {}
                 ::musikcore::ContextEvent::PlaylistChanged {
                     event,
                     id,
-                } => Event::Playlist(event, id),
-                ::musikcore::ContextEvent::EqualizerChanged => Event::Playback,
-            });
+                } => {
+                    notifications.push(Event::Playlist(event, id));
+                }
+                ::musikcore::ContextEvent::EqualizerChanged => changes.playback = true,
+            }
         }
-        if !self.playback()?.borrow().take_events().is_empty() {
-            notifications.push(Event::Playback);
-        }
-        if self.playback()?.borrow().take_queue_changed() {
-            notifications.push(Event::Queue);
-        }
+        changes.collect_playback(&self.playback()?.borrow());
         for (&id, local) in &self.locals {
             if let Ok(local) = local {
                 notifications.extend(
@@ -59,23 +58,15 @@ impl Library {
             }
         }
         let events = std::mem::take(&mut *self.requests.inbox.borrow_mut());
-        let mut playback = false;
-        let mut queue = false;
-        let mut playlists = false;
-        let mut playlist_tracks = false;
-        let mut index_progress = None;
-        let mut index_finished = None;
         for event in events {
             match event {
-                Event::Playback => playback = true,
-                Event::Library => {}
                 Event::Remote(id, ticket, error) => self.remote_changed(id, ticket, error)?,
-                Event::Queue => queue = true,
                 Event::Playlist(event, id) => {
-                    // A smart rule edit can also change the name or owner.
-                    playlists = true;
-                    playlist_tracks |= event == ::musikcore::PlaylistEvent::ContentsChanged
-                        && self.browse.page == View::Playlist(id);
+                    if event == ::musikcore::PlaylistEvent::ContentsChanged {
+                        changes.playlist_changed(id, self.browse.page);
+                    } else {
+                        changes.playlists = true;
+                    }
                 }
                 Event::Index(id, event) => {
                     if let ::musikcore::IndexerEvent::Failed(error) = event {
@@ -85,7 +76,6 @@ impl Library {
                             false,
                         );
                     }
-                    // Background tabs keep their count without refreshing the visible results.
                     let Some(Ok(local)) = self.locals.get_mut(&id) else {
                         continue;
                     };
@@ -97,13 +87,7 @@ impl Library {
                         | ::musikcore::IndexerEvent::Failed(_) => None,
                         ::musikcore::IndexerEvent::Unknown(..) => continue,
                     };
-                    if self.connections.bound == Tab::Local(id) {
-                        if local.scan_updates.is_none() {
-                            index_finished = Some(id);
-                        } else if matches!(event, ::musikcore::IndexerEvent::Progress(_)) {
-                            index_progress = Some(id);
-                        }
-                    }
+                    changes.index_changed(id, event, self.connections.bound);
                 }
                 Event::Completion(c) => {
                     if self.requests.active.remove(&c.ticket).is_none() {
@@ -120,7 +104,7 @@ impl Library {
                             match c.result {
                                 Ok(change) => {
                                     if self.apply_sidebar_edit(change)? {
-                                        playlists = true;
+                                        changes.playlists = true;
                                     }
                                 }
                                 Err(error) => self.activity.append(&error),
@@ -128,17 +112,7 @@ impl Library {
                         }
                         continue;
                     }
-                    if matches!(
-                        c.kind,
-                        Kind::Search(_)
-                            | Kind::Category(..)
-                            | Kind::CategoryNames(..)
-                            | Kind::RevealCategoryName(_)
-                            | Kind::RevealCategoryAnchor(..)
-                            | Kind::Page(_)
-                            | Kind::Summary { .. }
-                    ) && c.query != self.requests.generation
-                    {
+                    if c.kind.query_read() && c.query != self.requests.generation {
                         continue;
                     }
                     if matches!(c.kind, Kind::Playlists)
@@ -162,7 +136,7 @@ impl Library {
                                     self.cancel_query();
                                     self.browse.searching = false;
                                 }
-                                Kind::Search(_) => {
+                                Kind::Search | Kind::ScanProgress => {
                                     self.cancel_query();
                                     self.browse.searching = false;
                                 }
@@ -195,19 +169,12 @@ impl Library {
                             self.browse.sources = sources;
                             self.browse.sources_loading = false;
                         }
-                        (Kind::Search(part), Payload::Tracks(tracks)) => {
-                            /* keep a selection made while a scan refresh was in flight. */
-                            if std::mem::take(&mut self.requests.refreshing_index)
-                                && !allow_track_refresh
-                            {
-                                self.requests.parts.clear();
-                                self.browse.searching = false;
-                                continue;
-                            }
-                            if let Some(slot) = self.requests.parts.get_mut(&part) {
-                                *slot = Some(tracks.ids().collect());
-                                self.finish_search()?;
-                            }
+                        (Kind::ScanProgress, Payload::Tracks(_)) if !allow_track_refresh => {
+                            /* a selection made during the read pins the visible result. */
+                            self.browse.searching = false;
+                        }
+                        (Kind::Search | Kind::ScanProgress, Payload::Tracks(tracks)) => {
+                            self.finish_search(tracks)?;
                         }
                         (Kind::CategoryNames(field, offset), Payload::Choices(page)) => {
                             if page.total > ::musikcore::MAX_FILTER_SELECTIONS
@@ -411,18 +378,26 @@ impl Library {
                                     duration: text(3)?.parse().unwrap_or(0.0),
                                     genre: String::new(),
                                 };
-                                self.window.dirty_rows.remove(&value.id);
-                                self.window.rows.insert(offset + i, value);
+                                self.window.rows.insert(
+                                    offset + i,
+                                    CachedRow {
+                                        value,
+                                        stale: false,
+                                    },
+                                );
                             }
                         }
                         (Kind::Write(message), change) => {
-                            self.apply_sidebar_edit(change)?;
+                            // Older servers send only the write completion.
+                            if let Payload::PlaylistContentsChanged(id) = change {
+                                changes.playlist_changed(id, self.browse.page);
+                            } else {
+                                self.apply_sidebar_edit(change)?;
+                                changes.playlists = true;
+                            }
                             if !message.is_empty() {
                                 self.report(message, false, true);
                             }
-                            // Older servers send only the write completion.
-                            playlists = true;
-                            playlist_tracks = true;
                         }
                         (Kind::CoverId(epoch), Payload::CoverId(id)) => {
                             if epoch != self.artwork.revision {
@@ -451,38 +426,7 @@ impl Library {
                 }
             }
         }
-        if playback {
-            self.update_player();
-            self.update_cover()?;
-        }
-        if (queue || playback) && self.browse.page == View::Queue {
-            self.refresh_queue()?;
-        }
-        if playlists {
-            self.refresh_playlists()?;
-            if playlist_tracks && matches!(self.browse.page, View::Playlist(_)) {
-                self.refresh()?;
-            }
-        }
-        /* coalesce committed batches in this dispatch. the final refresh also
-        reconciles filtered views and playlists after a cancellation or failure. */
-        if let Tab::Local(id) = self.connections.bound {
-            let finished = index_finished == Some(id);
-            let progress = index_progress == Some(id)
-                && self.unfiltered_library_ready()
-                && !self.categories_loading();
-            if finished {
-                self.refresh_lists()?;
-            }
-            if (finished || (progress && allow_track_refresh)) && self.browse.page != View::Queue {
-                self.window.dirty_rows.extend(self.window.rows.values().map(|row| row.id));
-                self.refresh()?;
-                self.requests.refreshing_index = !finished;
-            } else if progress {
-                /* a selected track holds the list in place without filtering categories. */
-                self.refresh_categories()?;
-            }
-        }
+        self.apply_data_refresh(changes, allow_track_refresh)?;
         let now = Instant::now();
         if self.notice.as_ref().and_then(|n| n.expires).is_some_and(|expiry| now >= expiry) {
             self.notice = None;

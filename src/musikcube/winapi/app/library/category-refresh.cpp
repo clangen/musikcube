@@ -88,21 +88,22 @@ std::optional<CategoryField> CategoryBrowser::ClearInvalidSelections(
     return std::nullopt;
 }
 
-void CategoryBrowser::Refresh(api::Context& contextValue, const api::Library& selectedLibrary, std::string_view filter,
+void CategoryBrowser::Bind(api::Context& contextValue, const api::Library& selectedLibrary,
     std::function<void(mc_result)> reportValue, std::function<void()> retryValue,
-    std::function<void(CategoryField)> selectionReadyValue, bool selectionUpdate, bool retrying,
-    const std::array<std::string, 3>& revealNames) {
-    /* a returning tab keeps its selections. fresh pages still need
-    to confirm that each selected key is at the saved position. */
-    const bool sameScope = this->restoringView ||
-        (this->context == &contextValue && this->library == &selectedLibrary &&
-            this->lastRefreshGeneration == this->categoryGeneration);
-    this->restoringView = false;
+    std::function<void(CategoryField)> selectionReadyValue) {
     this->context = &contextValue;
     this->library = &selectedLibrary;
     this->report = std::move(reportValue);
     this->scheduleRetry = std::move(retryValue);
     this->selectionReady = std::move(selectionReadyValue);
+}
+
+void CategoryBrowser::Refresh(
+    std::string_view filter, bool selectionUpdate, bool retrying, const std::array<std::string, 3>& revealNames) {
+    /* a returning tab keeps its selections. fresh pages still need
+    to confirm that each selected key is at the saved position. */
+    const bool sameScope = this->restoringView || this->lastRefreshGeneration == this->categoryGeneration;
+    this->restoringView = false;
     this->initialRetryPending = false;
 
     if (!retrying) {

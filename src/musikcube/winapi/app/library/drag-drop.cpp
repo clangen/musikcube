@@ -140,8 +140,7 @@ bool MainWindow::PrepareCategoryAction(LPNMHDR header, int row) {
 
     categorySelectionChanges = {};
     trackList.ResetLibrarySort();
-    RefreshCategories(true);
-    Refresh();
+    this->RefreshFilters(true);
 
     return true;
 }
@@ -177,7 +176,7 @@ void MainWindow::AppendCategoryTracks(const api::PlaylistEntry& playlist) {
         return;
     }
 
-    QueryCategoryTracks([this, id = playlist.id](api::TrackList tracks) {
+    QueryCategoryTracks([this, id = playlist.id, ticket = this->collectionTicket](api::TrackList tracks) {
         if (writePending || tracks.Size() == 0) {
             return;
         }
@@ -191,9 +190,8 @@ void MainWindow::AppendCategoryTracks(const api::PlaylistEntry& playlist) {
 
         try {
             library->AppendPlaylistByIds(
-                *session.musikcore, id, ids, [this](mc_result result, int64_t, std::string_view) {
-                    writePending = false;
-                    PlaylistWritten(result);
+                *session.musikcore, id, ids, [this, id, ticket](mc_result result, int64_t, std::string_view) {
+                    this->PlaylistRowsWritten(result, ticket, id);
                 });
             writePending = true;
         }
@@ -302,14 +300,12 @@ void MainWindow::RemovePlaylistRows(int anchor) {
     const auto ticket = collectionTicket;
     library->RemovePlaylistRows(
         *session.musikcore, playlist, rows, [this, playlist, ticket](mc_result result, int64_t, std::string_view) {
-            writePending = false;
-
             if (result == MC_OK && ticket == collectionTicket && navigation.selectedPlaylist == playlist) {
                 pendingPlaylistSelection = std::vector<int64_t> {};
                 pendingSelectionPlaylist = playlist;
             }
 
-            PlaylistWritten(result);
+            this->PlaylistRowsWritten(result, ticket, playlist);
         });
     writePending = true;
 }
@@ -330,14 +326,12 @@ void MainWindow::MovePlaylistRows(const std::vector<size_t>& rows, size_t destin
     const auto ticket = collectionTicket;
     library->MovePlaylistRows(*session.musikcore, playlist, rows, destination,
         [this, playlist, ticket, entryIds = std::move(entryIds)](mc_result result, int64_t, std::string_view) mutable {
-            writePending = false;
-
             if (result == MC_OK && ticket == collectionTicket && navigation.selectedPlaylist == playlist) {
                 pendingPlaylistSelection = std::move(entryIds);
                 pendingSelectionPlaylist = playlist;
             }
 
-            PlaylistWritten(result);
+            this->PlaylistRowsWritten(result, ticket, playlist);
         });
     writePending = true;
 }
@@ -366,10 +360,9 @@ void MainWindow::AppendSelection(const PlaylistSelection& selection, const api::
     }
 
     auto tracks = trackList.window->Result().CopyRows(selection.rows.data(), selection.rows.size());
-    library->AppendTracksToPlaylist(
-        *session.musikcore, playlist.id, tracks, [this](mc_result status, int64_t, std::string_view) {
-            writePending = false;
-            PlaylistWritten(status);
+    library->AppendTracksToPlaylist(*session.musikcore, playlist.id, tracks,
+        [this, id = playlist.id, ticket = this->collectionTicket](mc_result status, int64_t, std::string_view) {
+            this->PlaylistRowsWritten(status, ticket, id);
         });
     writePending = true;
 }

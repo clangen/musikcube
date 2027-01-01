@@ -80,20 +80,17 @@ void MainWindow::CopyPlaylist(int64_t id) {
         });
 }
 
-void MainWindow::PlaylistWritten(mc_result result) {
-    if (closing) {
+void MainWindow::PlaylistRowsWritten(mc_result result, unsigned ticket, int64_t playlist) {
+    this->writePending = false;
+    if (this->closing) {
         return;
     }
-
     if (result != MC_OK) {
-        Report(result);
-        return;
+        this->Report(result);
     }
-
-    RefreshPlaylists();
-
-    if (navigation.selectedPlaylist && navigation.FindPlaylist(navigation.selectedPlaylist)) {
-        OpenSelectedPlaylist();
+    else if (ticket == this->collectionTicket) {
+        /* older servers may only acknowledge the write. */
+        this->pendingRefresh.PlaylistChanged(playlist, this->navigation.selectedPlaylist);
     }
 }
 
@@ -134,7 +131,11 @@ api::PlaylistWriteCompletion MainWindow::PlaylistEditCompletion(mc_playlist_even
                 navigation.ExpandSource(*edit.sourceId);
             }
         }
-        PlaylistWritten(result);
+        else {
+            this->Report(result);
+        }
+        /* reads that completed while editing were suppressed. */
+        this->pendingRefresh.playlists = true;
     };
 }
 
@@ -343,11 +344,11 @@ void MainWindow::FinishPlaylistEdit(bool accept) {
 
     RebuildSidebar();
 
-    if (!closing) {
-        RefreshPlaylists();
+    if (this->closing || !this->library || !this->session.musikcore) {
+        return;
     }
-
-    if (!accept || name.empty() || !library || !session.musikcore) {
+    if (!accept || name.empty()) {
+        this->RefreshPlaylists();
         return;
     }
 
@@ -382,6 +383,7 @@ void MainWindow::FinishPlaylistEdit(bool accept) {
         }
     }
     catch (const api::Error& error) {
-        Report(error.Result());
+        this->Report(error.Result());
+        this->RefreshPlaylists();
     }
 }
