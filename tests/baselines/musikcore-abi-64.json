@@ -448,7 +448,7 @@
     },
     "mc_library_settings": {
       "kind": "struct",
-      "size": 64, "alignment": 8,
+      "size": 72, "alignment": 8,
       "fields": {
         "servers": { "offset": 0, "size": 8, "type": "const mc_saved_remote_library*" },
         "server_count": { "offset": 8, "size": 8, "type": "size_t" },
@@ -457,7 +457,8 @@
         "tabs": { "offset": 32, "size": 8, "type": "const int32_t*" },
         "tab_count": { "offset": 40, "size": 8, "type": "size_t" },
         "selected": { "offset": 48, "size": 4, "type": "int32_t" },
-        "revision": { "offset": 56, "size": 8, "type": "uint64_t" }
+        "revision": { "offset": 56, "size": 8, "type": "uint64_t" },
+        "default_local": { "offset": 64, "size": 2, "type": "mc_local_library_options" }
       }
     },
     "mc_library_source": {
@@ -488,6 +489,14 @@
         "server_version": { "offset": 24, "size": 8, "type": "const char*" },
         "capabilities": { "offset": 32, "size": 4, "type": "mc_library_capabilities" },
         "uuid": { "offset": 40, "size": 8, "type": "const char*" }
+      }
+    },
+    "mc_local_library_options": {
+      "kind": "struct",
+      "size": 2, "alignment": 1,
+      "fields": {
+        "scan_on_startup": { "offset": 0, "size": 1, "type": "bool" },
+        "remove_missing_files": { "offset": 1, "size": 1, "type": "bool" }
       }
     },
     "mc_media_encoder_options": {
@@ -1196,11 +1205,12 @@
     },
     "mc_saved_local_library": {
       "kind": "struct",
-      "size": 24, "alignment": 8,
+      "size": 32, "alignment": 8,
       "fields": {
         "id": { "offset": 0, "size": 4, "type": "int32_t" },
         "name": { "offset": 8, "size": 8, "type": "const char*" },
-        "directory": { "offset": 16, "size": 8, "type": "const char*" }
+        "directory": { "offset": 16, "size": 8, "type": "const char*" },
+        "options": { "offset": 24, "size": 2, "type": "mc_local_library_options" }
       }
     },
     "mc_saved_remote_library": {
@@ -1465,7 +1475,8 @@
       "size": 4, "alignment": 4,
       "values": {
         "MC_LIBRARY_READ_ONLY": 0,
-        "MC_LIBRARY_READ_WRITE": 1
+        "MC_LIBRARY_READ_WRITE": 1,
+        "MC_LIBRARY_READ_WRITE_EXISTING": 2
       }
     },
     "mc_library_capability": {

@@ -1,8 +1,8 @@
 mod support;
 
 use musikcore::{
-    DEFAULT_LOCAL_LIBRARY_ID, ErrorKind, LibrarySettings, RemoteEncoder, RemoteTranscoding,
-    SavedLocalLibrary, SavedRemoteLibrary,
+    DEFAULT_LOCAL_LIBRARY_ID, ErrorKind, LibrarySettings, LocalLibraryOptions, RemoteEncoder,
+    RemoteTranscoding, SavedLocalLibrary, SavedRemoteLibrary,
 };
 use std::{env, fs, process::Command};
 
@@ -10,6 +10,10 @@ use std::{env, fs, process::Command};
 fn shared_library_settings() {
     if env::var_os("MUSIKCORE_LIBRARY_SETTINGS_TEST_CHILD").is_some() {
         let (mut settings, mut revision) = LibrarySettings::load().unwrap();
+        assert_eq!(settings.default_local, LocalLibraryOptions::default());
+        assert!(
+            settings.default_local.scan_on_startup && settings.default_local.remove_missing_files
+        );
         assert_eq!(settings.tabs, [0, 7]);
         assert_eq!(settings.selected, 7);
         assert_eq!(settings.servers[0].metadata_port, 8905);
@@ -32,10 +36,15 @@ fn shared_library_settings() {
             ..Default::default()
         });
         let root = std::path::PathBuf::from(env::var_os("MUSIKCUBE_GUI_CONFIG").unwrap());
+        settings.default_local.scan_on_startup = false;
         settings.locals.push(SavedLocalLibrary {
             id: 9,
             name: "Música".into(),
             directory: root.join("vinyl").to_str().unwrap().into(),
+            options: LocalLibraryOptions {
+                remove_missing_files: false,
+                ..Default::default()
+            },
         });
         settings.set_open(7, false);
         assert_eq!(settings.selected, 0);
@@ -62,6 +71,7 @@ fn shared_library_settings() {
         settings.set_open(8, false);
         settings.servers.clear();
         settings.locals.clear();
+        settings.default_local = LocalLibraryOptions::default();
         assert!(settings == LibrarySettings::default());
         settings.save(&mut revision).unwrap();
         assert!(LibrarySettings::load().unwrap().0 == settings);

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <optional>
 #include <random>
 #include <string>
@@ -17,9 +18,17 @@ namespace musik { namespace cube {
     inline constexpr LibraryId DefaultLocalLibrary = MC_DEFAULT_LOCAL_LIBRARY_ID;
 
     struct SavedLocalLibrary {
+        bool IsNew() const { return this->access == core::api::LibraryAccess::ReadWrite; }
+
+        core::api::Library Open(core::api::Context& context) const {
+            return core::api::Library::OpenLocal(context, this->directory, this->access);
+        }
+
         LibraryId id = DefaultLocalLibrary;
         std::string name;
         std::string directory;
+        core::api::LibraryAccess access = core::api::LibraryAccess::ReadWriteExisting;
+        mc_local_library_options options = MC_LOCAL_LIBRARY_OPTIONS_DEFAULT;
     };
 
     struct SavedRemoteLibrary {
@@ -125,7 +134,24 @@ namespace musik { namespace cube {
             catch (const std::runtime_error&) {
                 throw core::api::Error(MC_ERROR_IO);
             }
-            return { id, std::move(name), std::move(directory) };
+            return { id, std::move(name), std::move(directory), core::api::LibraryAccess::ReadWrite };
+        }
+
+        SavedLocalLibrary ExistingLocal(std::string name, const std::string& directory) const {
+            namespace fs = std::filesystem;
+            const auto path = fs::u8path(directory);
+            std::error_code error;
+            if (!path.is_absolute() || !fs::is_regular_file(path / "musik.db", error)) {
+                throw core::api::Error(error && error != std::errc::no_such_file_or_directory
+                    ? MC_ERROR_IO
+                    : MC_ERROR_NOT_FOUND);
+            }
+            for (const auto& local : this->locals) {
+                if (fs::equivalent(path / "musik.db", fs::u8path(local.directory) / "musik.db", error)) {
+                    throw core::api::Error(MC_ERROR_INVALID_ARGUMENT);
+                }
+            }
+            return { this->NextId(), std::move(name), directory };
         }
 
         bool IsLocal(LibraryId id) const {
@@ -203,6 +229,7 @@ namespace musik { namespace cube {
             return this->Save(this->IsOpen(DefaultLocalLibrary) ? DefaultLocalLibrary : this->order.front());
         }
 
+        mc_local_library_options defaultLocal = MC_LOCAL_LIBRARY_OPTIONS_DEFAULT;
         std::vector<SavedLocalLibrary> locals;
         std::vector<SavedRemoteLibrary> remotes;
         std::vector<LibraryId> order { DefaultLocalLibrary };
@@ -213,10 +240,13 @@ namespace musik { namespace cube {
             this->revision = snapshot.revision;
             this->selected = snapshot.selected;
             this->order.assign(snapshot.tabs, snapshot.tabs + snapshot.tab_count);
+            this->defaultLocal = snapshot.default_local;
             this->locals.reserve(snapshot.local_count);
             for (size_t i = 0; i < snapshot.local_count; ++i) {
                 const auto& local = snapshot.locals[i];
-                this->locals.push_back({ local.id, local.name, local.directory });
+                this->locals.push_back({
+                    local.id, local.name, local.directory, core::api::LibraryAccess::ReadWriteExisting, local.options
+                });
             }
             this->remotes.reserve(snapshot.server_count);
             for (size_t i = 0; i < snapshot.server_count; ++i) {
@@ -247,7 +277,7 @@ namespace musik { namespace cube {
                 if (local.name.find('\0') != std::string::npos || local.directory.find('\0') != std::string::npos) {
                     return MC_ERROR_INVALID_ARGUMENT;
                 }
-                localRows.push_back({ local.id, local.name.c_str(), local.directory.c_str() });
+                localRows.push_back({ local.id, local.name.c_str(), local.directory.c_str(), local.options });
             }
 
             std::vector<mc_saved_remote_library> servers;
@@ -271,10 +301,13 @@ namespace musik { namespace cube {
 
             mc_library_settings snapshot {
                 servers.data(), servers.size(), localRows.data(), localRows.size(),
-                this->order.data(), this->order.size(), selection, this->revision
+                this->order.data(), this->order.size(), selection, this->revision, this->defaultLocal
             };
             const auto status = mc_library_settings_save(&snapshot);
             if (status == MC_OK) {
+                for (auto& local : this->locals) {
+                    local.access = core::api::LibraryAccess::ReadWriteExisting;
+                }
                 this->revision = snapshot.revision;
                 this->selected = selection;
                 this->nextId = this->NextId();

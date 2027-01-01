@@ -33,6 +33,13 @@ namespace {
                 initial.selected == MC_DEFAULT_LOCAL_LIBRARY_ID && !fs::exists(file),
             "missing file did not yield just the default local tab");
 
+        require(initial.defaultLocal.scan_on_startup && initial.defaultLocal.remove_missing_files,
+            "default library did not enable both scan options");
+        std::ofstream(file) << R"({"servers":[],"tabs":[0],"selected":0,"default_local":{"scan_on_startup":1}})";
+        require(mc_library_settings_read(read, &revision) == MC_ERROR_INVALID_ARGUMENT,
+            "non-boolean scan preference accepted");
+        fs::remove(file);
+
         const auto utf8 = [](const fs::path& path) {
             const auto bytes = path.u8string();
             return std::string(bytes.begin(), bytes.end());
@@ -44,11 +51,16 @@ namespace {
                 .id = 1,
                 .name = "Live",
                 .directory = live.c_str(),
+                .options = {
+                    .scan_on_startup = true,
+                    .remove_missing_files = false,
+                },
             },
             {
                 .id = 2,
                 .name = "Archive",
                 .directory = archive.c_str(),
+                .options = MC_LOCAL_LIBRARY_OPTIONS_DEFAULT,
             },
         };
         mc_remote_session_options options = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
@@ -69,6 +81,10 @@ namespace {
             .tab_count = 2,
             .selected = locals[0].id,
             .revision = revision,
+            .default_local = {
+                .scan_on_startup = false,
+                .remove_missing_files = true,
+            },
         };
 
         /* only mutate the hidden entry so a bad tab cannot mask an invalid library. */
@@ -139,6 +155,11 @@ namespace {
                 updated.locals[0].name == "Concerts" && updated.locals[0].directory == live &&
                 updated.remotes.size() == 2 && updated.remotes[0].password == options.password,
             "local edit lost library settings");
+
+        require(!updated.defaultLocal.scan_on_startup && updated.defaultLocal.remove_missing_files &&
+                updated.locals[0].options.scan_on_startup && !updated.locals[0].options.remove_missing_files &&
+                updated.locals[1].options.scan_on_startup && updated.locals[1].options.remove_missing_files,
+            "rename or visibility changed the scan preferences");
 
         /* forgetting a library removes its entry without touching its database. */
         const auto directory = dataDirectory / "archive";

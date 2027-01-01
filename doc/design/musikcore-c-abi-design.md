@@ -911,10 +911,17 @@ save. Reload before retrying a stale edit.
 
 IDs and display names must be unique across local libraries and saved servers.
 Each additional local entry points to an absolute database directory. The default
-local library has the permanent ID `MC_DEFAULT_LOCAL_LIBRARY_ID` and no saved
-entry. The ordered tab IDs alone determine visibility. Any library can be
+local library has the permanent ID `MC_DEFAULT_LOCAL_LIBRARY_ID` and stores
+its scan preferences in `default_local` outside the `locals` array.
+The ordered tab IDs alone determine visibility. Any library can be
 hidden, provided the selected tab remains open. Removing a saved entry leaves
 the database and music intact.
+
+Each named local library stores its preferences in `mc_saved_local_library.options`.
+Both fields in `MC_LOCAL_LIBRARY_OPTIONS_DEFAULT` are true. The host uses
+`scan_on_startup` to schedule scans. At the start of a full scan, the indexer
+looks up `remove_missing_files` by database file. If it cannot read the settings
+document, it keeps missing tracks. Explicit music path removals still take effect.
 
 Settings compare paths after lexical normalization, so switching tabs does
 not need to access the library volumes. The writer checks file identity when

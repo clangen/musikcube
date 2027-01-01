@@ -134,6 +134,15 @@ typedef struct mc_saved_remote_library {
     bool control_playback; /**< Control playback on the server. */
 } mc_saved_remote_library;
 
+/** Scan preferences for one local library. Both options default to true. */
+typedef struct mc_local_library_options {
+    bool scan_on_startup; /**< Ask the host to scan this library when it opens at startup. */
+    bool remove_missing_files; /**< Remove tracks whose files are missing during a full scan. */
+} mc_local_library_options;
+
+/** Initial scan preferences for a new local library. */
+#define MC_LOCAL_LIBRARY_OPTIONS_DEFAULT { true, true }
+
 /**
  * One additional local library saved by a desktop application. The default
  * local library always has ID zero and needs no entry here.
@@ -144,6 +153,7 @@ typedef struct mc_saved_local_library {
     /** Absolute NUL-terminated UTF-8 path to the database directory.
      * Must be unique after lexical normalization. Saving does not resolve symlinks. */
     const char* directory;
+    mc_local_library_options options; /**< Scan preferences for this entry, including when hidden. */
 } mc_saved_local_library;
 
 /**
@@ -161,6 +171,7 @@ typedef struct mc_library_settings {
     size_t tab_count; /**< Number of open tabs. At least one tab must remain open. */
     int32_t selected; /**< ID of the selected tab. It must be present in tabs. */
     uint64_t revision; /**< Pass the revision from the last read or successful save to detect conflicts. */
+    mc_local_library_options default_local; /**< Scan preferences for the default local library. */
 } mc_library_settings;
 
 /**

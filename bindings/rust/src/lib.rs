@@ -41,7 +41,8 @@ pub use library::{
     TrackList, TrackPage, TrackRange, TrackRef, TrackRow, predicates,
 };
 pub use library_settings::{
-    DEFAULT_LOCAL_LIBRARY_ID, LibrarySettings, SavedLocalLibrary, SavedRemoteLibrary,
+    DEFAULT_LOCAL_LIBRARY_ID, LibrarySettings, LocalLibraryOptions, SavedLocalLibrary,
+    SavedRemoteLibrary,
 };
 pub use logging::{LogEntry, LogLevel};
 pub use online::LastfmLink;

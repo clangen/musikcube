@@ -46,6 +46,7 @@
 #include <musikcore/library/query/MigrationScanQuery.h>
 #include <musikcore/library/query/IndexerPathsQuery.h>
 #include <musikcore/library/LocalLibraryConstants.h>
+#include <musikcore/library/LibrarySettings.h>
 #include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/db/Connection.h>
 #include <musikcore/db/Statement.h>
@@ -451,12 +452,12 @@ mc_result Indexer::Synchronize(const SyncContext& context) {
     return result;
 }
 
-void Indexer::FinalizeSync(const SyncContext& context) {
+void Indexer::FinalizeSync(const SyncContext& context, bool removeMissingFiles) {
     /* remove undesired entries from db (files themselves will remain) */
     musik::debug::info(TAG, "cleanup 1/2");
 
     if (context.sourceId == AllSources && !this->Bail()) {
-        this->SyncDelete();
+        this->SyncDelete(removeMissingFiles);
     }
 
     /* cleanup -- remove stale artists, albums, genres, etc */
@@ -733,6 +734,8 @@ void Indexer::RunScans() {
         mc_result result = MC_OK;
         const auto previousErrors = this->dbConnection.ErrorCount();
         try {
+            const bool removeMissingFiles = context.sourceId == AllSources &&
+                library::ShouldRemoveMissingFiles(this->dbFilename);
             std::filesystem::create_directories(sdk::fs::pathFromUtf8(this->libraryPath) / "thumbs");
             this->BeginBatch();
 
@@ -745,7 +748,7 @@ void Indexer::RunScans() {
             }
 
             result = this->Synchronize(context);
-            this->FinalizeSync(context);
+            this->FinalizeSync(context, removeMissingFiles);
 
             /* Retire the requirement in the final transaction only when all scan
             writes and earlier commits succeeded, including writes from workers. */
@@ -823,7 +826,7 @@ void Indexer::CompleteScan(const SyncContext& context, mc_result result) {
     context.Complete(result);
 }
 
-void Indexer::SyncDelete() {
+void Indexer::SyncDelete(bool removeMissingFiles) {
     ReconcileIndexerPathsQuery reconcile;
     if (!reconcile.Run(this->dbConnection)) {
         throw std::runtime_error("could not reconcile indexed tracks with indexer paths");
@@ -831,7 +834,7 @@ void Indexer::SyncDelete() {
 
     /* remove files that are no longer on the filesystem. */
 
-    if (prefs->GetBool(prefs::keys::RemoveMissingFiles, true)) {
+    if (removeMissingFiles) {
         db::Statement stmtRemove("DELETE FROM tracks WHERE id=?", this->dbConnection);
 
         db::Statement allTracks(

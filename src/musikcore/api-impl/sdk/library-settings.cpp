@@ -1,10 +1,12 @@
 #include <musikcore/settings.h>
+#include <musikcore/debug.h>
 #include <musikcore/common/SettingsFile.h>
 #include <musikcore/support/Common.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
 #include <utf8.h>
 #include <musikcore/library/LocalLibraryService.h>
+#include <musikcore/library/LibrarySettings.h>
 #include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/api-impl/sdk/settings-shape.h>
@@ -30,6 +32,9 @@ namespace {
     namespace key {
         constexpr char servers[] = "servers";
         constexpr char locals[] = "locals";
+        constexpr char defaultLocal[] = "default_local";
+        constexpr char scanOnStartup[] = "scan_on_startup";
+        constexpr char removeMissingFiles[] = "remove_missing_files";
         constexpr char tabs[] = "tabs";
         constexpr char selected[] = "selected";
         constexpr char dpapi[] = "dpapi";
@@ -189,6 +194,21 @@ namespace {
         return static_cast<unsigned>(found - choices.begin());
     }
 
+    mc_local_library_options localOptions(const Json& row) {
+        require(row.is_object());
+        return {
+            .scan_on_startup = row.value(key::scanOnStartup, true),
+            .remove_missing_files = row.value(key::removeMissingFiles, true),
+        };
+    }
+
+    Json encodeOptions(const mc_local_library_options& options) {
+        return {
+            { key::scanOnStartup, options.scan_on_startup },
+            { key::removeMissingFiles, options.remove_missing_files },
+        };
+    }
+
     uint64_t revision(const Json& doc) {
         return std::hash<std::string> {}(doc.dump());
     }
@@ -231,6 +251,7 @@ namespace {
                         .id = id,
                         .name = name.c_str(),
                         .directory = directory.c_str(),
+                        .options = localOptions(row),
                     });
                 }
             }
@@ -283,6 +304,7 @@ namespace {
                 .tab_count = this->tabs.size(),
                 .selected = selected,
                 .revision = revision(doc),
+                .default_local = localOptions(doc.value(key::defaultLocal, Json::object())),
             };
         }
 
@@ -300,7 +322,11 @@ namespace {
         for (size_t i = 0; i < settings.local_count; ++i) {
             const auto& local = settings.locals[i];
             require(local.name && local.directory);
-            localRows.push_back({ { key::id, local.id }, { key::name, local.name }, { key::directory, local.directory } });
+            auto row = encodeOptions(local.options);
+            row[key::id] = local.id;
+            row[key::name] = local.name;
+            row[key::directory] = local.directory;
+            localRows.push_back(std::move(row));
         }
         auto rows = Json::array();
         for (size_t i = 0; i < settings.server_count; ++i) {
@@ -331,6 +357,7 @@ namespace {
         return {
             { key::servers, std::move(rows) },
             { key::locals, std::move(localRows) },
+            { key::defaultLocal, encodeOptions(settings.default_local) },
             { key::tabs, std::vector<int32_t>(settings.tabs, settings.tabs + settings.tab_count) },
             { key::selected, settings.selected },
         };
@@ -354,6 +381,39 @@ namespace {
             }
         });
     }
+}
+
+bool musik::core::library::ShouldRemoveMissingFiles(const std::string& database) {
+    bool remove = true;
+    const auto result = accessSettings([&](const fs::path& file) -> mc_result {
+        const auto doc = readDocument(file);
+        const Snapshot snapshot(doc);
+        const auto target = sdk::fs::pathFromUtf8(database);
+        const auto matches = [&](const fs::path& directory) {
+            std::error_code error;
+            return fs::equivalent(directory / "musik.db", target, error);
+        };
+        if (!snapshot.view.default_local.remove_missing_files) {
+            const auto settings = Settings::ForComponent(prefs::components::Settings);
+            if (matches(LocalLibraryService::DefaultDirectory(*settings))) {
+                remove = false;
+                return MC_OK;
+            }
+        }
+        for (const auto& local : snapshot.locals) {
+            if (!local.options.remove_missing_files && matches(sdk::fs::pathFromUtf8(local.directory))) {
+                remove = false;
+                break;
+            }
+        }
+        return MC_OK;
+    });
+    if (result != MC_OK) {
+        /* an unreadable preference must not cause a destructive cleanup. */
+        musik::debug::warning("Indexer", "could not read library settings, keeping missing files");
+        return false;
+    }
+    return remove;
 }
 
 mc_result MC_CALL mc_library_settings_read(mc_library_settings_fn read, void* userData) {

@@ -78,6 +78,12 @@ not guarantee matching layouts.
 - Use `MC_INDEXER_SCAN_ALL` for normal scans, including path changes.
   `MC_INDEXER_SCAN_LOCAL` has been removed. `MC_INDEXER_REBUILD` keeps its
   existing value so the removed option cannot accidentally request a rebuild.
+- Rebuild clients for the new layouts of `mc_saved_local_library` and
+  `mc_library_settings`. Initialize `mc_saved_local_library.options` and
+  `mc_library_settings.default_local` with `MC_LOCAL_LIBRARY_OPTIONS_DEFAULT`
+  for new libraries. Preserve both fields when editing a snapshot. Startup
+  scanning and missing-file cleanup default to enabled. The old global
+  `SyncOnStartup` and `RemoveMissingFiles` values are not imported.
 - Replace context-only `mc_indexer_*` functions with `mc_library_indexer_*`
   calls that take the owning context and writable library first. Enable
   `MC_SERVICE_INDEXER` and check `MC_LIBRARY_CAPABILITY_INDEX`. In C++ replace

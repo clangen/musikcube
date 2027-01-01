@@ -149,9 +149,9 @@ namespace musik { namespace core {
 
             mc_result Synchronize(const SyncContext& context);
 
-            void FinalizeSync(const SyncContext& context);
+            void FinalizeSync(const SyncContext& context, bool removeMissingFiles);
 
-            void SyncDelete();
+            void SyncDelete(bool removeMissingFiles);
             void SyncCleanup();
 
             mc_indexer_scan_decision SyncSource(
