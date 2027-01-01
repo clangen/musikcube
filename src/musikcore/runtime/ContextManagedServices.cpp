@@ -141,8 +141,7 @@ namespace musik { namespace core { namespace ffi {
         if (services & MC_SERVICE_LIBRARY) {
             this->local = context.localLibraries.OpenDefault();
             context.defaultLocalLibrary = CreateLibrary(this->local);
-            publish_library_selection(context, context.defaultLocalLibrary,
-                CaptureLibraryStatus(this->local, this->local->IsConfigured()), true);
+            publish_library_selection(context, context.defaultLocalLibrary, CaptureLibraryStatus(this->local), true);
         }
         if (services & MC_SERVICE_PLAYBACK) {
             this->playback = std::make_unique<audio::LocalPlaybackService>(*this->queue, this->local);
@@ -167,7 +166,7 @@ namespace musik { namespace core { namespace ffi {
             return;
         }
         const auto& service = this->observedRemote->Service();
-        auto status = CaptureLibraryStatus(service, true);
+        auto status = CaptureLibraryStatus(service);
         const auto connected = this->observedRemote->Matches(service.get());
         if (!connected && status.state == MC_LIBRARY_CONNECTED) {
             /* a different database on this session needs an explicit selection. */
@@ -281,7 +280,12 @@ namespace musik { namespace core { namespace ffi {
         }
         /* release output instances while their plugin tables are still mapped. */
         this->playback.reset();
-        this->context.localLibraries.Shutdown(this->local.get());
+
+        /* a failed remote controller startup unwinds before the context
+        installs it. the context still owns its open writers. */
+        if (this->context.managed.get() == this) {
+            this->context.localLibraries.Shutdown(this->local.get());
+        }
         if (this->pluginsInitialized) {
             musik::core::plugin::Shutdown();
             this->pluginsInitialized = false;
@@ -319,7 +323,7 @@ namespace musik { namespace core { namespace ffi {
         }
         this->observedRemote = library->Kind() == LibraryService::Type::Remote ? library : nullptr;
         this->remoteStateChanged = std::move(observer);
-        return publish_library_selection(this->context, library, CaptureLibraryStatus(service, true), true);
+        return publish_library_selection(this->context, library, CaptureLibraryStatus(service), true);
     }
 
     void ContextManagedServices::StartLogging(bool observe) {

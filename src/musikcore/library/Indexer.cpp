@@ -45,7 +45,6 @@
 #include <musikcore/library/query/util/TrackQueryFragments.h>
 #include <musikcore/library/query/MigrationScanQuery.h>
 #include <musikcore/library/query/IndexerPathsQuery.h>
-#include <sqlite/sqlite3.h>
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/db/Connection.h>
@@ -59,7 +58,9 @@
 #include <musikcore/api-impl/plugin/IndexerSource.h>
 #include <musikcore/api-impl/plugin/TagReader.h>
 #include <limits>
+#include <new>
 #include <stdexcept>
+#include <system_error>
 #include <musikcore/audio/Stream.h>
 #include <asio/thread_pool.hpp>
 #include <asio/packaged_task.hpp>
@@ -93,13 +94,16 @@ using namespace musik::core::library;
 using namespace musik::core::db;
 using namespace musik::core::library::query;
 
-Indexer::Indexer(const std::string& libraryPath, const std::string& dbFilename)
-: state(StateStopped)
+Indexer::Indexer(library::LocalLibraryService& library, std::atomic<bool>& hasPaths)
+: libraryPath(library.GetLibraryDirectory())
+, dbFilename(library.GetDatabaseFilename())
+, hasPaths(hasPaths)
+, state(StateStopped)
 , incrementalUrisScanned(0)
 , totalUrisScanned(0)
 , prefs(Settings::ForComponent(prefs::components::Settings)) {
     if (this->prefs->GetBool(prefs::keys::IndexerLogEnabled, false)) {
-        this->logFile.open(sdk::fs::pathFromUtf8(libraryPath) / "indexer_log.txt");
+        this->logFile.open(sdk::fs::pathFromUtf8(this->libraryPath) / "indexer_log.txt");
     }
 
     for (const auto& info : musik::core::plugin::ListPlugins()) {
@@ -124,13 +128,6 @@ Indexer::Indexer(const std::string& libraryPath, const std::string& dbFilename)
         }
     }
 
-    this->dbFilename = dbFilename;
-    this->libraryPath = libraryPath;
-
-    db::Connection connection;
-    if (connection.Open(this->dbFilename.c_str()) != db::Okay) {
-        throw std::runtime_error("could not open the library for indexing");
-    }
     std::set<int> sourceIds;
     for (const auto& source : this->sources) {
         if (!sourceIds.insert(source->SourceId()).second) {
@@ -138,13 +135,19 @@ Indexer::Indexer(const std::string& libraryPath, const std::string& dbFilename)
         }
         this->sourceDescriptions.emplace_back(source->SourceId(), source->Label());
     }
+    /* the library worker has not started yet. read paths on the writer
+    before it switches from immediate lock failures to waiting. */
+    auto& connection = library.GetConnection();
     IndexerPathsQuery readPaths;
     if (!readPaths.Run(connection)) {
-        throw std::runtime_error("could not read indexer paths");
+        throw std::system_error(
+            std::make_error_code(connection.IsBusy() ? std::errc::device_or_resource_busy : std::errc::io_error),
+            "Could not read indexer paths");
     }
     for (const auto& [id, path] : readPaths.GetResult()) {
         this->paths.push_back(path);
     }
+    this->hasPaths = !this->paths.empty();
 }
 
 Indexer::~Indexer() {
@@ -325,15 +328,17 @@ mc_result Indexer::SavePathsLocked(std::vector<std::string> updated) {
 
     /* never wait for a scan's write transaction on the context thread. */
     db::Connection connection;
-    if (connection.Open(this->dbFilename) != db::Okay) {
-        return MC_ERROR_IO;
+    const auto failure = [&] {
+        return connection.IsBusy() ? MC_ERROR_BUSY : MC_ERROR_IO;
+    };
+    if (connection.Open(this->dbFilename, db::Connection::NoWait) != db::Okay) {
+        return failure();
     }
-    sqlite3_busy_timeout(connection.NativeHandle(), 0);
     try {
         db::ScopedTransaction transaction(connection);
         SaveIndexerPathsQuery save(this->paths, updated);
         if (!save.Run(connection)) {
-            return MC_ERROR_IO;
+            return failure();
         }
 
         /* the worker cannot take the scan until the edit commits. on failure
@@ -347,13 +352,14 @@ mc_result Indexer::SavePathsLocked(std::vector<std::string> updated) {
             if (this->syncQueue.size() > pending) {
                 this->syncQueue.pop_back();
             }
-            return MC_ERROR_IO;
+            return failure();
         }
         this->paths.swap(updated);
+        this->hasPaths = !this->paths.empty();
         return MC_OK;
     }
     catch (const std::runtime_error&) {
-        return sqlite3_errcode(connection.NativeHandle()) == SQLITE_BUSY ? MC_ERROR_BUSY : MC_ERROR_IO;
+        return failure();
     }
 }
 
@@ -770,7 +776,7 @@ void Indexer::RunScans() {
     }
 }
 
-void Indexer::Publish(mc_indexer_event_type type, mc_result result) {
+void Indexer::Publish(mc_indexer_event_type type, mc_result result) noexcept {
     mc_indexer_event event = MC_INDEXER_EVENT_DEFAULT;
     event.type = type;
     if (type == MC_INDEXER_FAILED) {
@@ -779,7 +785,17 @@ void Indexer::Publish(mc_indexer_event_type type, mc_result result) {
     else {
         event.payload.updates = this->totalUrisScanned;
     }
-    this->Events.Publish(event);
+    /* a missed progress sample is harmless. unwinding past a start or
+    terminal event would strand the scan or skip its completion. */
+    try {
+        this->Events.Publish(event);
+    }
+    catch (const std::bad_alloc&) {
+        musik::contract::Assert(type == MC_INDEXER_PROGRESS, "could not deliver required indexer event");
+    }
+    catch (...) {
+        musik::contract::Assert(false, "unexpected exception delivering indexer event");
+    }
 }
 
 void Indexer::CompleteScan(const SyncContext& context, mc_result result) {

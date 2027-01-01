@@ -15,8 +15,9 @@ namespace musik { namespace core { namespace library { namespace query {
         private:
             bool OnRun(db::Connection& db) override {
                 db::Statement statement("SELECT 1 FROM paths LIMIT 1", db);
-                this->configured = statement.Step() == SQLITE_ROW;
-                return true;
+                const auto result = statement.Step();
+                this->configured = result == db::Row;
+                return result == db::Row || result == db::Done;
             }
 
             bool configured = false;

@@ -62,7 +62,7 @@ if(NOT WIN32)
 endif()
 
 function(add_remote_transport_test target)
-  add_executable(${target} "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/remote-query-transport.cpp" fixture-library.cpp)
+  add_executable(${target} "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/remote-query-transport.cpp" fixture-library.cpp fail-new.cpp)
   target_include_directories(${target} PRIVATE
     "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}" ${VENDOR_INCLUDE_DIRECTORIES})
   target_link_libraries(${target} PRIVATE ${core_fixture_library} Threads::Threads)

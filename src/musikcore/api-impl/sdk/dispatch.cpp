@@ -195,6 +195,9 @@ mc_result MC_CALL mc_context_shutdown(mc_context* context) {
             context->StopServices();
             ServiceEvents events;
             events.Collect(*context);
+            /* scanners stop publishing at shutdown. discard earlier activity
+            too, so a queued start cannot arrive without its terminal event. */
+            events.indexer.clear();
             events.Notify(*context);
         };
         return context->mainDispatcher->Shutdown(stop);

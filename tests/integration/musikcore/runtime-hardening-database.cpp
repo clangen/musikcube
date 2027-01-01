@@ -438,16 +438,26 @@ namespace runtime_tests {
             api::Library::OpenLocal(setup, locked, api::LibraryAccess::ReadWrite);
         }
         api::Context retry(minimal);
-        {
+        /* exercise the write transaction, initial schema read and WAL switch. */
+        constexpr const char* locks[] = {
+            "BEGIN IMMEDIATE",
+            "PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE",
+            "PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE",
+            "PRAGMA journal_mode=DELETE; BEGIN; SELECT count(*) FROM sqlite_master",
+        };
+        for (const auto* sql : locks) {
             db::Connection blocker;
             if (!TEST_CHECK(blocker.Open(locked + "/musik.db") == db::Okay) ||
-                !TEST_CHECK(blocker.Execute("BEGIN IMMEDIATE") == db::Okay))
+                !TEST_CHECK(sqlite3_exec(blocker.NativeHandle(), sql, nullptr, nullptr, nullptr) == SQLITE_OK))
             {
                 return false;
             }
             mc_library* writer = nullptr;
+            const auto started = std::chrono::steady_clock::now();
             const auto status = mc_library_open_local(retry.Get(), locked.c_str(), MC_LIBRARY_READ_WRITE, &writer);
-            if (!TEST_CHECK(status == MC_ERROR_BUSY && !writer)) {
+            if (!TEST_CHECK(status == MC_ERROR_BUSY && !writer) ||
+                !TEST_CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds(2)))
+            {
                 return false;
             }
         }

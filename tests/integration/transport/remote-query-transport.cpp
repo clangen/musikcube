@@ -22,6 +22,7 @@
 #include <musikcore/musikcore.hpp>
 #include <musikcore/net/WebSocketClient.h>
 #include <musikcore/net/RemotePlaybackService.h>
+#include <musikcore/runtime/ContextManagedServices.h>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/plugin/services.h>
 #include "CoreRuntime.h"
@@ -60,6 +61,8 @@
 #include <musikcube/tui/app/util/LibraryConnections.h>
 #include <musikcore/common/InternalSettingKeys.h>
 #endif
+
+void TestFailNextAllocation();
 
 namespace {
     /* Print the failed contract's source line while preserving the fixture's boolean assertion flow. */
@@ -4778,6 +4781,24 @@ namespace {
         auto firstTrackLibrary = firstLibrary.MakeTrackList(&firstId, 1).Ref(0).GetLibrary();
         auto secondLibrary = second.OpenLibrary();
         context.SetLibrary(firstLibrary);
+
+        /* a failed controller startup must leave existing writers available
+        when the caller retries on the same context. */
+        const auto directory = ReadPath(MC_PATH_DATA) + "/controller-local";
+        auto writer = Library::OpenLocal(context, directory, LibraryAccess::ReadWrite);
+        try {
+            ffi::ContextManagedServices controller(*context.Get());
+            TestFailNextAllocation();
+            controller.Start(0, nullptr, nullptr);
+            return failure(__LINE__);
+        }
+        catch (const std::bad_alloc&) {
+            auto reopened = Library::OpenLocal(context, directory, LibraryAccess::ReadWrite);
+            if (writer.GetStatus().state != MC_LIBRARY_CONNECTED || !reopened.SameLibrary(writer)) {
+                return failure(__LINE__);
+            }
+        }
+
         if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK) {
             return failure(__LINE__);
         }

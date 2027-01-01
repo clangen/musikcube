@@ -59,10 +59,21 @@ foreach(case IN ITEMS services plugin_directory registry startup owner write_tra
     LABELS "integration;musikcore;runtime;contract" TIMEOUT 30)
 endforeach()
 
-add_test(NAME musikcore.integration.runtime.indexer_cancel COMMAND ${isolated_test_command}
-  "$<TARGET_FILE:musikcore_runtime_hardening_test>" --stage indexer_cancel)
-set_tests_properties(musikcore.integration.runtime.indexer_cancel PROPERTIES
-  LABELS "integration;musikcore;runtime;indexer;contract" TIMEOUT 30)
+foreach(mode IN ITEMS indexer_cancel indexer_delivery indexer_progress_failure)
+  add_test(NAME musikcore.integration.runtime.${mode} COMMAND ${isolated_test_command}
+    "$<TARGET_FILE:musikcore_runtime_hardening_test>" --stage ${mode})
+  set_tests_properties(musikcore.integration.runtime.${mode} PROPERTIES
+    LABELS "integration;musikcore;runtime;indexer;contract" TIMEOUT 30)
+endforeach()
+
+foreach(mode IN ITEMS indexer_start_failure indexer_finish_failure)
+  add_test(NAME musikcore.integration.runtime.${mode} COMMAND ${isolated_test_command}
+    "$<TARGET_FILE:musikcore_runtime_hardening_test>" --expect-abort --stage ${mode})
+  set_tests_properties(musikcore.integration.runtime.${mode} PROPERTIES
+    LABELS "integration;musikcore;runtime;indexer;contract" TIMEOUT 30
+    PASS_REGULAR_EXPRESSION "could not deliver required indexer event"
+    FAIL_REGULAR_EXPRESSION "Test failed")
+endforeach()
 
 add_library(musikcore_runtime_indexer MODULE "${CMAKE_CURRENT_LIST_DIR}/runtime-indexer-plugin.cpp")
 target_include_directories(musikcore_runtime_indexer PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")

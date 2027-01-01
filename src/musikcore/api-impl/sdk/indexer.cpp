@@ -1,6 +1,7 @@
 #include "context-internal.h"
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/library/Indexer.h>
+#include <algorithm>
 #include <cstring>
 #include <utf8.h>
 
@@ -157,12 +158,16 @@ mc_result MC_CALL mc_library_indexer_register_listener(
                         return;
                     }
                     auto& pending = context->indexerEvents;
-                    /* never merge progress from separate scans or listeners. */
-                    if (event.type == MC_INDEXER_PROGRESS && !pending.empty() && pending.back().first == deliver &&
-                        pending.back().second.type == MC_INDEXER_PROGRESS)
-                    {
-                        pending.back().second = event;
-                        return;
+                    if (event.type == MC_INDEXER_PROGRESS) {
+                        /* other listeners can interleave. only the last event for
+                        this subscription can belong to the current scan. */
+                        const auto last = std::find_if(pending.rbegin(), pending.rend(), [&](const auto& entry) {
+                            return entry.first == deliver;
+                        });
+                        if (last != pending.rend() && last->second.type == MC_INDEXER_PROGRESS) {
+                            last->second = event;
+                            return;
+                        }
                     }
                     pending.emplace_back(deliver, event);
                 }

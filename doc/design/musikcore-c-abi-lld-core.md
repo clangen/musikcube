@@ -440,7 +440,10 @@ service. Plugins use the C provider ABI and are built with the same release.
   preference, local startup and explicit connection.
 - [ ] **LOCAL-LIBRARIES** Verify context-owned writers, independent filters,
   per-library paths, events and request completions across selection and
-  shutdown in `musikcore.integration.api.isolated_contexts`. Check migration
+  shutdown in `musikcore.integration.api.isolated_contexts`. This test also
+  checks that handle and selection status reflect saved paths. Verify busy
+  writer opens in `musikcore.integration.runtime.database_failure` and failed
+  controller startup in `musikcore.integration.api.controller_selection`. Check migration
   retries in `musikcore.integration.runtime.migration_scan` and verify
   exports, declarations and layout with `musikcore.abi.exports`,
   `musikcore.abi.inventory` and `musikcore.abi.layout`. The maintainer
@@ -551,7 +554,11 @@ service. Plugins use the C provider ABI and are built with the same release.
   `MC_INDEXER_CANCELLED` is a distinct terminal event after the scanner settles
   to Idle; missing-track cleanup is suppressed for incomplete scans.
   `musikcore.integration.runtime.indexer_cancel` checks active/queued cancellation,
-  idempotency, idle publication, reuse, and shutdown on macOS. Provider handoff
+  idempotency, idle publication, reuse, and the shutdown cutoff on macOS.
+  In the same suite, `indexer_delivery` checks progress for two listeners,
+  `indexer_progress_failure` checks request completion after allocation failure,
+  and `indexer_start_failure` and `indexer_finish_failure` check the fatal
+  diagnostic for a lost transition. Provider handoff
   races have a separate `indexer_provider_cancel` regression; Linux and Windows
   execution of these new contracts remains pending.
 - [x] **PUB-007** Add output selection, replay gain, equalizer, and transport

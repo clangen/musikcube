@@ -143,8 +143,9 @@ MC_API mc_result MC_CALL mc_library_indexer_cancel(
  * Observe this library’s activity, including scans started by other callers.
  * Use mc_library_indexer_schedule() with a callback to track one request.
  * Events arrive on the owning context dispatcher even when browsing
- * another tab. Shutdown stops event delivery. Use a request completion for
- * the outcome of an accepted request. Supply an empty output slot.
+ * another tab. Progress samples may be combined or skipped. Shutdown
+ * discards pending activity, including terminal events. Request completions
+ * still run for accepted scans. Supply an empty output slot.
  * Keep user_data valid until unregistration.
  * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any

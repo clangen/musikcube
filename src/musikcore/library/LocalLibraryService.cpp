@@ -148,10 +148,7 @@ LocalLibraryService::Shared LocalLibraryService::Open(
 
     auto local = Shared(new LocalLibraryService(directory, pathToUtf8(file), std::move(owner), Scope::Context));
 
-    /* report a busy database immediately when opening a path on the dispatcher. */
-    sqlite3_busy_timeout(local->db.NativeHandle(), 0);
     local->uuid = CreateDatabase(local->db, writers);
-    sqlite3_busy_timeout(local->db.NativeHandle(), 10000);
     local->Start(enableIndexer);
     return local;
 }
@@ -173,9 +170,11 @@ LocalLibraryService::LocalLibraryService(
 , filename(std::move(filename))
 , name(std::move(name))
 {
-    if (this->db.Open(this->filename) != db::Okay || sqlite3_db_readonly(this->db.NativeHandle(), "main") != 0) {
+    if (this->db.Open(this->filename, db::Connection::NoWait) != db::Okay ||
+        sqlite3_db_readonly(this->db.NativeHandle(), "main") != 0)
+    {
         throw fs::filesystem_error("Could not open writable library database", sdk::fs::pathFromUtf8(this->filename),
-            std::make_error_code(std::errc::io_error));
+            std::make_error_code(this->db.IsBusy() ? std::errc::device_or_resource_busy : std::errc::io_error));
     }
     /* a new file has an identity only after SQLite creates it. */
     this->writer = std::make_unique<Writer>(sdk::fs::pathFromUtf8(this->filename));
@@ -186,10 +185,21 @@ void LocalLibraryService::Start(bool enableIndexer) {
     musik::debug::info(TAG, "opened library " + this->name);
 
     if (enableIndexer) {
-        this->indexer = std::make_unique<core::Indexer>(this->GetLibraryDirectory(), this->GetDatabaseFilename());
+        this->indexer = std::make_unique<core::Indexer>(*this, this->hasPaths);
         this->sources = this->indexer->GetSources();
     }
+    else {
+        /* without an indexer the saved paths cannot change during this open. */
+        query::ConfiguredPathsQuery paths;
+        if (!paths.Run(this->db)) {
+            throw std::system_error(
+                std::make_error_code(this->db.IsBusy() ? std::errc::device_or_resource_busy : std::errc::io_error),
+                "Could not read library paths");
+        }
+        this->hasPaths = paths.GetResult();
+    }
 
+    sqlite3_busy_timeout(this->db.NativeHandle(), db::Connection::DefaultBusyTimeoutMs);
     if (this->dispatcher.StartWorker() != MC_OK) {
         throw std::system_error(std::make_error_code(std::errc::io_error), "Could not start library worker");
     }
@@ -247,19 +257,6 @@ void LocalLibraryService::ResumePendingMigrationScan() {
             throw std::system_error(std::make_error_code(std::errc::io_error), "Could not schedule pending migration scan");
         }
     }
-}
-
-bool LocalLibraryService::IsConfigured() {
-    if (this->indexer) {
-        std::vector<std::string> paths;
-        this->indexer->GetPaths(paths);
-        return !paths.empty();
-    }
-
-    /* saved scan roots still describe the library when no scanner is running. */
-    auto query = std::make_shared<query::ConfiguredPathsQuery>();
-    this->EnqueueAndWait(query);
-    return query->GetResult();
 }
 
 std::string LocalLibraryService::GetLibraryDirectory() {
@@ -888,18 +885,14 @@ static std::string databaseUuid(db::Connection& db) {
 }
 
 std::string LocalLibraryService::CreateDatabase(db::Connection& db, std::span<const Shared> writers) {
-    /* check the schema before changing persistent settings such as WAL mode. */
-    schemaVersion(db);
-    requireSchema(sqlite3_exec(db.NativeHandle(),
-        "PRAGMA page_size=4096; PRAGMA auto_vacuum=0; PRAGMA journal_mode=WAL;",
-        nullptr, nullptr, nullptr) == SQLITE_OK);
-    const auto begin = sqlite3_exec(db.NativeHandle(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
-    if (begin == SQLITE_BUSY || begin == SQLITE_LOCKED) {
-        throw std::system_error(std::make_error_code(std::errc::device_or_resource_busy), "Library database is busy");
-    }
-    requireSchema(begin == SQLITE_OK);
     std::string uuid;
     try {
+        /* check the schema before changing persistent settings such as WAL mode. */
+        schemaVersion(db);
+        requireSchema(sqlite3_exec(db.NativeHandle(),
+            "PRAGMA page_size=4096; PRAGMA auto_vacuum=0; PRAGMA journal_mode=WAL;",
+            nullptr, nullptr, nullptr) == SQLITE_OK);
+        executeSchema(db, "BEGIN IMMEDIATE");
         createSchema(db);
         uuid = databaseUuid(db);
         /* two copies of a database can have the same UUID. a saved queue
@@ -913,10 +906,14 @@ std::string LocalLibraryService::CreateDatabase(db::Connection& db, std::span<co
         executeSchema(db, "COMMIT");
     }
     catch (...) {
+        const bool busy = db.IsBusy();
         /* SQLite may already have rolled back after an I/O failure. */
         if (!sqlite3_get_autocommit(db.NativeHandle())) {
             const auto status = db.Execute("ROLLBACK");
             musik::contract::Assert(status == db::Okay, "library migration rollback failed");
+        }
+        if (busy) {
+            throw std::system_error(std::make_error_code(std::errc::device_or_resource_busy), "Library database is busy");
         }
         throw;
     }

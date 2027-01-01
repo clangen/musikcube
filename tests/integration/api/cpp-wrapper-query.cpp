@@ -23,6 +23,14 @@ namespace wrapper_tests {
     static_assert(std::is_same_v<decltype(std::declval<const Context &>().Get()), const mc_context *>);
     static_assert(!std::is_invocable_v<decltype(&Context::Dispatch), const Context &>);
 
+    template<class T, class = void>
+    constexpr bool opensWithImplicitAccess = false;
+
+    template<class T>
+    constexpr bool opensWithImplicitAccess<T,
+        std::void_t<decltype(T::OpenLocal(std::declval<Context&>(), std::string_view {}))>> = true;
+
+    static_assert(!opensWithImplicitAccess<Library>, "opening a local library must specify its access mode");
     static_assert(std::is_invocable_v<decltype(&Library::IndexerPaths), const Library&, Context&>);
     static_assert(!std::is_invocable_v<decltype(&Library::SetIndexerPaths),
         const Library&, Context&, const std::vector<std::string>&>);

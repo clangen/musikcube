@@ -44,6 +44,7 @@
 #include <musikcore/library/QueryBase.h>
 
 #include <musikcore/runtime/Dispatcher.h>
+#include <atomic>
 #include <span>
 #include <string>
 
@@ -81,7 +82,7 @@ namespace musik { namespace core { namespace library {
             return *this->messageQueue;
         }
         IResourceLocator& GetResourceLocator() override;
-        bool IsConfigured() override;
+        bool IsConfigured() override { return this->hasPaths; }
 
         /* call after provider bindings and library ownership are ready. */
         void ResumePendingMigrationScan();
@@ -123,6 +124,8 @@ namespace musik { namespace core { namespace library {
         std::string name;
 
         std::vector<std::pair<int32_t, std::string>> sources;
+        /* retained handles can read status while shutdown destroys the indexer. */
+        std::atomic<bool> hasPaths { false };
         std::unique_ptr<core::Indexer> indexer;
         core::db::Connection db;
         std::shared_ptr<const query::SqliteTrackReader> reader;

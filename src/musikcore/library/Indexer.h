@@ -64,6 +64,10 @@ namespace musik { namespace core {
         class Stream;
     }
 
+    namespace library {
+        class LocalLibraryService;
+    }
+
     namespace plugin {
         class IndexerSource;
         class TagReader;
@@ -81,9 +85,7 @@ namespace musik { namespace core {
                 StateStopped = 3
             };
 
-            Indexer(
-                const std::string& libraryPath,
-                const std::string& dbFilename);
+            Indexer(library::LocalLibraryService& library, std::atomic<bool>& hasPaths);
 
             Indexer(const Indexer&) = delete;
 
@@ -142,7 +144,7 @@ namespace musik { namespace core {
 
             void RunScans();
             void CompleteScan(const SyncContext& context, mc_result result);
-            void Publish(mc_indexer_event_type type, mc_result result = MC_OK);
+            void Publish(mc_indexer_event_type type, mc_result result = MC_OK) noexcept;
             void InterruptSource(const std::shared_ptr<musik::core::plugin::IndexerSource>& source, StateVersion scanVersion);
 
             mc_result Synchronize(const SyncContext& context);
@@ -174,6 +176,7 @@ namespace musik { namespace core {
             std::string libraryPath;
             std::vector<std::pair<int32_t, std::string>> sourceDescriptions;
             std::string dbFilename;
+            std::atomic<bool>& hasPaths;
             std::atomic<State> state;
             std::atomic<bool> cancelRequested { false };
             std::mutex stateMutex;

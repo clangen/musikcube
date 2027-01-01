@@ -60,16 +60,26 @@ int Connection::Open(const std::string& database, unsigned int options, unsigned
     if (result != SQLITE_OK) {
         return result;
     }
-    if (!readOnly) {
-        this->Initialize(cache);
-        return result;
-    }
-    sqlite3_busy_timeout(this->connection, 10000);
+    /* even connection-local pragmas can need a read lock. */
+    sqlite3_busy_timeout(this->connection, options & NoWait ? 0 : DefaultBusyTimeoutMs);
     if (SqliteExtensions::Register(this->connection) != SQLITE_OK) {
         this->Close();
         return Error;
     }
-    return Okay;
+    if (readOnly) {
+        return Okay;
+    }
+
+    /* opening a connection must not reconfigure the database on disk. */
+    const auto initialized = sqlite3_exec(this->connection,
+        "PRAGMA synchronous=NORMAL; PRAGMA count_changes=0; PRAGMA temp_store=MEMORY;",
+        nullptr, nullptr, nullptr);
+    if (initialized != SQLITE_OK || !cache) {
+        return initialized;
+    }
+    /* convert KiB to 4 KiB pages. */
+    const auto cacheSize = "PRAGMA cache_size=" + std::to_string(cache / 4);
+    return sqlite3_exec(this->connection, cacheSize.c_str(), nullptr, nullptr, nullptr);
 }
 
 int Connection::Close() noexcept {
@@ -113,25 +123,9 @@ int Connection::LastModifiedRowCount() noexcept {
     return narrow_cast<int>(sqlite3_changes(this->connection));
 }
 
-void Connection::Initialize(unsigned int cache) {
-    SqliteExtensions::Register(this->connection);
-
-    sqlite3_busy_timeout(this->connection, 10000);
-
-    /* opening a connection must not reconfigure the database on disk. */
-    sqlite3_exec(this->connection, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
-
-    if (cache != 0) {
-        // Divide by 4 to since the page_size is 4096
-        // Total cache is the same as page_size*cache_size
-        cache = cache / 4;
-        std::string cacheSize("PRAGMA cache_size=" + std::to_string(cache));
-        sqlite3_exec(this->connection,cacheSize.c_str(), nullptr, nullptr, nullptr); // size * 1.5kb = 6Mb cache
-    }
-
-    //sqlite3_exec(this->connection, "PRAGMA case_sensitive_like=0", nullptr, nullptr, nullptr);   // More speed if case insensitive
-    sqlite3_exec(this->connection, "PRAGMA count_changes=0", nullptr, nullptr, nullptr);         // If set it counts changes on SQL UPDATE. More speed when not.
-    sqlite3_exec(this->connection, "PRAGMA temp_store=MEMORY", nullptr, nullptr, nullptr);       // MEMORY, not file. More speed.
+bool Connection::IsBusy() const noexcept {
+    const auto code = sqlite3_errcode(this->connection);
+    return code == SQLITE_BUSY || code == SQLITE_LOCKED;
 }
 
 void Connection::Interrupt() {

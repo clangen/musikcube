@@ -84,6 +84,8 @@ namespace {
         auto original = Library::OpenLocal(context, utf8(path), LibraryAccess::ReadWrite);
         require(!context.GetLibrary(), "opening unexpectedly selected the writer");
         context.SetLibrary(original);
+        require(!original.GetStatus().configured && !context.GetLibraryStatus().configured,
+            "empty writer without an indexer reported configured paths");
         auto other = std::async(std::launch::async, [&] {
             return Library::OpenLocal(context, utf8(path / "."), LibraryAccess::ReadWrite);
         }).get();
@@ -546,6 +548,8 @@ namespace {
         primary.ClearScope();
         context.SetLibrary(extra);
         require(context.GetDefaultLocalLibrary().SameLibrary(primary), "selection changed the default library");
+        require(!extra.GetStatus().configured && !context.GetLibraryStatus().configured,
+            "selecting an empty library reported configured paths");
         mc_library* rejected = nullptr;
         require(mc_library_open_local(context.Get(), utf8(clone).c_str(), MC_LIBRARY_READ_WRITE, &rejected) ==
                     MC_ERROR_BUSY &&
@@ -583,6 +587,8 @@ namespace {
                 extra.IndexerPaths(context).empty(),
             "invalid path list partially applied");
         require(alias.SetIndexerPaths(context, paths) == MC_OK, "could not add the media directory");
+        require(extra.GetStatus().configured && context.GetLibraryStatus().configured && !reader.GetStatus().configured,
+            "a path change did not reach the writer and selection, or leaked to a read-only handle");
         context.SetLibrary(primary);
 
         /* a rebuild cannot merge with the normal scan queued by a path change.
@@ -613,9 +619,12 @@ namespace {
         require(extra.AddIndexerPath(context, paths.front()) == MC_OK && alias.SetIndexerPaths(context, paths) == MC_OK,
             "reapplying paths failed");
         verifyScans(1);
+        context.SetLibrary(extra);
         require(alias.SetIndexerPaths(context, {}) == MC_OK && extra.IndexerPaths(context).empty() &&
                 primary.IndexerPaths(context) == paths,
             "removing paths crossed library boundaries");
+        require(!extra.GetStatus().configured && !context.GetLibraryStatus().configured && primary.GetStatus().configured,
+            "removing the last path did not clear the selected library's configuration");
         verifyScans(2);
 
         const auto uuid = extra.GetStatus().uuid;
@@ -643,6 +652,8 @@ namespace {
         auto defaults = options();
         defaults.services = MC_SERVICE_LIBRARY;
         Context engine(defaults);
+        require(engine.GetDefaultLocalLibrary().GetStatus().configured && engine.GetLibraryStatus().configured,
+            "saved paths were ignored without an indexer");
         Context reader(options());
         mc_library* conflict = nullptr;
         require(mc_library_open_local(reader.Get(), first, MC_LIBRARY_READ_WRITE, &conflict) == MC_ERROR_BUSY && !conflict,

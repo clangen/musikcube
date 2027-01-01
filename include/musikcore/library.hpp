@@ -47,13 +47,12 @@ namespace musik { namespace core { namespace api {
     public:
         /**
          * Open a local library for this context without changing its selection.
-         * Read-only handles open on first read. The context keeps each writer and
+         * Choose ReadOnly to inspect an existing library on first read, or ReadWrite
+         * to allow creation, migration and edits. The context keeps each writer and
          * optional indexer until shutdown. Throws Error on failure.
          * @thread_any
          */
-        static Library OpenLocal(
-            Context& context, std::string_view directory, LibraryAccess access = LibraryAccess::ReadWrite)
-        {
+        static Library OpenLocal(Context& context, std::string_view directory, LibraryAccess access) {
             const auto path = detail::checkedString(directory);
             mc_library* handle = nullptr;
             const auto result = mc_library_open_local(

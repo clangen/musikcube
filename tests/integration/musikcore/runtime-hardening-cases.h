@@ -1,5 +1,7 @@
 #pragma once
 
+#include <musikcore/indexer.h>
+
 namespace runtime_tests {
     enum class MigrationFailure { None, Completion, Metadata };
 
@@ -25,6 +27,8 @@ namespace runtime_tests {
     bool checkDatabaseFailure();
     bool checkOwner();
     bool checkFileScan(int readers);
+    bool checkIndexerDelivery();
+    bool checkIndexerAllocation(mc_indexer_event_type failure);
     bool checkIndexerCancel();
     bool checkIndexerProviderCancel();
     bool checkCaches();

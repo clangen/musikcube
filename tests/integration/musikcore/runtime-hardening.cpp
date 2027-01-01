@@ -27,6 +27,18 @@ int main(int argc, char** argv) {
     if (mode == "parallel_file_scan" || mode == "serial_file_scan") {
         return checkFileScan(mode == "parallel_file_scan" ? 3 : 1) ? 0 : 1;
     }
+    if (mode == "indexer_delivery") {
+        return checkIndexerDelivery() ? 0 : 1;
+    }
+    if (mode == "indexer_progress_failure") {
+        return checkIndexerAllocation(MC_INDEXER_PROGRESS) ? 0 : 1;
+    }
+    if (mode == "indexer_start_failure") {
+        return checkIndexerAllocation(MC_INDEXER_STARTED) ? 0 : 1;
+    }
+    if (mode == "indexer_finish_failure") {
+        return checkIndexerAllocation(MC_INDEXER_FINISHED) ? 0 : 1;
+    }
     if (mode == "indexer_cancel") {
         return checkIndexerCancel() ? 0 : 1;
     }

@@ -204,7 +204,6 @@ namespace {
     musik::core::ffi::LibraryStatus libraryStatus(const musik::core::library::Library::Shared& library) {
         using namespace musik::core;
         ffi::LibraryStatus status;
-        status.configured = true;
         if (library->Kind() == LibraryService::Type::Local) {
             status.kind = MC_LIBRARY_LOCAL;
             status.state = library->IsLocalOpen() ? MC_LIBRARY_CONNECTED : MC_LIBRARY_DISCONNECTED;
@@ -213,7 +212,7 @@ namespace {
             status.kind = MC_LIBRARY_REMOTE;
             const auto& service = library->Service();
             if (library->Matches(service.get())) {
-                auto connected = ffi::CaptureLibraryStatus(service, true);
+                auto connected = ffi::CaptureLibraryStatus(service);
                 /* the session can reconnect while copying its endpoint. */
                 if (library->Matches(service.get())) {
                     status = std::move(connected);
@@ -230,7 +229,8 @@ namespace {
             .kind = status.kind,
             .state = status.state,
             .error = status.error,
-            .configured = status.configured,
+            .configured = status.kind == MC_LIBRARY_REMOTE ||
+                (library && library->Service() && library->Service()->IsConfigured()),
             .endpoint = status.endpoint.c_str(),
             .server_version = status.serverVersion.c_str(),
             .capabilities = library ? library->Capabilities() : 0u,

@@ -98,7 +98,9 @@ typedef struct mc_library_status {
     mc_library_connection_state state;
     /** Last remote connection error. */
     mc_library_connection_error error;
-    /** True for an open handle. The initial default local selection reports whether it has scan paths. */
+    /** True for a writable local library with at least one saved scan path, even
+     * without an indexer. Read-only handles do not inspect scan paths and report
+     * false. Remote libraries report true even while disconnected. */
     bool configured;
     /** NUL-terminated UTF-8 remote endpoint, valid during the callback. Always non-null. Empty for a local library. */
     const char *endpoint;

@@ -18,6 +18,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <thread>
 #ifdef _WIN32
@@ -450,6 +451,74 @@ namespace runtime_tests {
         })) && TEST_CHECK(status == MC_ERROR_IO && failure == status && trackCount() == expected);
     }
 
+    bool checkIndexerDelivery() {
+        using namespace musik::core;
+        runtime::MessageQueue host;
+        auto options = TestHostOptions(host);
+        options.services = MC_SERVICE_INDEXER;
+        api::Context context(options);
+        auto scanner = context.GetDefaultLocalLibrary();
+        auto* native = scanner.Get()->instance->Service()->Indexer();
+        using Samples = std::vector<std::pair<mc_indexer_event_type, int64_t>>;
+        Samples first, second;
+        const auto observe = [&](Samples& samples) {
+            return scanner.RegisterIndexerListener(context, [&](const mc_indexer_event& event) {
+                samples.emplace_back(event.type, event.payload.updates);
+            });
+        };
+        auto a = observe(first);
+        auto b = observe(second);
+        /* hold dispatch across two bursts separated by a scan boundary. */
+        mc_indexer_event event = MC_INDEXER_EVENT_DEFAULT;
+        for (int i = 1; i <= 1000; ++i) {
+            if (i == 501) {
+                event.type = MC_INDEXER_FINISHED;
+                native->Events.Publish(event);
+                event.type = MC_INDEXER_STARTED;
+                event.payload.updates = 0;
+                native->Events.Publish(event);
+            }
+            event.type = MC_INDEXER_PROGRESS;
+            event.payload.updates = i;
+            native->Events.Publish(event);
+        }
+        const Samples expected {
+            { MC_INDEXER_PROGRESS, 500 },
+            { MC_INDEXER_FINISHED, 500 },
+            { MC_INDEXER_STARTED, 0 },
+            { MC_INDEXER_PROGRESS, 1000 },
+        };
+        return TEST_CHECK(context.Dispatch() == MC_OK) && TEST_CHECK(first.size() == expected.size()) &&
+            TEST_CHECK(first == expected && second == expected);
+    }
+
+    bool checkIndexerAllocation(mc_indexer_event_type failure) {
+        using namespace musik::core;
+        runtime::MessageQueue host;
+        auto options = TestHostOptions(host);
+        options.services = MC_SERVICE_INDEXER;
+        std::vector<mc_result> results;
+        api::Context context(options);
+        auto scanner = context.GetDefaultLocalLibrary();
+        auto* native = scanner.Get()->instance->Service()->Indexer();
+        std::promise<void> attempted;
+        auto observer = native->Events.Subscribe([&](const mc_indexer_event& event) {
+            if (event.type == failure) {
+                attempted.set_value();
+                throw std::bad_alloc();
+            }
+        });
+        if (!TEST_CHECK(scanner.ScheduleScan(context, MC_INDEXER_SCAN_ALL,
+                [&](mc_result result, std::string_view) { results.push_back(result); }) != 0))
+        {
+            return false;
+        }
+        attempted.get_future().wait();
+        return TEST_CHECK(failure == MC_INDEXER_PROGRESS) && TEST_CHECK(AwaitTestHost(host, [&] {
+            return context.Dispatch() == MC_OK && !results.empty();
+        })) && TEST_CHECK(results.size() == 1 && results.front() == MC_OK);
+    }
+
     /* exercise cancellation admission, queue ordering, terminal state, reuse, and shutdown. */
     bool checkIndexerCancel() {
         using namespace musik::core;
@@ -473,23 +542,6 @@ namespace runtime_tests {
         api::Context context(options);
         auto scanner = context.GetDefaultLocalLibrary();
         auto* native = scanner.Get()->instance->Service()->Indexer();
-        ScanGate gate;
-        std::atomic<bool> idleAtTerminal { true };
-        auto observe = native->Events.Subscribe([&](const mc_indexer_event& event) {
-            if (event.type == MC_INDEXER_STARTED) {
-                gate.Started();
-            }
-            else if (event.type == MC_INDEXER_CANCELLED && native->GetState() != Indexer::StateIdle) {
-                idleAtTerminal = false;
-            }
-        });
-        /* release a blocked worker before subscription/context destruction on every assertion failure. */
-        struct ReleaseGate {
-            /* unwind failed assertions without stranding a subscribed scan worker. */
-            ~ReleaseGate() { this->gate.Release(true); }
-
-            ScanGate& gate;
-        } release { gate };
         struct Events {
             unsigned started = 0;
             unsigned finished = 0;
@@ -507,6 +559,23 @@ namespace runtime_tests {
                 ++events.cancelled;
             }
         });
+        ScanGate gate;
+        std::atomic<bool> idleAtTerminal { true };
+        auto observe = native->Events.Subscribe([&](const mc_indexer_event& event) {
+            if (event.type == MC_INDEXER_STARTED) {
+                gate.Started();
+            }
+            else if (event.type == MC_INDEXER_CANCELLED && native->GetState() != Indexer::StateIdle) {
+                idleAtTerminal = false;
+            }
+        });
+        /* release a blocked worker before subscription/context destruction on every assertion failure. */
+        struct ReleaseGate {
+            /* unwind failed assertions without stranding a subscribed scan worker. */
+            ~ReleaseGate() { this->gate.Release(true); }
+
+            ScanGate& gate;
+        } release { gate };
         /* pump managed dispatch from real wakeups while enforcing the shared bounded deadline. */
         const auto await = [&](auto ready) {
             return AwaitTestHost(host, [&] {
@@ -577,6 +646,7 @@ namespace runtime_tests {
         }
         gate.Release();
         return TEST_CHECK(context.Shutdown() == MC_OK) && TEST_CHECK(scanner.CancelScan(context) == MC_ERROR_BUSY) &&
+            TEST_CHECK(events.started == 4 && events.finished == 2 && events.cancelled == 2) &&
             TEST_CHECK(results.size() == 5) &&
             TEST_CHECK(results.back() == MC_ERROR_CANCELLED || results.back() == MC_ERROR_OUTCOME_UNKNOWN);
     }

@@ -870,8 +870,10 @@ Identical pending scans can share work. Every accepted request still completes
 once. `MC_INDEXER_FINISHED` means success and `MC_INDEXER_FAILED` includes a
 result code. Previously committed batches survive cancellation or failure.
 
-Progress events may be coalesced. State transitions and terminal outcomes may
-not be dropped.
+Each listener can receive the latest pending progress sample for a scan.
+If memory runs out, the indexer can skip progress. Losing a start or terminal
+event during normal operation is fatal. Shutdown discards queued activity and
+stops listener delivery. Each accepted request still gets its completion.
 
 `mc_library_indexer_cancel()` cooperatively cancels the active local scan and drops scans
 queued before the call. It is idempotent when idle and leaves the indexer

@@ -83,7 +83,6 @@ namespace musik { namespace core { namespace ffi {
         mc_library_kind kind = MC_LIBRARY_NONE;
         mc_library_connection_state state = MC_LIBRARY_DISCONNECTED;
         mc_library_connection_error error = MC_LIBRARY_CONNECTION_OK;
-        bool configured = false;
         std::string endpoint;
         std::string serverVersion;
     };
@@ -97,8 +96,8 @@ namespace musik { namespace core { namespace ffi {
     existing results retain this instance when the app selects another library. */
     library::Library::Shared CreateLibrary(const std::shared_ptr<LibraryService>& library);
 
-    /* read the selected library's current connection and configuration status. */
-    LibraryStatus CaptureLibraryStatus(const std::shared_ptr<LibraryService>& library, bool configured);
+    /* read the selected library's current connection status. */
+    LibraryStatus CaptureLibraryStatus(const std::shared_ptr<LibraryService>& library);
 
     mc_result OpenWritableLibrary(mc_context& context, const char* directory, mc_library** out);
 

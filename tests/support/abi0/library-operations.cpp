@@ -16,9 +16,7 @@ namespace musik { namespace core {
     void Indexer::Cancel() { std::abort(); }
 } }
 
-musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(
-    const LibraryService::Shared&, bool)
-{
+musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(const LibraryService::Shared&) {
     musik::contract::Assert(false, "the ABI test runtime has no remote services");
     return {};
 }

@@ -53,13 +53,10 @@ mc_result musik::core::ffi::OpenLibraryHandle(const LibraryService::Shared& libr
     });
 }
 
-musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(
-    const LibraryService::Shared& selected, bool configured)
-{
+musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(const LibraryService::Shared& selected) {
     LibraryStatus status;
     using ConnectionState = LibraryService::ConnectionState;
     status.kind = selected->GetType() == LibraryService::Type::Local ? MC_LIBRARY_LOCAL : MC_LIBRARY_REMOTE;
-    status.configured = configured;
     switch (selected->GetConnectionState()) {
         case ConnectionState::Disconnected:
             status.state = MC_LIBRARY_DISCONNECTED;

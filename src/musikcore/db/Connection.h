@@ -62,12 +62,14 @@ namespace musik { namespace core { namespace db {
             Connection() noexcept;
             ~Connection();
 
-            enum OpenOption : unsigned int { ReadOnly = 1U };
+            enum OpenOption : unsigned int { ReadOnly = 1U, NoWait = 2U };
+            static constexpr int DefaultBusyTimeoutMs = 10000;
 
             /* defaults to read-write/create; ReadOnly opens an existing database. */
             int Open(const std::string &database, unsigned int options = 0, unsigned int cache = 0);
             int Close() noexcept;
             int Execute(const char* sql);
+            bool IsBusy() const noexcept;
 
             /* Snapshot across a batch of statements, including concurrent workers. */
             uint64_t ErrorCount() const noexcept { return this->errors.load(std::memory_order_relaxed); }
@@ -82,7 +84,6 @@ namespace musik { namespace core { namespace db {
             void Checkpoint() noexcept;
 
         private:
-            void Initialize(unsigned int cache);
             int PrepareStatement(const char* sql, sqlite3_stmt** stmt);
             int StepStatement(sqlite3_stmt *stmt) noexcept;
             int RecordResult(int result) noexcept;
