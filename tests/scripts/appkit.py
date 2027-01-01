@@ -176,3 +176,11 @@ with tempfile.TemporaryDirectory(prefix='musikcube-appkit-') as root:
         restored = json.loads(shared.read_text())
         if daemon not in restored['servers'] or daemon['id'] not in restored['tabs']:
             raise RuntimeError('Editing shared connections dropped the egui local daemon')
+
+        # Both local libraries use the same music directory. Only the new tab should scan it.
+        directory = next((settings / 'libraries').glob('*/musik.db')).parent
+        restored['locals'] = [dict(id=78, name='Concerts', directory=str(directory))]
+        restored.update(tabs=[0, 78], selected=0)
+        shared.write_text(json.dumps(restored))
+        shutil.copyfile(music / '001.wav', music / '150.wav')
+        subprocess.run([str(executable), '--restore-scans'], env=env, check=True, timeout=10)

@@ -12,8 +12,10 @@ namespace {
 - (void)restoreLibraryTabs {
     remoteTabs = [NSMutableArray array];
     hiddenRemotes = [NSMutableArray array];
-    const auto selected = appkit::SavedLibraries().selected;
-    if (musik::cube::daemon::Enabled(api::Settings(MC_SETTINGS_APPLICATION))) {
+    const auto &saved = appkit::SavedLibraries();
+    const auto selected = saved.selected;
+    const bool useDaemon = musik::cube::daemon::Enabled(api::Settings(MC_SETTINGS_APPLICATION));
+    if (useDaemon) {
         [self startLocalDaemon];
     }
 
@@ -26,10 +28,23 @@ namespace {
             [self openConnection:connection selection:selection];
         }
     }
-    if (selected != musik::cube::DefaultLocalLibrary && appkit::SavedLibraries().IsLocal(selected)) {
+    if (selected != musik::cube::DefaultLocalLibrary && saved.IsLocal(selected)) {
         [self openLocal:selected];
     }
     [self updateLocalTabs];
+
+    auto scan = [&](musik::cube::LibraryId id, const mc_local_library_options &options) {
+        auto tab = localTabs.find(id);
+        if (options.scan_on_startup && saved.IsOpen(id) && tab != localTabs.end()) {
+            [self report:tab->second.origin.ScheduleScan(*core, MC_INDEXER_SCAN_ALL)];
+        }
+    };
+    if (!useDaemon) {
+        scan(musik::cube::DefaultLocalLibrary, saved.defaultLocal);
+    }
+    for (const auto &local : saved.locals) {
+        scan(local.id, local.options);
+    }
 }
 
 - (void)showConnectionMessage:(NSString *)title detail:(NSString *)detail {
@@ -202,7 +217,7 @@ namespace {
 }
 
 - (api::Library)openLocalSource:(const musik::cube::SavedLocalLibrary &)saved {
-    auto origin = api::Library::OpenLocal(*core, saved.directory, api::LibraryAccess::ReadWrite);
+    auto origin = saved.Open(*core);
     for (const auto &[identity, tab] : localTabs) {
         if (identity != saved.id && tab.origin.SameLibrary(origin)) {
             throw api::Error(MC_ERROR_INVALID_ARGUMENT);

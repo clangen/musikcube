@@ -44,7 +44,6 @@ namespace settings {
             integer("IndexerThreadCount", translate(L"indexer_threads", "Scanner threads"), threads, 1, 32),
             integer("IndexerTransactionInterval", translate(L"indexer_interval", "Files per database update"), 300, 1,
                 1024),
-            toggle("RemoveMissingFiles", translate(L"remove_missing", "Remove missing files from the library"), true),
             toggle("IndexerLogEnabled", translate(L"indexer_log", "Write a scan log"), false),
             secret("AuddioApiToken", translate(L"audd_token", "AudD API token for lyrics")),
         };

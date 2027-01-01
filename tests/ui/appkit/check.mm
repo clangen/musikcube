@@ -188,7 +188,7 @@ static void checkAdvancedSettings(Browser *app) {
     check(field(@"CrossfadeDurationMs").intValue == 1500 &&
               field(@"PlaybackTrackQueryTimeoutMs").intValue == 30000 &&
               field(@"IndexerThreadCount").intValue == 4 &&
-              field(@"IndexerTransactionInterval").intValue == 300 && box(@"RemoveMissingFiles").state &&
+              field(@"IndexerTransactionInterval").intValue == 300 &&
               !box(@"IndexerLogEnabled").state,
           "the advanced fields use the playback and scanner defaults");
     check([field(@"AuddioApiToken") isKindOfClass:NSSecureTextField.class], "the lyrics token is masked");
@@ -2528,7 +2528,12 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
             "local library sheet opens over the browser");
     };
     open();
+    auto scan = [&] { return (NSButton *)field(@"scanOnStartup"); };
+    auto cleanup = [&] { return (NSButton *)field(@"removeMissingFiles"); };
     check(!findControl(editor().contentView, @"name"), "there is no separate name field");
+    check(scan().state && cleanup().state, "both scan options default to enabled");
+    [scan() performClick:nil];
+    [cleanup() performClick:nil];
     check(list().numberOfRows == 1 && !field(@"remove").enabled && !nameField().editable &&
         ![[list() viewAtColumn:0 row:0 makeIfNecessary:YES] isEnabled], "default local library is permanent");
     NSURL *url = [NSURL fileURLWithPath:Text(fixture) isDirectory:YES];
@@ -2539,6 +2544,7 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
         "the last music folder can be removed without removing the default library");
     press(@"new");
     check(!field(@"apply").enabled, "new libraries require a name");
+    check(scan().state && cleanup().state, "new libraries have independent scan defaults");
     rename(@"LOCAL");
     check(!field(@"apply").enabled && showsEntireMessage((NSTextField *)field(@"message")),
         "duplicate names are rejected and the error is readable");
@@ -2548,6 +2554,8 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
     check(appkit::SavedLibraries().locals.empty(), "cancel does not save a new local library");
 
     open();
+    check(scan().state && cleanup().state, "Cancel discards changes to both scan options");
+    [scan() performClick:nil];
     press(@"new");
     NSString *title = @"Recordings from the very long concert tour";
     rename(title);
@@ -2564,6 +2572,7 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
     sendKey(editor(), @"\e", 0, kVK_Escape);
     check(editor() && !nameField().currentEditor && [nameField().stringValue isEqual:title],
         "Escape restores the previous name and keeps the sheet open");
+    [cleanup() performClick:nil];
     auto *sheet = editor();
     auto *paths = (NSTableView *)field(@"paths");
     check([NSApp sendAction:@selector(addPaths:) to:sheet from:@[ url, url ]] && paths.numberOfRows == 1,
@@ -2584,6 +2593,9 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
         "Apply lines up with the music folders pane when there is no message");
     auto *expanded = (NSButton *)field(@"addPath");
     expanded.title = @"Add several music directories at once…";
+    ((NSButton *)field(@"open")).title = @"Open an existing library…";
+    scan().title = @"Scan this library every time the app starts";
+    cleanup().title = @"Remove files that are no longer available from this music library";
     NSString *detail = [@"An expanded message must leave room for the action buttons. "
         stringByAppendingString:@"A second sentence should wrap onto another line without clipping."];
     check([NSApp sendAction:@selector(showMessage:) to:sheet from:detail], "show a long validation message");
@@ -2594,7 +2606,10 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
         NSMaxX(frame(field(@"message"))) <= NSMinX(frame(field(@"cancel"))) &&
         std::abs(NSMaxX(frame(field(@"apply"))) - NSMaxX(frame(paths.enclosingScrollView))) <= 1 &&
         showsEntireMessage((NSTextField *)field(@"message")), "expanded messages and folder actions fit together");
-    for (NSString *key in @[ @"addPath", @"removePath", @"new", @"remove", @"apply" ]) {
+    check(NSWidth(scan().frame) >= scan().intrinsicContentSize.width &&
+        NSWidth(cleanup().frame) >= cleanup().intrinsicContentSize.width &&
+        NSMaxX(frame(scan())) < NSMinX(frame(cleanup())), "expanded scan options fit without overlapping");
+    for (NSString *key in @[ @"addPath", @"removePath", @"new", @"open", @"remove", @"apply" ]) {
         NSControl *button = field(key);
         check(NSContainsRect(sheet.contentView.bounds, [button convertRect:button.bounds toView:nil]),
             "local library controls fit the sheet with a long name");
@@ -2616,9 +2631,13 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
     auto saved = musik::cube::LibrarySettings::Read();
     check(saved.selected == app->activeLocal && saved.locals.size() == 1 && saved.IsOpen(saved.locals[0].id) &&
         saved.remotes.size() == 1, "save mixed libraries and the selected local tab together");
+    check(!saved.defaultLocal.scan_on_startup && saved.defaultLocal.remove_missing_files &&
+        saved.locals[0].options.scan_on_startup && !saved.locals[0].options.remove_missing_files,
+        "the named library's settings do not affect the default library");
 
     open();
-    check(list().selectedRow == 1, "the sheet opens to the selected local library");
+    check(list().selectedRow == 1 && scan().state && !cleanup().state,
+        "the sheet opens with the selected library's scan options");
     for (int i = 0; i < 2; ++i) {
         [(NSButton *)[list() viewAtColumn:0 row:1 makeIfNecessary:YES] performClick:nil];
     }
@@ -2666,19 +2685,52 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
     });
     check(!appkit::SavedLibraries().IsOpen(saved.locals[0].id) && app->library->IndexerPaths(*app->core).empty(),
         "the hidden library remains editable and Local still has no music folders");
-    open();
-    [list() selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
-    check(((NSTableView *)field(@"paths")).numberOfRows == 1, "hidden library retains its folder");
-    press(@"remove");
-    check(editor().attachedSheet != nil, "forgetting a library asks for confirmation");
-    [editor() endSheet:editor().attachedSheet returnCode:NSAlertFirstButtonReturn];
-    waitFor(app, "remove just the named library", ^bool {
-        return ((NSTableView *)findControl(app->window.attachedSheet.contentView, @"localLibraries")).numberOfRows == 1;
-    });
-    finish(@"apply");
+    auto forget = [&] {
+        open();
+        [list() selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+        check(((NSTableView *)field(@"paths")).numberOfRows == 1, "hidden library retains its folder");
+        press(@"remove");
+        check(editor().attachedSheet != nil, "forgetting a library asks for confirmation");
+        [editor() endSheet:editor().attachedSheet returnCode:NSAlertFirstButtonReturn];
+        waitFor(app, "remove just the named library", ^bool {
+            return ((NSTableView *)findControl(app->window.attachedSheet.contentView, @"localLibraries")).numberOfRows == 1;
+        });
+        finish(@"apply");
+    };
+    forget();
     NSString *file = [Text(saved.locals.front().directory) stringByAppendingPathComponent:@"musik.db"];
     check(appkit::SavedLibraries().locals.empty() && [NSFileManager.defaultManager fileExistsAtPath:file],
         "forgetting the library preserves the database");
+
+    open();
+    auto choose = [&](NSURL *directory) {
+        check([NSApp sendAction:@selector(addLibraryAtURL:) to:editor() from:directory], "choose library directory");
+    };
+    choose(url);
+    check(list().numberOfRows == 1 && [field(@"message").stringValue containsString:@"musik.db"],
+        "a missing database is rejected without creating a library");
+    NSURL *existing = [NSURL fileURLWithPath:file.stringByDeletingLastPathComponent isDirectory:YES];
+    choose(existing);
+    check(!field(@"addPath").enabled && scan().enabled && cleanup().enabled,
+        "pending libraries have editable scan options before their music folders can be loaded");
+    rename(@"Reopened");
+    choose([existing URLByAppendingPathComponent:@"."]);
+    check(list().numberOfRows == 2 && [field(@"message").stringValue containsString:@"already"],
+        "an alias of a pending library cannot be added twice");
+    [(NSButton *)[list() viewAtColumn:0 row:1 makeIfNecessary:YES] performClick:nil];
+    press(@"apply");
+    check(editor().attachedSheet && appkit::SavedLibraries().locals.empty(), "even a hidden library needs confirmation");
+    [editor() endSheet:editor().attachedSheet returnCode:NSAlertSecondButtonReturn];
+    waitFor(app, "decline the upgrade", ^bool { return !editor().attachedSheet; });
+    check(editor() && appkit::SavedLibraries().locals.empty(), "declining keeps the edit unsaved");
+    press(@"apply");
+    [editor() endSheet:editor().attachedSheet returnCode:NSAlertFirstButtonReturn];
+    waitFor(app, "reopen in place", ^bool { return !editor(); });
+    const auto &reopened = appkit::SavedLibraries().locals;
+    check(reopened.size() == 1 && reopened.front().name == "Reopened" &&
+        reopened.front().directory == saved.locals.front().directory &&
+        !appkit::SavedLibraries().IsOpen(reopened.front().id), "reuse the original database under its new name");
+    forget();
 }
 
 static void checkConnections(TestBrowser *test, bool interactive) {
@@ -3341,6 +3393,21 @@ static void checkTerminalArguments() {
         [app applicationDidFinishLaunching:[NSNotification
                                                notificationWithName:NSApplicationDidFinishLaunchingNotification
                                                              object:application]];
+        if (std::string_view(fixture) == "--restore-scans") {
+            check(!app->activeLocal && libraryTabs(app).segmentCount == 2, "restore both local tabs");
+            libraryTabs(app).selectedSegment = 1;
+            [app chooseLibrary:libraryTabs(app)];
+            waitFor(app, "the background library scans the new track on startup", ^bool {
+                return app->activeLocal && app->tracks.numberOfRows == 151;
+            });
+            [app defaultLocalLibrary:NSApp.mainMenu];
+            waitFor(app, "the default library opted out of the startup scan", ^bool {
+                return !app->activeLocal && app->tracks.numberOfRows == 150;
+            });
+            [app applicationWillTerminate:[NSNotification notificationWithName:NSApplicationWillTerminateNotification
+                                                                        object:application]];
+            return 0;
+        }
         const bool enableDaemon = std::string_view(fixture) == "--enable-daemon";
         if (enableDaemon || std::string_view(fixture) == "--restore-daemon") {
             NSMenu *menu = [app settingsMenu];

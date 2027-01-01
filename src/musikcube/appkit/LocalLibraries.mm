@@ -13,6 +13,10 @@ namespace {
 
     using Paths = std::vector<std::string>;
     using MusicPaths = std::map<LibraryId, Paths>;
+
+    bool pendingOpen(const musik::cube::SavedLocalLibrary &local) {
+        return !local.IsNew() && !appkit::SavedLibraries().IsLocal(local.id);
+    }
 }
 
 @interface Browser (LocalLibraryEdits)
@@ -31,7 +35,7 @@ namespace {
     std::map<LibraryId, LocalTab> opened;
     for (const auto &local : settings.locals) {
         const bool opening = settings.IsOpen(local.id) && !appkit::SavedLibraries().IsOpen(local.id);
-        if (!localTabs.count(local.id) && (opening || changes.count(local.id))) {
+        if (!localTabs.count(local.id) && (opening || pendingOpen(local) || changes.count(local.id))) {
             try {
                 auto origin = [self openLocalSource:local];
                 for (const auto &[identity, tab] : opened) {
@@ -42,7 +46,10 @@ namespace {
                 opened.emplace(local.id, LocalTab { std::move(origin), {} });
             }
             catch (const api::Error &error) {
-                return [NSString stringWithFormat:@"%@ · %@", Text(local.name), Text(error.what())];
+                NSString *reason = error.Result() == MC_ERROR_INVALID_ARGUMENT
+                    ? @"This library is already open or has an invalid database."
+                    : Text(error.what());
+                return [NSString stringWithFormat:@"Could not open “%@”. %@", Text(local.name), reason];
             }
         }
     }
@@ -104,6 +111,7 @@ namespace {
     NSTextField *message;
     NSString *originalName;
     NSButton *remove, *addPath, *removePath, *apply;
+    NSButton *scanOnStartup, *removeMissingFiles;
 }
 - (instancetype)initWithBrowser:(Browser *)owner selected:(LibraryId)selected daemon:(BOOL)enabled;
 @end
@@ -129,8 +137,9 @@ namespace {
         return button;
     };
     NSButton *add = action(@"new", @"New", @selector(addLibrary:));
+    NSButton *open = action(@"open", @"Open…", @selector(chooseLibraryDirectory:));
     remove = action(@"remove", @"Remove…", @selector(removeLibrary:));
-    NSStackView *actions = [NSStackView stackViewWithViews:@[ add, remove ]];
+    NSStackView *actions = [NSStackView stackViewWithViews:@[ add, open, remove ]];
     libraries = [LocalLibraryTable new];
     appkit::ConfigureLibraryTabList(libraries, @"localLibraries", @"Open library tabs");
     NSScrollView *list = appkit::LibraryListPane(libraries, libraryPaneWidth, visibleRows);
@@ -143,13 +152,20 @@ namespace {
     NSStackView *buttons = [NSStackView stackViewWithViews:@[ addPath, removePath ]];
     NSScrollView *roots = appkit::LibraryListPane(pathList, pathPaneWidth, visibleRows);
 
+    scanOnStartup = [NSButton checkboxWithTitle:@"Scan on startup" target:self action:@selector(changeScanOptions:)];
+    scanOnStartup.identifier = @"scanOnStartup";
+    removeMissingFiles = [NSButton checkboxWithTitle:@"Remove missing files from the library"
+                                              target:self action:@selector(changeScanOptions:)];
+    removeMissingFiles.identifier = @"removeMissingFiles";
+
     NSTextField *heading = [NSTextField labelWithString:self.title];
     heading.font = [NSFont boldSystemFontOfSize:15];
     NSGridView *editor = [NSGridView gridViewWithViews:@[
         @[ heading, NSGridCell.emptyContentView ],
         @[ SettingsLabel(libraries.accessibilityLabel), SettingsLabel(pathList.accessibilityLabel) ],
         @[ list, roots ],
-        @[ actions, buttons ]
+        @[ actions, buttons ],
+        @[ scanOnStartup, removeMissingFiles ]
     ]];
     editor.xPlacement = NSGridCellPlacementLeading;
     editor.yPlacement = NSGridCellPlacementCenter;
@@ -264,8 +280,23 @@ namespace {
         [names addObject:title];
     }
     apply.enabled = YES;
-    [self showMessage:daemon && ![self identity] ? @"The local daemon manages these folders." : nil];
+    NSString *hint = daemon && ![self identity] ? @"The local daemon manages these folders." : nil;
+    if (libraries.selectedRow > 0 && pendingOpen(draft.locals[libraries.selectedRow - 1])) {
+        hint = @"Apply to open this library in place and load its music folders.";
+    }
+    [self showMessage:hint];
     message.textColor = NSColor.secondaryLabelColor;
+}
+
+- (mc_local_library_options &)scanOptions {
+    const auto row = libraries.selectedRow;
+    return row > 0 ? draft.locals[row - 1].options : draft.defaultLocal;
+}
+
+- (void)changeScanOptions:(id)sender {
+    auto &options = [self scanOptions];
+    options.scan_on_startup = scanOnStartup.state == NSControlStateValueOn;
+    options.remove_missing_files = removeMissingFiles.state == NSControlStateValueOn;
 }
 
 - (void)showLibrary {
@@ -275,8 +306,11 @@ namespace {
     }
     const auto identity = [self identity];
     remove.enabled = row > 0;
+    const auto &options = [self scanOptions];
+    scanOnStartup.state = options.scan_on_startup;
+    removeMissingFiles.state = options.remove_missing_files;
     [self validateNames];
-    addPath.enabled = identity || !daemon;
+    addPath.enabled = row ? !pendingOpen(draft.locals[row - 1]) : !daemon;
     if (addPath.enabled && !paths.count(identity)) {
         try {
             paths.emplace(identity, [browser pathsForLibrary:identity]);
@@ -362,12 +396,15 @@ namespace {
     return YES;
 }
 
-- (void)addLibrary:(id)sender {
+- (void)addLibraryAtURL:(NSURL *)url {
     [self makeFirstResponder:libraries];
     try {
-        auto local = draft.NewLocal("");
-        /* creating the database is deferred until Apply. */
-        paths.emplace(local.id, Paths {});
+        auto local = url
+            ? draft.ExistingLocal(url.lastPathComponent.UTF8String, url.fileSystemRepresentation)
+            : draft.NewLocal("");
+        if (local.IsNew()) {
+            paths.emplace(local.id, Paths {});
+        }
         draft.SetOpen(local.id, true);
         draft.locals.push_back(std::move(local));
         [libraries reloadData];
@@ -375,8 +412,29 @@ namespace {
         [libraries renameSelectedLibrary];
     }
     catch (const api::Error &error) {
-        [self showMessage:Text(error.what())];
+        if (url && error.Result() == MC_ERROR_INVALID_ARGUMENT) {
+            [self showMessage:@"This library is already in the list."];
+        }
+        else {
+            [self showMessage:url ? @"Choose a directory containing a readable musik.db." : Text(error.what())];
+        }
     }
+}
+
+- (void)addLibrary:(id)sender {
+    [self addLibraryAtURL:nil];
+}
+
+- (void)chooseLibraryDirectory:(id)sender {
+    NSOpenPanel *panel = NSOpenPanel.openPanel;
+    panel.canChooseFiles = NO;
+    panel.canChooseDirectories = YES;
+    panel.message = @"Choose the library directory containing musik.db.";
+    [panel beginSheetModalForWindow:self completionHandler:^(NSModalResponse result) {
+        if (result == NSModalResponseOK) {
+            [self addLibraryAtURL:panel.URL];
+        }
+    }];
 }
 
 - (void)removeLibrary:(id)sender {
@@ -447,9 +505,29 @@ namespace {
     if (!apply.enabled) {
         return;
     }
+    NSMutableArray *files = [NSMutableArray array];
     for (auto &local : draft.locals) {
         local.name = appkit::TrimLibraryField(Text(local.name)).UTF8String;
+        if (pendingOpen(local)) {
+            [files addObject:[Text(local.directory) stringByAppendingPathComponent:@"musik.db"]];
+        }
     }
+    if (!files.count) {
+        [self saveChanges];
+        return;
+    }
+    NSAlert *alert = [NSAlert new];
+    alert.alertStyle = NSAlertStyleWarning;
+    alert.messageText = files.count == 1 ? @"Open this library in place?" : @"Open these libraries in place?";
+    alert.informativeText = [NSString stringWithFormat:
+        @"musikcube may permanently upgrade the database, preventing older versions from opening it. "
+        @"Back up your data before continuing.\n\n%@", [files componentsJoinedByString:@"\n"]];
+    Confirm(self, alert, @"Open in Place", ^{
+        [self saveChanges];
+    });
+}
+
+- (void)saveChanges {
     NSString *error = [browser saveLocalLibraries:draft paths:paths];
     if (error) {
         [self showMessage:error];
