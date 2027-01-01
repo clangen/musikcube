@@ -174,7 +174,14 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     )
     configure_appkit_player(appkit-check)
     target_link_libraries(appkit-check PRIVATE appkit-test-identity)
-    add_dependencies(appkit-check smart-rules-test)
+    add_executable(appkit-refresh-test EXCLUDE_FROM_ALL
+        "${root}/tests/unit/musikcube/appkit/data-refresh.cpp"
+    )
+    target_compile_features(appkit-refresh-test PRIVATE cxx_std_17)
+    target_include_directories(appkit-refresh-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME appkit.data_refresh COMMAND appkit-refresh-test)
+    set_tests_properties(appkit.data_refresh PROPERTIES LABELS "unit;appkit")
+    add_dependencies(appkit-check smart-rules-test appkit-refresh-test)
 
     set_target_properties(appkit-check PROPERTIES BUILD_RPATH "${runtime};${runtime}/lib")
     target_compile_definitions(appkit-check PRIVATE APPKIT_TEST)

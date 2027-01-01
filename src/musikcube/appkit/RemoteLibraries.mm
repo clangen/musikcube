@@ -704,7 +704,7 @@ static NSDictionary *connectionWithID(NSArray<NSDictionary *> *remotes, NSString
         pendingRemote = nil;
         status.stringValue = @"";
     }
-    [self reloadQueueMetadata];
+    [self reloadQueueMetadataForTab:tab];
     return YES;
 }
 
@@ -773,7 +773,7 @@ static NSDictionary *connectionWithID(NSArray<NSDictionary *> *remotes, NSString
 - (void)connectionFailed:(RemoteTab *)tab message:(NSString *)message {
     tab->connecting = NO;
     tab->failure = message;
-    [self reloadQueueMetadata];
+    [self reloadQueueMetadataForTab:tab];
     if (pendingRemote == tab) {
         pendingRemote = nil;
         [self presentError:[NSString stringWithFormat:@"%@ · %@", tab.title, message]];
@@ -796,7 +796,7 @@ static NSDictionary *connectionWithID(NSArray<NSDictionary *> *remotes, NSString
     } else {
         [self syncTabs];
     }
-    [self reloadQueueMetadata];
+    [self reloadQueueMetadataForTab:tab];
 }
 
 - (void)openConnection:(NSDictionary *)connection selection:(TabSelection)selection {

@@ -104,7 +104,10 @@ with tempfile.TemporaryDirectory(prefix='musikcube-appkit-') as root:
     for name in ('musikcube-projectm', 'projectM'):
         (plugins / name).symlink_to(built.parent / 'musikcore' / 'plugins' / name)
     if sys.argv[2:] == ['--scan-batches']:
-        for i in range(3):
+        info = b'INFO' + chunk(b'INAM', b'Retagged\0')
+        wav = b'WAVE' + chunk(b'fmt ', fmt) + chunk(b'LIST', info) + chunk(b'data', tone)
+        (Path(root) / 'replacement.wav').write_bytes(chunk(b'RIFF', wav))
+        for i in range(4):
             batch = Path(root) / f'batch{i}'
             batch.mkdir()
             # each small batch adds a distinct genre, artist and album.

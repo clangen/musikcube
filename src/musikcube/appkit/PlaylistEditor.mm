@@ -235,7 +235,7 @@
     playlist = identity;
     showingQueue = false;
     manualSort = nil;
-    [self refreshSidebar];
+    [self refreshPlaylists];
     [self refresh];
 }
 - (void)saveFixedCopy:(id)sender {
@@ -282,7 +282,8 @@
                                       }
                                   });
         } catch (const api::Error &error) {
-            [self writeFinished:error.Result()];
+            editing = NO;
+            [self report:error.Result()];
         }
     });
 }
@@ -323,7 +324,7 @@
             playlists.push_back({saved, title, owner});
         }
         [self reloadSidebar];
-        [self refreshSidebar];
+        [self refreshPlaylists];
     };
     try {
         if (idBefore) {
@@ -347,7 +348,8 @@
             completion.get());
         completion.release();
     } catch (const api::Error &error) {
-        [self writeFinished:error.Result()];
+        editing = NO;
+        [self report:error.Result()];
     }
 }
 
@@ -415,10 +417,11 @@
                             [self refresh];
                         }
                         [self reloadSidebar];
-                        [self refreshSidebar];
+                        [self refreshPlaylists];
                     });
             } catch (const api::Error &error) {
-                [self writeFinished:error.Result()];
+                editing = NO;
+                [self report:error.Result()];
             }
         }
     });

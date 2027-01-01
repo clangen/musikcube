@@ -3,10 +3,15 @@
 
 @class Browser;
 
+@interface ListTable : NSTableView
+- (NSInteger)selectionAnchor;
+- (void)restoreSelection:(NSIndexSet *)selection lead:(NSInteger)lead anchor:(NSInteger)anchor;
+@end
+
 /* one displayed result keeps its source positions for queue and playlist actions. */
 @interface TrackResults : NSObject
 - (instancetype)initWithContext:(musik::core::api::Context &)context
-                          table:(NSTableView *)tracks
+                          table:(ListTable *)tracks
                          status:(NSTextField *)label
                           owner:(Browser *)browser;
 - (void)clear;
@@ -17,8 +22,9 @@
 - (void)openPlaylist:(int64_t)playlist inLibrary:(const musik::core::api::Library &)library;
 - (void)showQueue:(musik::core::api::TrackList)tracks;
 - (void)sortBy:(NSSortDescriptor *)descriptor;
+- (void)reapplySort:(NSSortDescriptor *)descriptor;
 - (void)updateViewport;
-- (void)reloadMetadata;
+- (void)reloadMetadataWithSort:(NSSortDescriptor *)sort includingTotals:(BOOL)totals;
 - (BOOL)sourceRow:(size_t)index belongsTo:(int32_t)source;
 - (NSInteger)sourceRow:(NSInteger)row;
 - (std::optional<musik::core::api::Track>)trackAtRow:(NSInteger)row;

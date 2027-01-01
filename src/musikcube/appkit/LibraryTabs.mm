@@ -124,7 +124,11 @@ namespace {
         }
     }
     [libraryBar displayTabs:items selected:selected];
-    [self updateTransport];
+    if (dispatching) {
+        pendingRefresh.PlaybackChanged(false);
+    } else {
+        [self updateTransport];
+    }
 
     /* streaming tabs share the local queue even while offline. a disconnected
     controller must show its connection error instead of that queue. */
@@ -234,20 +238,21 @@ namespace {
     }
 
     const bool running = event.type == MC_INDEXER_STARTED || event.type == MC_INDEXER_PROGRESS;
+    if (!running && event.type != MC_INDEXER_FINISHED && event.type != MC_INDEXER_CANCELLED &&
+        event.type != MC_INDEXER_FAILED)
+    {
+        return;
+    }
     if (identity || !daemonTab) {
         NSString *key = identity ? @(identity).stringValue : appkit::defaultLocalTabID;
         [libraryBar setScanCount:running ? @(event.payload.updates) : nil forLibrary:key];
     }
 
     const bool active = !activeRemote && activeLocal == identity && [self canScanLibrary];
-    if (active) {
-        if (event.type == MC_INDEXER_PROGRESS) {
-            [self queueScanRefresh];
-        }
-        else if (!running) {
-            [self refreshSidebar];
-            [self refresh];
-        }
+    if (!running) {
+        pendingRefresh.ScanEnded(active);
+    } else if (active && event.type == MC_INDEXER_PROGRESS) {
+        pendingRefresh.ScanProgress();
     }
 
     if (event.type == MC_INDEXER_FAILED) {
@@ -343,8 +348,8 @@ namespace {
         }
     }
     [self syncTabs];
-    if (showingQueue && [manualSort.key isEqual:@"Library"]) {
-        [rows sortBy:manualSort];
+    if (showingQueue && !playbackRemote && [self playbackMatchesTab] && [manualSort.key isEqual:@"Library"]) {
+        [rows reapplySort:manualSort];
     }
     tracks.needsDisplay = YES;
 }
@@ -443,11 +448,12 @@ namespace {
 }
 
 - (NSMenu *)menuForLibraryTab:(NSInteger)tag {
-    if (auto local = [self localForTag:tag]) {
+    const auto *local = [self localForTag:tag];
+    if (tag == 0 || local) {
         NSMenu *menu = [NSMenu new];
         NSMenuItem *edit = [menu addItemWithTitle:@"Edit Library…" action:@selector(librarySettings:) keyEquivalent:@""];
         edit.target = self;
-        edit.representedObject = @(local->id);
+        edit.representedObject = @(local ? local->id : musik::cube::DefaultLocalLibrary);
         return menu;
     }
     if (tag < 1 || tag > (NSInteger)remoteTabs.count) {

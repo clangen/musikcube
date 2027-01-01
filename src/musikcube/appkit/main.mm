@@ -183,10 +183,32 @@ static void drawPlaceholder(NSString *column, NSInteger index, NSRect frame, NSC
 }
 @end
 
-@interface ListTable : NSTableView
-@end
 @implementation ListTable {
     CategoryHeaderCorner *categoryCorner;
+    std::optional<NSInteger> rangeAnchor;
+    BOOL remapped;
+}
+
+- (void)deselectAll:(id)sender {
+    rangeAnchor.reset();
+    remapped = NO;
+    [super deselectAll:sender];
+}
+
+- (NSInteger)selectionAnchor {
+    return rangeAnchor && [self isRowSelected:*rangeAnchor] ? *rangeAnchor : self.selectedRow;
+}
+
+- (void)restoreSelection:(NSIndexSet *)selection lead:(NSInteger)lead anchor:(NSInteger)anchor {
+    /* AppKit exposes the last selected row but has no setter for the Shift-click anchor. */
+    NSMutableIndexSet *others = [selection mutableCopy];
+    [others removeIndex:lead];
+    if (others.count) {
+        [self selectRowIndexes:others byExtendingSelection:NO];
+    }
+    [self selectRowIndexes:[NSIndexSet indexSetWithIndex:lead] byExtendingSelection:others.count > 0];
+    rangeAnchor = anchor;
+    remapped = YES;
 }
 
 - (NSView *)cornerView {
@@ -274,7 +296,22 @@ static void drawPlaceholder(NSString *column, NSInteger index, NSRect frame, NSC
         }
         return;
     }
+    const bool extend = (event.modifierFlags & NSEventModifierFlagShift) &&
+        !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl));
+    const auto anchor = self.selectionAnchor;
+    if (remapped && extend && row >= 0 && anchor >= 0) {
+        [self.window makeFirstResponder:self];
+        auto range = NSMakeRange(std::min(anchor, row), std::abs(anchor - row) + 1);
+        [self restoreSelection:[NSIndexSet indexSetWithIndexesInRange:range] lead:row anchor:anchor];
+        return;
+    }
+    remapped = NO;
     [super mouseDown:event];
+    if (extend && anchor >= 0) {
+        rangeAnchor = anchor;
+    } else {
+        rangeAnchor.reset();
+    }
 }
 - (void)keyDown:(NSEvent *)event {
     if ([self.enclosingScrollView isKindOfClass:TrackScrollView.class]) {
@@ -295,7 +332,17 @@ static void drawPlaceholder(NSString *column, NSInteger index, NSRect frame, NSC
         }
     }
     if (![(Browser *)self.dataSource handleCategoryKeyInTable:self event:event]) {
+        NSInteger before = self.selectedRow;
+        NSInteger anchor = self.selectionAnchor;
         [super keyDown:event];
+        if (self.selectedRow != before) {
+            if ((event.modifierFlags & NSEventModifierFlagShift) && anchor >= 0) {
+                rangeAnchor = anchor;
+            } else {
+                rangeAnchor.reset();
+                remapped = NO;
+            }
+        }
     }
 }
 @end

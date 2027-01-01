@@ -8,6 +8,7 @@
 
 namespace {
 using appkit::categoryPageSize;
+using appkit::DataRefresh;
 constexpr size_t requestRadius = 4 * categoryPageSize;
 constexpr size_t cacheLeadingMargin = 2 * categoryPageSize;
 constexpr NSTimeInterval searchDelay = 0.14;
@@ -160,7 +161,11 @@ id TrackRow::Value(NSString *column) const {
             Browser *app = host(data);
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (app->core && !app->closing) {
-                    [app report:app->core->Dispatch()];
+                    app->dispatching = true;
+                    auto result = app->core->Dispatch();
+                    app->dispatching = false;
+                    [app applyDataRefresh];
+                    [app report:result];
                 }
             });
         };
@@ -177,15 +182,8 @@ id TrackRow::Value(NSString *column) const {
                 if (host(owner)->closing) {
                     return;
                 }
-                [host(owner) updateTransport];
-                if (notification.type == MC_PLAYBACK_CHANGED_TARGET && host(owner)->showingQueue) {
-                    [host(owner) refreshQueue];
-                }
-                if (notification.type == MC_PLAYBACK_CHANGED_TRACK ||
-                    notification.type == MC_PLAYBACK_CHANGED_TARGET) {
-                    host(owner)->tracks.needsDisplay = YES;
-                    [host(owner) updateArt];
-                }
+                host(owner)->pendingRefresh.PlaybackChanged(notification.type == MC_PLAYBACK_CHANGED_TRACK ||
+                    notification.type == MC_PLAYBACK_CHANGED_TARGET);
             });
         queueListener = playback->RegisterQueueListener([owner](const mc_play_queue_event &) {
             Browser *app = host(owner);
@@ -200,20 +198,17 @@ id TrackRow::Value(NSString *column) const {
                     [app reportQueueError:error.Result()];
                 }
             }
-            if (app->showingQueue) {
-                [app refreshQueue];
-            }
+            app->pendingRefresh.QueueChanged();
         });
         playlistListener = core->RegisterPlaylistListener([owner](const mc_playlist_event& notification) {
             Browser *app = host(owner);
             if (app->closing || notification.type > MC_PLAYLIST_DELETED) {
                 return;
             }
-            [app refreshSidebar];
-            const auto playlistId = notification.payload.playlist_id;
-            if (notification.type == MC_PLAYLIST_CONTENTS_CHANGED && app->playlist &&
-                (!playlistId || playlistId == app->playlist)) {
-                [app refreshTracks];
+            if (notification.type == MC_PLAYLIST_CONTENTS_CHANGED) {
+                app->pendingRefresh.PlaylistContentsChanged(notification.payload.playlist_id);
+            } else {
+                app->pendingRefresh.PlaylistsChanged();
             }
         });
         auto &initial = localTabs.emplace(musik::cube::DefaultLocalLibrary,
@@ -340,7 +335,12 @@ id TrackRow::Value(NSString *column) const {
     [self cancelPlaylistEdit];
     [sidebar resetAnimations];
     searchOrigin.reset();
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refresh) object:nil];
     ++libraryGeneration;
+    ++listVersion;
+    sidebarRead = DataRefresh::Sidebar::None;
+    playlistsPending = false;
+    pendingRefresh.LibraryChanged();
     scanRefresh = ScanRefresh::None;
     library = std::move(selection);
     revealSavedPlaylist = false;
@@ -382,16 +382,16 @@ id TrackRow::Value(NSString *column) const {
         [self clearTracks];
     }
     for (auto &c : categoryStates) {
+        [self clearCategory:c];
         c.selection.clear();
         c.nameFilter.clear();
         [self cancelFilter:c];
     }
     if (!library) {
-        ++listVersion;
         /* an explicitly selected offline tab has no rows or actions from the previous library. */
         dockView.showsCategories = NO;
         for (NSUInteger i = 0; i < panes.count; ++i) {
-            [self resetCategory:i];
+            [panes[i] reloadData];
         }
         [tracks reloadData];
         status.stringValue = @"Library unavailable";
@@ -403,7 +403,89 @@ id TrackRow::Value(NSString *column) const {
         [self refresh];
     }
 }
+- (void)applyDataRefresh {
+    auto batch = std::exchange(pendingRefresh, {});
+    if (closing) {
+        return;
+    }
+
+    using View = DataRefresh::View;
+    auto view = View::Library;
+    if (showingQueue) {
+        /* an offline controller tab cannot display the shared local queue. */
+        view = !playbackRemote && [self playbackMatchesTab] ? View::LocalQueue : View::RemoteQueue;
+    } else if (playlist) {
+        /* a newly saved smart playlist can open before its sidebar entry arrives. */
+        view = batch.HasRatingChange() && ![self manualPlaylist] ? View::SmartPlaylist : View::Playlist;
+    } else if (order == MC_TRACK_SEARCH_RATING_ASC || order == MC_TRACK_SEARCH_RATING_DESC) {
+        view = View::RatingOrder;
+    }
+    const auto plan = batch.Resolve(view, playlist);
+    if (plan.transport) {
+        [self updateTransport];
+    }
+    if (plan.artwork) {
+        tracks.needsDisplay = YES;
+        [self updateArt];
+    }
+    if (plan.sidebar == DataRefresh::Sidebar::All) {
+        [self refreshSidebar];
+    } else if (plan.sidebar == DataRefresh::Sidebar::Playlists) {
+        [self refreshPlaylists];
+    }
+
+    if (plan.queue != DataRefresh::Queue::None) {
+        [self refreshQueue:plan.queue];
+    }
+    if (!library || restoringView) {
+        return;
+    }
+    switch (plan.rows) {
+    case DataRefresh::Rows::View:
+        [self refresh];
+        break;
+    case DataRefresh::Rows::Filters:
+        [self applyFilters];
+        break;
+    case DataRefresh::Rows::Tracks:
+        [self refreshTracks];
+        break;
+    case DataRefresh::Rows::Metadata:
+        [rows reloadMetadataWithSort:manualSort includingTotals:NO];
+        break;
+    case DataRefresh::Rows::None:
+        break;
+    }
+    if (plan.progress && [self showingAllTracks]) {
+        scanRefresh = tracks.selectedRow < 0 && plan.rows != DataRefresh::Rows::Tracks
+            ? ScanRefresh::All
+            : ScanRefresh::Categories;
+    }
+    if (scanRefresh != ScanRefresh::None) {
+        [self resumeScanRefresh];
+    }
+}
+
 - (void)refreshSidebar {
+    if (dispatching) {
+        pendingRefresh.SidebarChanged();
+    } else {
+        [self readSidebarIncludingSources:YES];
+    }
+}
+
+- (void)refreshPlaylists {
+    if (dispatching) {
+        pendingRefresh.PlaylistsChanged();
+    } else if (sidebarRead == DataRefresh::Sidebar::All) {
+        /* let the joined read deliver its sources before replacing its playlists. */
+        playlistsPending = true;
+    } else {
+        [self readSidebarIncludingSources:NO];
+    }
+}
+
+- (void)readSidebarIncludingSources:(BOOL)includeSources {
     if (!library || closing) {
         return;
     }
@@ -411,9 +493,12 @@ id TrackRow::Value(NSString *column) const {
     struct SidebarLists {
         std::optional<std::vector<api::SourceEntry>> sources;
         std::optional<std::vector<api::PlaylistEntry>> playlists;
-        int remaining = 2;
+        int remaining;
     };
     auto lists = std::make_shared<SidebarLists>();
+    lists->remaining = includeSources ? 2 : 1;
+    sidebarRead = includeSources ? DataRefresh::Sidebar::All : DataRefresh::Sidebar::Playlists;
+    playlistsPending = false;
     auto scope = activeRemote ? std::nullopt : source;
     auto finish = [self, lists, scope, ticket = ++listVersion](mc_result result) {
         if (closing || ticket != listVersion) {
@@ -423,8 +508,15 @@ id TrackRow::Value(NSString *column) const {
         if (--lists->remaining != 0) {
             return;
         }
+        sidebarRead = DataRefresh::Sidebar::None;
         if (lists->sources) {
             sources = std::move(*lists->sources);
+        }
+        /* a write can arrive in the same dispatch as an older list. that list could
+        otherwise evict the playlist the save callback just opened. */
+        if (std::exchange(playlistsPending, false) || pendingRefresh.HasSidebarChange()) {
+            [self refreshPlaylists];
+            return;
         }
         if (lists->playlists) {
             auto &incoming = *lists->playlists;
@@ -485,16 +577,18 @@ id TrackRow::Value(NSString *column) const {
             revealSavedPlaylist = false;
         }
     };
-    try {
-        library->ListSources(
-            *core, [lists, finish](mc_result r, std::vector<api::SourceEntry> values, std::string_view) {
-                if (r == MC_OK) {
-                    lists->sources = std::move(values);
-                }
-                finish(r);
-            });
-    } catch (const api::Error &error) {
-        finish(error.Result());
+    if (includeSources) {
+        try {
+            library->ListSources(
+                *core, [lists, finish](mc_result r, std::vector<api::SourceEntry> values, std::string_view) {
+                    if (r == MC_OK) {
+                        lists->sources = std::move(values);
+                    }
+                    finish(r);
+                });
+        } catch (const api::Error &error) {
+            finish(error.Result());
+        }
     }
     try {
         [self playlistLibrary].ListPlaylists(
@@ -835,6 +929,10 @@ the keys for every matching value, including those outside the visible page. */
     if ([self resolvingFilters]) {
         return;
     }
+    if (dispatching) {
+        pendingRefresh.FiltersResolved();
+        return;
+    }
     for (NSUInteger i = 0; i < panes.count; ++i) {
         [self resetCategory:i];
     }
@@ -890,23 +988,7 @@ the keys for every matching value, including those outside the visible page. */
     return tracks.selectedRow < 0 && [self showingAllTracks];
 }
 
-- (void)queueScanRefresh {
-    if (![self showingAllTracks]) {
-        return;
-    }
-    /* one dispatch can deliver several commits, including progress followed by completion. */
-    if (scanRefresh == ScanRefresh::None) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self resumeScanRefresh];
-        });
-    }
-    scanRefresh = tracks.selectedRow < 0 ? ScanRefresh::All : ScanRefresh::Categories;
-}
-
 - (void)resumeScanRefresh {
-    if (scanRefresh == ScanRefresh::None) {
-        return;
-    }
     if (![self showingAllTracks]) {
         scanRefresh = ScanRefresh::None;
         return;
@@ -952,8 +1034,7 @@ the keys for every matching value, including those outside the visible page. */
     }
 }
 
-- (void)resetCategory:(NSUInteger)i {
-    auto &c = categoryStates[i];
+- (void)clearCategory:(Category &)c {
     ++c.generation;
     for (auto [offset, request] : c.pending) {
         core->Cancel(request);
@@ -961,6 +1042,10 @@ the keys for every matching value, including those outside the visible page. */
     c.pending.clear();
     c.pages.clear();
     c.count = 0;
+}
+
+- (void)resetCategory:(NSUInteger)i {
+    [self clearCategory:categoryStates[i]];
     panes[i].headerView.needsDisplay = YES;
     [self loadCategory:i offset:0 refreshing:NO];
 }
@@ -1009,7 +1094,6 @@ the keys for every matching value, including those outside the visible page. */
             state.pending.erase(pending);
             if (r != MC_OK || (refreshing && ![self showingAllTracks])) {
                 [self report:r];
-                [self resumeScanRefresh];
                 return;
             }
             state.count = page.total;
@@ -1044,13 +1128,16 @@ the keys for every matching value, including those outside the visible page. */
             }
             [table selectRowIndexes:selected byExtendingSelection:NO];
             suppress = false;
-            [self resumeScanRefresh];
         });
     c.pending.emplace(offset, *request);
 }
 - (void)refresh {
     scanRefresh = ScanRefresh::None;
     if (!core || !library || closing) {
+        return;
+    }
+    if (dispatching) {
+        pendingRefresh.ViewChanged();
         return;
     }
     [tracks tableColumnWithIdentifier:@"Library"].hidden = !showingQueue;
@@ -1111,6 +1198,14 @@ the keys for every matching value, including those outside the visible page. */
     }
 }
 - (void)refreshQueue {
+    if (dispatching) {
+        pendingRefresh.QueueChanged();
+    } else {
+        [self refreshQueue:DataRefresh::Queue::Compare];
+    }
+}
+
+- (void)refreshQueue:(DataRefresh::Queue)work {
     if (!playback || closing) {
         return;
     }
@@ -1118,6 +1213,10 @@ the keys for every matching value, including those outside the visible page. */
         auto next = [self playbackMatchesTab] ? playback->Queue() : std::nullopt;
         if (queue && next && rows.list && next->SameEntries(*queue)) {
             queue = std::move(next);
+            if (work != DataRefresh::Queue::Compare) {
+                [rows reloadMetadataWithSort:manualSort
+                             includingTotals:work == DataRefresh::Queue::MetadataAndTotals];
+            }
             tracks.needsDisplay = YES;
             return;
         }
@@ -1128,18 +1227,15 @@ the keys for every matching value, including those outside the visible page. */
         [self reportQueueError:error.Result()];
     }
 }
-- (void)reloadQueueMetadata {
-    if (showingQueue && !closing) {
-        auto generation = rows.generation;
-        [self refreshQueue];
-        /* a reconnected library can supply new fields without changing queue positions. */
-        if (generation == rows.generation) {
-            [rows reloadMetadata];
-            if (manualSort) {
-                [rows sortBy:manualSort];
-            }
-            tracks.needsDisplay = YES;
-        }
+- (void)reloadQueueMetadataForTab:(RemoteTab *)tab {
+    /* a local queue can mix libraries. a server queue belongs to its controller alone. */
+    if (playbackRemote && playbackRemote != tab) {
+        return;
+    }
+    if (dispatching) {
+        pendingRefresh.QueueMetadataChanged();
+    } else if (showingQueue) {
+        [self refreshQueue:DataRefresh::Queue::Metadata];
     }
 }
 - (QueueOrigin)queueOrigin:(size_t)index {
@@ -1186,15 +1282,16 @@ the keys for every matching value, including those outside the visible page. */
     } else {
         [self restoreSelection];
     }
-    [self resumeScanRefresh];
 }
-- (void)trackOrderChanged {
+- (void)trackOrderChangedPreservingSelection:(BOOL)preserve {
     if (!draggedPlaylist && dragCategory < 0) {
         internalDrag = NO;
     }
     [tracks reloadData];
     [rows updateViewport];
-    [self restoreSelection];
+    if (!preserve) {
+        [self restoreSelection];
+    }
 }
 - (BOOL)isPlayingRow:(NSInteger)row inTable:(NSTableView *)table {
     if (!activeTrack || row < 0) {

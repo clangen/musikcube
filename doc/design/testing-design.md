@@ -990,6 +990,14 @@ the main run loop before it sleeps, including after timer callbacks. The egui
 desktop driver wakes on repaint requests and honors the app's scheduled frames.
 WinAPI control tests dispatch Windows messages while animations run.
 
+In the standalone AppKit test build, `appkit.data_refresh` checks how one SDK
+dispatch combines changes for the current view. The native driver counts
+sidebar and track reads at that boundary. `appkit.scan` holds the terminal
+scan event to distinguish intermediate results from the final read. It also
+rebuilds a background library with changed WAV tags and duration, then checks
+both pages of a queue containing duplicate tracks. Rating edits exercise
+playlist membership, sorted rows, keyboard focus and the Shift-click anchor.
+
 The native PCM capture fixture can hold a buffer completion at a known boundary.
 The transport tests use this to force overlapping seeks, stop and output reload
 with buffers outstanding, and replacement of a prepared next track. Other cases

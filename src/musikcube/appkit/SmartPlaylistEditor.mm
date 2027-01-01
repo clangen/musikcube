@@ -341,7 +341,7 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
         return;
     }
     if (phase == Phase::Saving && status == MC_ERROR_OUTCOME_UNKNOWN) {
-        [browser refreshSidebar];
+        [browser refreshPlaylists];
         [self setPhase:identity ? Phase::Reload : Phase::Unknown];
         [self status:identity
                          ? @"Save unconfirmed. Reload the saved playlist before editing again."

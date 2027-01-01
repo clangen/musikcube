@@ -18,19 +18,61 @@ std::optional<bool> scanTestReduceMotion;
 - (void)advanceFrame;
 @end
 
+static void check(bool condition, const char *why);
+
 @interface Browser (ScanTests)
+- (void)applyDataRefresh;
+- (BOOL)dispatchingChanges;
+- (void)readSidebarIncludingSources:(BOOL)includeSources;
+- (void)refreshQueue:(appkit::DataRefresh::Queue)work;
+- (void)commitPlaylistName:(NSString *)name;
+- (void)openLocal:(musik::cube::LibraryId)identity;
 - (void)indexerEvent:(const mc_indexer_event &)event forLibrary:(musik::cube::LibraryId)identity;
+@end
+
+@implementation Browser (DispatchTests)
+- (BOOL)dispatchingChanges {
+    return dispatching;
+}
 @end
 
 /* the background window is always transparent. simulate exposure without taking focus. */
 @interface TestBrowser : Browser
 @property(nonatomic) BOOL holdScanFinish;
+@property(nonatomic) BOOL holdPlaylistReads;
 @property(nonatomic) BOOL scanFinished;
 @property(nonatomic) BOOL obscured;
 @property(nonatomic) BOOL loadingRows;
 @property(nonatomic) NSUInteger sidebarReloads;
+@property(nonatomic) NSUInteger sourceReads, playlistReads, trackReads, queueMetadataReads;
 @end
 @implementation TestBrowser
+- (void)refreshQueue:(appkit::DataRefresh::Queue)work {
+    if (work == appkit::DataRefresh::Queue::Metadata || work == appkit::DataRefresh::Queue::MetadataAndTotals) {
+        ++_queueMetadataReads;
+    }
+    [super refreshQueue:work];
+}
+- (void)readSidebarIncludingSources:(BOOL)includeSources {
+    check(!self.dispatchingChanges, "sidebar reads wait for dispatch");
+    if (self.holdPlaylistReads && !includeSources) {
+        return;
+    }
+    ++_playlistReads;
+    _sourceReads += includeSources;
+    [super readSidebarIncludingSources:includeSources];
+}
+- (void)refreshTracks {
+    check(!self.dispatchingChanges, "track reads wait for dispatch");
+    ++_trackReads;
+    [super refreshTracks];
+}
+- (void)applyDataRefresh {
+    auto reads = _trackReads;
+    auto lists = _playlistReads;
+    [super applyDataRefresh];
+    check(_trackReads <= reads + 1 && _playlistReads <= lists + 1, "one browser read per component per dispatch");
+}
 - (void)indexerEvent:(const mc_indexer_event &)event forLibrary:(musik::cube::LibraryId)identity {
     /* hold completion so the final full refresh cannot satisfy an intermediate check. */
     if (self.holdScanFinish && !identity && event.type == MC_INDEXER_FINISHED) {
@@ -1219,10 +1261,11 @@ static void checkTransportButton(Browser *app, BOOL glass) {
     check(changed > 0, "only the mouse press displaces the icon");
 }
 
-static NSEvent *mouseEvent(NSView *view, NSEventType type, NSPoint point, NSInteger clicks = 1) {
+static NSEvent *mouseEvent(NSView *view, NSEventType type, NSPoint point, NSInteger clicks = 1,
+                           NSEventModifierFlags flags = 0) {
     return [NSEvent mouseEventWithType:type
                               location:[view convertPoint:point toView:nil]
-                         modifierFlags:0
+                         modifierFlags:flags
                              timestamp:NSProcessInfo.processInfo.systemUptime
                           windowNumber:view.window.windowNumber
                                context:nil
@@ -1231,11 +1274,11 @@ static NSEvent *mouseEvent(NSView *view, NSEventType type, NSPoint point, NSInte
                               pressure:1];
 }
 
-static void click(NSView *view, NSPoint point, NSInteger clicks = 1) {
+static void click(NSView *view, NSPoint point, NSInteger clicks = 1, NSEventModifierFlags flags = 0) {
     [view.window layoutIfNeeded];
     [view.window displayIfNeeded];
-    [mouseEvents insertObject:mouseEvent(view, NSEventTypeLeftMouseUp, point, clicks) atIndex:0];
-    [view.window sendEvent:mouseEvent(view, NSEventTypeLeftMouseDown, point, clicks)];
+    [mouseEvents insertObject:mouseEvent(view, NSEventTypeLeftMouseUp, point, clicks, flags) atIndex:0];
+    [view.window sendEvent:mouseEvent(view, NSEventTypeLeftMouseDown, point, clicks, flags)];
     if (NSEvent *up = [NSApp nextEventMatchingMask:NSEventMaskLeftMouseUp
                                          untilDate:nil
                                             inMode:NSDefaultRunLoopMode
@@ -1244,16 +1287,24 @@ static void click(NSView *view, NSPoint point, NSInteger clicks = 1) {
     }
 }
 
+static NSPoint tabCenter(NSSegmentedControl *tabs, NSInteger index) {
+    CGFloat width = (NSWidth(tabs.bounds) - 8) / tabs.segmentCount;
+    return NSMakePoint(4 + (index + 0.5) * width, NSMidY(tabs.bounds));
+}
+
+static NSString *tabHint(NSSegmentedControl *tabs, NSInteger index) {
+    id<NSViewToolTipOwner> owner = (id)tabs;
+    check([owner respondsToSelector:@selector(view:stringForToolTip:point:userData:)],
+        "the custom tab strip supplies hover text");
+    return [owner view:tabs stringForToolTip:0 point:tabCenter(tabs, index) userData:nullptr];
+}
+
 static void dragLibraryTab(Browser *app, NSInteger from, NSInteger to) {
     [app->window layoutIfNeeded];
     NSSegmentedControl *tabs = libraryTabs(app);
-    auto center = [&](NSInteger index) {
-        CGFloat width = (NSWidth(tabs.bounds) - 8) / tabs.segmentCount;
-        return NSMakePoint(4 + (index + 0.5) * width, NSMidY(tabs.bounds));
-    };
-    [mouseEvents insertObject:mouseEvent(tabs, NSEventTypeLeftMouseUp, center(to)) atIndex:0];
-    [mouseEvents insertObject:mouseEvent(tabs, NSEventTypeLeftMouseDragged, center(to)) atIndex:0];
-    [tabs.window sendEvent:mouseEvent(tabs, NSEventTypeLeftMouseDown, center(from))];
+    [mouseEvents insertObject:mouseEvent(tabs, NSEventTypeLeftMouseUp, tabCenter(tabs, to)) atIndex:0];
+    [mouseEvents insertObject:mouseEvent(tabs, NSEventTypeLeftMouseDragged, tabCenter(tabs, to)) atIndex:0];
+    [tabs.window sendEvent:mouseEvent(tabs, NSEventTypeLeftMouseDown, tabCenter(tabs, from))];
 }
 
 static void dragPane(Browser *app, NSView *handle, NSPoint target, bool cancel = false, bool title = false) {
@@ -2475,7 +2526,7 @@ static void checkTabPaging(Browser *app) {
     });
     [app->libraryBar displayTabs:overflow selected:0];
     check(NSMinX(visible()) == 0 && !back.enabled && next.enabled, "selection reveals the first page");
-    check([[libraryTabs(app) toolTipForSegment:0] isEqual:@"Indexing Local\nTracks processed: 7"],
+    check([tabHint(libraryTabs(app), 0) isEqual:@"Indexing Local\nTracks processed: 7"],
         "the offscreen count follows Local back into view");
     [app->libraryBar setScanCount:nil forLibrary:@"Local"];
     NSRect original = app->window.frame;
@@ -2556,7 +2607,7 @@ static void checkScanIndicator(Browser *app) {
             NSString *summary = app->status.stringValue;
             mc_indexer_event event = MC_INDEXER_EVENT_DEFAULT;
             [app indexerEvent:event forLibrary:0];
-            check([[tabs toolTipForSegment:0] isEqual:@"Indexing Local\nTracks processed: 0"] &&
+            check([tabHint(tabs, 0) isEqual:@"Indexing Local\nTracks processed: 0"] &&
                 [summary isEqual:app->status.stringValue], "scan start belongs to Local and preserves the summary");
             auto *during = capture();
             auto changed = [&](NSInteger x, NSInteger y) {
@@ -2577,11 +2628,11 @@ static void checkScanIndicator(Browser *app) {
             check([pixel(37) isEqual:pixel(58)] && ![pixel(37) isEqual:pixel(34)] && [pixel(34) isEqual:pixel(62)],
                 "Reduce Motion centers a fixed segment while the scan is running");
             [app->libraryBar setScanCount:@17 forLibrary:appkit::defaultLocalTabID];
-            check([[tabs toolTipForSegment:0] hasSuffix:@"17"] &&
+            check([tabHint(tabs, 0) hasSuffix:@"17"] &&
                 [still.TIFFRepresentation isEqual:capture().TIFFRepresentation],
                 "count changes leave the stationary segment in place");
             [app->libraryBar setScanCount:nil forLibrary:appkit::defaultLocalTabID];
-            check([[tabs toolTipForSegment:0] isEqual:@"Local"] &&
+            check([tabHint(tabs, 0) isEqual:@"Local"] &&
                 [before.TIFFRepresentation isEqual:capture().TIFFRepresentation],
                 "ending a scan restores the entire tab");
         }
@@ -2605,17 +2656,17 @@ static void checkScanIndicator(Browser *app) {
     NSString *count = [NSNumberFormatter localizedStringFromNumber:@1248 numberStyle:NSNumberFormatterDecimalStyle];
     NSString *archive = [@"Indexing Archive\nTracks processed: " stringByAppendingString:count];
     tabs = libraryTabs(app);
-    check([[tabs toolTipForSegment:1] isEqual:archive] && [[tabs toolTipForSegment:2] containsString:@"No network"] &&
+    check([tabHint(tabs, 1) isEqual:archive] && [tabHint(tabs, 2) containsString:@"No network"] &&
         [[tabs.superview viewWithTag:1].toolTip isEqual:@"Close Archive"],
         "background scans preserve close and remote hints");
     std::swap(items[1], items[2]);
     [bar displayTabs:items selected:1];
     tabs = libraryTabs(app);
-    check([[tabs toolTipForSegment:2] isEqual:archive] && [[tabs toolTipForSegment:0] hasPrefix:@"Indexing Local"],
+    check([tabHint(tabs, 2) isEqual:archive] && [tabHint(tabs, 0) hasPrefix:@"Indexing Local"],
         "both scans survive reordering while a remote tab is selected");
     event.type = MC_INDEXER_CANCELLED;
     [app indexerEvent:event forLibrary:2];
-    check([[tabs toolTipForSegment:2] isEqual:@"Archive"] && [[tabs toolTipForSegment:0] hasPrefix:@"Indexing Local"],
+    check([tabHint(tabs, 2) isEqual:@"Archive"] && [tabHint(tabs, 0) hasPrefix:@"Indexing Local"],
         "cancelling one scan leaves the other running");
     [bar setScanCount:@1 forLibrary:@"2"];
     [bar setScanCount:nil forLibrary:appkit::defaultLocalTabID];
@@ -2654,14 +2705,14 @@ static void checkScanBatches(TestBrowser *test) {
     progress.type = MC_INDEXER_PROGRESS;
     progress.payload.updates = 7;
     [app indexerEvent:progress forLibrary:0];
-    [app resumeScanRefresh];
+    [app applyDataRefresh];
     check(app->rows.refreshingForScan && title.length && [title isEqual:trackCell(app, @"Title", 100)] &&
         app->categoryStates[1].pages.count(0), "old tracks and artist labels stay available while reading");
     auto pending = app->categoryStates[1].pending;
     for (int i = 0; i < 3; ++i) {
         [app indexerEvent:progress forLibrary:0];
     }
-    [app resumeScanRefresh];
+    [app applyDataRefresh];
     check(pending == app->categoryStates[1].pending && app->rows.generation == version,
         "progress bursts leave the pending read alone");
     [tracks selectRowIndexes:[NSIndexSet indexSetWithIndex:100] byExtendingSelection:NO];
@@ -2686,19 +2737,279 @@ static void checkScanBatches(TestBrowser *test) {
     waitFor(app, "artist filter", ^bool { return ready() && app->rows.count < 153; });
     version = app->rows.generation;
     [app indexerEvent:progress forLibrary:0];
-    [app resumeScanRefresh];
+    [app applyDataRefresh];
     check(ready() && app->rows.generation == version && artistPane.selectedRow == 1, "artist filters pause both reads");
     [app resetFiltersFromCategory:artistPane];
     waitFor(app, "back to All Tracks", ^bool { return ready() && app->rows.count == 153; });
     [app indexerEvent:progress forLibrary:0];
-    [app resumeScanRefresh];
+    [app applyDataRefresh];
     check(app->rows.refreshingForScan, "progress resumes after clearing the artist filter");
     test.holdScanFinish = NO;
     mc_indexer_event event = MC_INDEXER_EVENT_DEFAULT;
     event.type = MC_INDEXER_CANCELLED;
+    [app indexerEvent:progress forLibrary:0];
     [app indexerEvent:event forLibrary:0];
-    check([[libraryTabs(app) toolTipForSegment:0] isEqual:@"Local"] && app->rows.pending,
+    [app applyDataRefresh];
+    check(!app->rows.refreshingForScan && [[libraryTabs(app) toolTipForSegment:0] isEqual:@"Local"] &&
+            app->rows.pending,
         "cancellation restores the tooltip and requests the final refresh");
+    waitFor(app, "final All Tracks read", ready);
+    typeInTable(app->panes[0], @"New genre 3");
+    typeInTable(app->panes[1], @"New artist 3");
+    waitFor(app, "two empty typed filters", ^bool {
+        return !app->rows.count && !app->categoryStates[0].filterRequest &&
+            !app->categoryStates[1].filterRequest;
+    });
+    auto path = std::string(getenv("XDG_CONFIG_HOME")) + "/batch3";
+    check(app->library->AddIndexerPath(*app->core, path) == MC_OK, "add the first matching track");
+    waitFor(app, "both filters resolve after indexing", ^bool {
+        return ready() && app->rows.count == 1 && [trackCell(app, @"Title", 0) isEqual:@"New track 3"];
+    });
+    check(app->categoryStates[0].nameFilter == "New genre 3" &&
+            app->categoryStates[1].nameFilter == "New artist 3",
+        "the typed filters remain visible");
+    [app resetFiltersFromCategory:artistPane];
+}
+
+static void checkQueueRefresh(Browser *app) {
+    auto *table = app->tracks;
+    auto pending = app->categoryStates[1].pending;
+    table.sortDescriptors = @[ [NSSortDescriptor sortDescriptorWithKey:@"Title" ascending:YES] ];
+    check(!pending.empty() && pending == app->categoryStates[1].pending, "sorting leaves category reads alone");
+    waitFor(app, "title order and pending artists", ^bool {
+        return !app->rows.pending && app->rows.count == 154 && app->categoryStates[1].pending.empty() &&
+            [trackCell(app, @"Title", 4) isEqual:@"Song 000"];
+    });
+    std::vector<size_t> positions;
+    for (size_t i = 4; i < 134; ++i) {
+        positions.push_back(i);
+    }
+    positions.push_back(4);
+    auto list = app->rows.list->CopyRows(positions.data(), positions.size());
+    check(app->playback->InsertResult(list, MC_PLAYBACK_TRACK_APPEND) == MC_OK,
+        "queue duplicate on another page");
+    [app->sidebar selectRowIndexes:[NSIndexSet indexSetWithIndex:appkit::queueRow] byExtendingSelection:NO];
+    waitFor(app, "queue and totals", ^bool {
+        return app->rows.count == 131 && [app->status.stringValue hasPrefix:@"song count: 131"];
+    });
+    table.sortDescriptors = @[ [NSSortDescriptor sortDescriptorWithKey:@"Rating" ascending:YES] ];
+    [table scrollRowToVisible:0];
+    waitFor(app, "sorted first occurrence", ^bool {
+        return !app->rows.sorting && [trackCell(app, @"Rating", 0) isEqual:@"•••••"];
+    });
+    [app->window makeFirstResponder:table];
+    [table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+    auto version = app->rows.generation;
+    auto directory = std::string(getenv("XDG_CONFIG_HOME")) + "/other";
+    api::Library::OpenLocal(*app->core, directory, api::LibraryAccess::ReadWrite);
+    auto settings = appkit::SavedLibraries();
+    settings.locals.push_back(settings.ExistingLocal("Archive", directory));
+    auto archive = settings.locals.back().id;
+    settings.SetOpen(archive, true);
+    check(appkit::SaveLibraries(settings) == MC_OK, "save Archive");
+    [app updateLocalTabs];
+    auto summary = app->status.stringValue;
+    [app clickRating:4 row:0];
+    [app openLocal:archive];
+    waitFor(app, "updated rating", ^bool {
+        return !app->rows.sorting &&
+            ([trackCell(app, @"Rating", 0) isEqual:@"★★★★•"] || [app->rows sourceRow:129] == 0);
+    });
+    check([app->rows sourceRow:129] == 0 && [app->rows sourceRow:130] == 130,
+        "rating reorders both occurrences in the queue");
+    check(app->rows.generation == version && table.selectedRow == 129 && app->window.firstResponder == table,
+        "sorting the same queue keeps the selected occurrence and keyboard focus");
+    check([summary isEqual:app->status.stringValue], "a rating leaves queue totals alone");
+    [table scrollRowToVisible:130];
+    waitFor(app, "both sorted occurrences have the new rating", ^bool {
+        return [trackCell(app, @"Rating", 129) isEqual:@"★★★★•"] &&
+            [trackCell(app, @"Rating", 130) isEqual:@"★★★★•"];
+    });
+    NSRect cell = [table frameOfCellAtColumn:[table columnWithIdentifier:@"Title"] row:127];
+    click(table, NSMakePoint(NSMidX(cell), NSMidY(cell)), 1, NSEventModifierFlagShift);
+    check([table.selectedRowIndexes isEqual:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(127, 3)]],
+        "Shift-click extends from the remapped occurrence");
+
+    [app clickRating:4 row:129];
+    waitFor(app, "restore the original rating order", ^bool {
+        return !app->rows.sorting && [app->rows sourceRow:0] == 0;
+    });
+    check(table.selectedRow == 128 && table.selectedRowIndexes.count == 3 && [table isRowSelected:0] &&
+            [table isRowSelected:129],
+        "the focused occurrence is independent of the selected range");
+    [table scrollRowToVisible:0];
+    cell = [table frameOfCellAtColumn:[table columnWithIdentifier:@"Title"] row:2];
+    click(table, NSMakePoint(NSMidX(cell), NSMidY(cell)), 1, NSEventModifierFlagShift);
+    check([table.selectedRowIndexes isEqual:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, 3)]],
+        "the original range anchor follows its occurrence independently of focus");
+
+    table.sortDescriptors = @[];
+    [table scrollRowToVisible:0];
+    waitFor(app, "first original occurrence", ^bool {
+        return [trackCell(app, @"Title", 0) isEqual:@"Song 000"];
+    });
+    [table scrollRowToVisible:130];
+    waitFor(app, "second original occurrence", ^bool {
+        return [trackCell(app, @"Title", 130) isEqual:@"Song 000"];
+    });
+    [table selectRowIndexes:[NSIndexSet indexSetWithIndex:130] byExtendingSelection:NO];
+    NSString *root = Text(getenv("XDG_CONFIG_HOME"));
+    NSData *file = [NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:@"replacement.wav"]];
+    check([file writeToFile:[root stringByAppendingPathComponent:@"Music/000.wav"] atomically:YES],
+        "replace the duplicate's tags and duration");
+    check(app->localTabs.at(0).origin.ScheduleScan(*app->core, MC_INDEXER_REBUILD) == MC_OK,
+        "rebuild background library");
+    waitFor(app, "new title and totals on an unchanged queue", ^bool {
+        return [trackCell(app, @"Title", 130) isEqual:@"Retagged"] &&
+            [app->status.stringValue containsString:@"running time: 0:24"];
+    });
+    check(table.selectedRow == 130 && app->rows.generation == version, "a scan preserves queue identity");
+    [table scrollRowToVisible:0];
+    waitFor(app, "the first page also refreshes", ^bool {
+        return [trackCell(app, @"Title", 0) isEqual:@"Retagged"];
+    });
+
+    [app->sidebar selectRowIndexes:[NSIndexSet indexSetWithIndex:appkit::allTracksRow] byExtendingSelection:NO];
+    auto path = std::string(getenv("XDG_CONFIG_HOME")) + "/batch0";
+    check(app->library->AddIndexerPath(*app->core, path) == MC_OK, "index one Archive track");
+    waitFor(app, "Archive track ready", ^bool {
+        return !app->rows.pending && app->rows.count == 1 &&
+            [trackCell(app, @"Title", 0) isEqual:@"New track 0"] &&
+            [app->status.stringValue hasPrefix:@"song count: 1 "];
+    });
+    check(app->playback->InsertResult(*app->rows.list, MC_PLAYBACK_TRACK_APPEND) == MC_OK,
+        "append Archive to the local queue");
+    [app->sidebar selectRowIndexes:[NSIndexSet indexSetWithIndex:appkit::queueRow] byExtendingSelection:NO];
+    table.sortDescriptors = @[ [NSSortDescriptor sortDescriptorWithKey:@"Library" ascending:YES] ];
+    waitFor(app, "Archive sorts before Local", ^bool {
+        return !app->rows.sorting && app->rows.count == 132 && [app->rows sourceRow:0] == 131;
+    });
+    [table selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+    settings = appkit::SavedLibraries();
+    settings.locals.back().name = "Studio";
+    check(appkit::SaveLibraries(settings) == MC_OK, "rename Archive to Studio");
+    [app updateLocalTabs];
+    waitFor(app, "Studio sorts after Local", ^bool {
+        return !app->rows.sorting && [app->rows sourceRow:131] == 131;
+    });
+    check(table.selectedRow == 0 && table.selectionAnchor == 0,
+        "renaming a library keeps the selected duplicate and range anchor");
+}
+
+static void checkPlaylistRefresh(TestBrowser *test) {
+    using Sidebar = appkit::DataRefresh::Sidebar;
+    Browser *app = test;
+    [app defaultLocalLibrary:nil];
+    [app->sidebar selectRowIndexes:[NSIndexSet indexSetWithIndex:appkit::allTracksRow] byExtendingSelection:NO];
+    auto *table = app->tracks;
+    table.sortDescriptors = @[ [NSSortDescriptor sortDescriptorWithKey:@"Rating" ascending:NO] ];
+    [table scrollRowToVisible:1];
+    waitFor(app, "library sorted by rating", ^bool {
+        return app->sidebarRead == Sidebar::None && !app->rows.pending && app->rows.count == 154 &&
+            [trackCell(app, @"Rating", 1) isEqual:@"•••••"];
+    });
+    auto trackId = app->rows.list->Id([app->rows sourceRow:1]);
+    auto artists = app->categoryStates[1].generation;
+    [app clickRating:5 row:1];
+    waitFor(app, "rating edit moves the track to the top", ^bool {
+        return !app->rows.pending && app->rows.list->Id([app->rows sourceRow:0]) == trackId &&
+            [trackCell(app, @"Rating", 0) isEqual:@"★★★★★"];
+    });
+    check(app->categoryStates[1].generation == artists, "rating order leaves categories alone");
+
+    auto saved = [](mc_result result, int64_t, std::string_view) {
+        check(result == MC_OK, "save fixture playlist");
+    };
+    app->library->SavePlaylistByIds(*app->core, 0, "Open", {trackId}, saved);
+    app->library->SavePlaylistByIds(*app->core, 0, "Other", {trackId}, saved);
+    mc_playlist_create_options options = MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
+    options.name = "Five stars";
+    app->library->CreateSmartPlaylist(*app->core, options, {api::Predicate::AtLeast("rating", 5)}, saved);
+    waitFor(app, "saved playlists appear", ^bool {
+        return app->sidebarRead == Sidebar::None && app->playlists.size() == 3;
+    });
+    auto row = [app](NSString *name) -> NSInteger {
+        for (NSInteger i = 0; i < app->sidebar.numberOfRows; ++i) {
+            if ([sidebarTitle(app, i) isEqual:name]) {
+                return i;
+            }
+        }
+        return -1;
+    };
+    auto open = [&](NSString *name) {
+        check(row(name) >= 0, "playlist is visible");
+        [app->sidebar selectRowIndexes:[NSIndexSet indexSetWithIndex:row(name)] byExtendingSelection:NO];
+        waitFor(app, "open playlist", ^bool {
+            return app->playlist && !app->rows.pending && app->rows.count == 1 &&
+                [trackCell(app, @"Rating", 0) isEqual:@"★★★★★"];
+        });
+    };
+    open(@"Open");
+    auto reads = test.trackReads;
+    auto sources = test.sourceReads;
+    [app renamePlaylist:nil];
+    [app commitPlaylistName:@"Renamed"];
+    waitFor(app, "rename open playlist", ^bool {
+        return !app->editing && app->sidebarRead == Sidebar::None && row(@"Renamed") >= 0;
+    });
+    auto append = [&](NSString *name) {
+        check(dropRows(app, table, [NSIndexSet indexSetWithIndex:0], app->sidebar, row(name)),
+            "append to playlist");
+        waitFor(app, "playlist acknowledgement", ^bool {
+            return !app->editing && app->sidebarRead == Sidebar::None && !app->rows.pending;
+        });
+    };
+    append(@"Other");
+    check(test.trackReads == reads && test.sourceReads == sources,
+        "rename and other append leave displayed rows alone");
+    append(@"Renamed");
+    check(app->rows.count == 2 && test.sourceReads == sources &&
+            app->rows.list->PlaylistTrackId(0) != app->rows.list->PlaylistTrackId(1),
+        "an append to the open playlist refreshes occurrences without sources");
+
+    /* open the new result before its sidebar entry arrives. */
+    test.holdPlaylistReads = YES;
+    options.name = "Fresh five stars";
+    app->library->CreateSmartPlaylist(*app->core, options, {api::Predicate::AtLeast("rating", 5)},
+        [app](mc_result result, int64_t saved, std::string_view) {
+            check(result == MC_OK, "create another rating-based playlist");
+            [app openSavedPlaylist:saved owner:std::nullopt];
+        });
+    waitFor(app, "new smart playlist before sidebar delivery", ^bool {
+        return ![app selectedPlaylist] && !app->rows.pending && app->rows.count == 1 &&
+            [trackCell(app, @"Rating", 0) isEqual:@"★★★★★"];
+    });
+    [app clickRating:5 row:0];
+    waitFor(app, "rating acknowledged before sidebar delivery", ^bool {
+        return !app->rows.pending && (!app->rows.count || [trackCell(app, @"Rating", 0) isEqual:@"•••••"]);
+    });
+    check(!app->rows.count, "a rating updates membership before the sidebar knows the playlist kind");
+    test.holdPlaylistReads = NO;
+    [app refreshPlaylists];
+    waitFor(app, "new playlist appears in sidebar", ^bool { return [app selectedPlaylist] != nullptr; });
+
+    [app->sidebar selectRowIndexes:[NSIndexSet indexSetWithIndex:row(@"Renamed")] byExtendingSelection:NO];
+    waitFor(app, "unrated manual playlist", ^bool {
+        return !app->rows.pending && app->rows.count == 2 && [trackCell(app, @"Rating", 0) isEqual:@"•••••"];
+    });
+    reads = test.trackReads;
+    [app clickRating:5 row:0];
+    waitFor(app, "manual playlist rating", ^bool { return [trackCell(app, @"Rating", 0) isEqual:@"★★★★★"]; });
+    check(test.trackReads == reads, "a known manual playlist needs only metadata");
+    open(@"Five stars");
+    [app clickRating:5 row:0];
+    waitFor(app, "rating removes the only matching smart playlist track", ^bool {
+        return !app->rows.pending && !app->rows.count;
+    });
+
+    [app refreshSidebar];
+    [app refreshPlaylists];
+    check(app->sidebarRead == Sidebar::All && test.sourceReads == sources + 1,
+        "playlist refresh waits for pending sources");
+    waitFor(app, "joined sidebar and follow-up playlists", ^bool {
+        return app->sidebarRead == Sidebar::None;
+    });
+    check(!app->sources.empty() && test.sourceReads == sources + 1, "the first read still supplies sources");
 }
 
 static void checkLocalLibraries(Browser *app, const char *fixture) {
@@ -2843,11 +3154,24 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
     });
     check(app->library->IndexerPaths(*app->core).empty() && libraryTabs(app).selectedSegment == 0,
         "editing another library leaves the active library and its music folders unchanged");
+    auto editTab = [&](NSInteger index) {
+        NSSegmentedControl *tabs = libraryTabs(app);
+        NSInteger active = tabs.selectedSegment;
+        NSMenu *context = [tabs menuForEvent:mouseEvent(tabs, NSEventTypeRightMouseDown, tabCenter(tabs, index))];
+        NSMenuItem *edit = [context itemWithTitle:@"Edit Library…"];
+        check(edit && [NSApp sendAction:edit.action to:edit.target from:edit], "edit a local tab by right-clicking");
+        check(list().selectedRow == index && list().numberOfRows == 2,
+            "the local library editor selects the clicked library without creating a draft");
+        finish(@"cancel");
+        check(libraryTabs(app).selectedSegment == active, "editing a background tab keeps the active library");
+    };
+    editTab(1);
     libraryTabs(app).selectedSegment = 1;
     [app chooseLibrary:libraryTabs(app)];
     waitFor(app, "named local library indexes its own music", ^bool {
         return app->activeLocal && [app canScanLibrary] && app->tracks.numberOfRows == 150;
     });
+    editTab(0);
     check(app->library->IndexerPaths(*app->core).size() == 1 && [libraryTabs(app) imageForSegment:1] == ThemeIcon(@"computer"),
         "named local tab selects the indexed database and uses the local icon");
     appkit::SavePreferences();
@@ -3374,6 +3698,15 @@ static void checkConnections(TestBrowser *test, bool interactive) {
           "add two tracks to Home's server queue");
     [app->sidebar selectRowIndexes:[NSIndexSet indexSetWithIndex:appkit::queueRow] byExtendingSelection:NO];
     expectQueue(home, 2, "Home shows its two server tracks");
+    auto reads = test.queueMetadataReads;
+    [[app menuForLibraryTab:1] performActionForItemAtIndex:0];
+    check(offline(1) && app->playbackRemote == home, "disconnect Office in the background");
+    [[app menuForLibraryTab:1] performActionForItemAtIndex:0];
+    waitFor(app, "Office reconnects in the background", ^bool {
+        return [[libraryTabs(app) labelForSegment:1] isEqual:@"Office"] && !offline(1);
+    });
+    check(app->playbackRemote == home && test.queueMetadataReads == reads,
+        "Office connection changes leave Home's server queue alone");
     check([libraryTabs(app) imageForSegment:2] == ThemeIcon(@"network-server"),
           "Home switches to the server icon when it controls playback");
     [app->muteButton performClick:nil];
@@ -3468,7 +3801,9 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     middleClick(65);
     check(!app->window.attachedSheet, "middle click never closes Local");
     dragLibraryTab(app, 1, 0);
-    check(!tabMenu(195), "Local has no connection menu after a reorder");
+    NSMenu *localMenu = tabMenu(195);
+    check([localMenu itemWithTitle:@"Edit Library…"].action == @selector(librarySettings:) &&
+        ![localMenu itemWithTitle:@"Edit Connection…"], "reordered Local still offers local library settings");
     NSMenu *menu = tabMenu(65);
     check([menu itemWithTitle:@"Disconnect"] != nil, "the connected background tab offers Disconnect");
     [menu performActionForItemAtIndex:0];
@@ -3669,6 +4004,8 @@ static void checkTerminalArguments() {
                     return app->rows.count == 150 && [[libraryTabs(app) toolTipForSegment:0] isEqual:@"Local"];
                 });
                 checkScanBatches(test);
+                checkQueueRefresh(app);
+                checkPlaylistRefresh(test);
                 player = app->window;
                 frame = app->window.stringWithSavedFrame;
             }

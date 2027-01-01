@@ -170,13 +170,15 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
 
 @interface LibraryBar ()
 - (void)pageDuringDrag:(NSPoint)location;
+- (NSNumber *)scanCountForLibrary:(NSString *)identifier;
 - (void)drawScanForTab:(NSInteger)index inRect:(NSRect)rect;
 @end
 
 /* retain AppKit's keyboard navigation and accessibility. */
-@interface LibraryTabs : NSSegmentedControl
+@interface LibraryTabs : NSSegmentedControl <NSViewToolTipOwner>
 @property(nonatomic, weak) LibraryBar *bar;
 @property(nonatomic, copy) NSArray<NSString *> *identifiers;
+@property(nonatomic, copy) NSArray<NSString *> *hints;
 - (NSInteger)tabAtPoint:(NSPoint)point;
 - (NSRect)tabRect:(NSInteger)index;
 @end
@@ -201,6 +203,24 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
         }
     }
     return -1;
+}
+- (NSString *)toolTipForSegment:(NSInteger)index {
+    NSNumber *updates = [self.bar scanCountForLibrary:self.identifiers[index]];
+    if (!updates) {
+        return self.hints[index];
+    }
+    NSString *label = [self labelForSegment:index];
+    NSString *count = [NSNumberFormatter localizedStringFromNumber:updates
+                                                       numberStyle:NSNumberFormatterDecimalStyle];
+    return [NSString stringWithFormat:@"Indexing %@\nTracks processed: %@", label, count];
+}
+- (NSString *)view:(NSView *)view
+    stringForToolTip:(NSToolTipTag)tag
+               point:(NSPoint)point
+            userData:(void *)data
+{
+    NSInteger index = [self tabAtPoint:point];
+    return index < 0 ? nil : [self toolTipForSegment:index];
 }
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     NSInteger index = [self tabAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
@@ -514,13 +534,8 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
     }
 }
 
-- (NSString *)scanHint:(NSInteger)index {
-    NSNumber *updates = scans[tabs.identifiers[index]].count;
-    if (!updates) {
-        return nil;
-    }
-    NSString *count = [NSNumberFormatter localizedStringFromNumber:updates numberStyle:NSNumberFormatterDecimalStyle];
-    return [NSString stringWithFormat:@"Indexing %@\nTracks processed: %@", [tabs labelForSegment:index], count];
+- (NSNumber *)scanCountForLibrary:(NSString *)identifier {
+    return scans[identifier].count;
 }
 
 - (void)setScanCount:(NSNumber *)count forLibrary:(NSString *)identifier {
@@ -549,7 +564,6 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
         [tabs setNeedsDisplayInRect:scanRail([tabs tabRect:index])];
         [scans removeObjectForKey:identifier];
     }
-    [tabs setToolTip:[self scanHint:index] ?: [tabs labelForSegment:index] forSegment:index];
     [self updateScanAnimation];
 }
 
@@ -773,11 +787,15 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
                 close.frame = NSMakeRect(NSMaxX(rect) - buttonSize - closeInset,
                                          ceil((tabHeight - buttonSize) / 2), buttonSize, buttonSize);
                 [document addSubview:close];
+                rect.size.width = NSMinX(close.frame) - NSMinX(rect);
             }
+            /* track the drawn tab once. resetting the tooltip on every batch can interrupt the hover delay. */
+            [tabs addToolTipRect:rect owner:tabs userData:nullptr];
         }
         [viewport addSubview:document];
         self.needsLayout = YES;
     }
+    NSMutableArray *hints = [NSMutableArray array];
     for (NSInteger i = 0; i < tabs.segmentCount; ++i) {
         if (![[tabs labelForSegment:i] isEqual:labels[i]]) {
             [tabs setLabel:labels[i] forSegment:i];
@@ -801,14 +819,15 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
                 break;
         }
         NSImage *icon = reason ? offlineIcon(name) : ThemeIcon(name);
-        NSString *hint = [self scanHint:i] ?: labels[i];
+        NSString *hint = labels[i];
         if (reason) {
             NSString *action = indices[i] ? @"Right-click to reconnect." : @"Click to reconnect.";
             hint = [NSString stringWithFormat:@"%@ — Offline. %@\n%@", labels[i], action, reason];
         }
         [tabs setImage:icon forSegment:i];
-        [tabs setToolTip:hint forSegment:i];
+        [hints addObject:hint];
     }
+    tabs.hints = hints;
     [tabs selectSegmentWithTag:selected];
     tabs.needsDisplay = YES;
     [self layoutSubtreeIfNeeded];

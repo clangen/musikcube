@@ -48,6 +48,7 @@ struct SortRead {
     std::vector<SortKey> keys;
     std::vector<api::Track> displayRows;
     bool displayOnly = false;
+    bool preserveSelection = false;
 };
 
 } // namespace
@@ -55,7 +56,7 @@ struct SortRead {
 @implementation TrackResults {
     __weak Browser *owner;
     api::Context *core;
-    NSTableView *table;
+    ListTable *table;
     NSTextField *status;
     std::unique_ptr<api::TrackListWindow> rows, sortedWindow, incoming;
     std::vector<size_t> displayOrder;
@@ -65,7 +66,7 @@ struct SortRead {
 }
 
 - (instancetype)initWithContext:(api::Context &)context
-                          table:(NSTableView *)tracks
+                          table:(ListTable *)tracks
                          status:(NSTextField *)label
                           owner:(Browser *)browser {
     self = [super init];
@@ -119,10 +120,7 @@ struct SortRead {
     /* accepted reads can still complete after cancellation. retire them before dropping either window. */
     [self cancelSearch];
     [self cancelSort];
-    ++summaryGeneration;
-    if (summaryRequest) {
-        core->Cancel(std::exchange(summaryRequest, 0));
-    }
+    [self cancelSummary];
     displayOrder.clear();
     displayRows.clear();
     sortedWindow.reset();
@@ -231,7 +229,6 @@ struct SortRead {
     auto ready = std::move(incoming);
     if (result != MC_OK || !ready || ![owner canRefreshScanTracks]) {
         [owner report:result];
-        [owner resumeScanRefresh];
         return;
     }
     const BOOL reversed = _reversed;
@@ -262,12 +259,30 @@ struct SortRead {
     [owner trackResultsChanged];
 }
 
-- (void)reloadMetadata {
-    if (rows) {
-        rows->Clear();
-        if (sortedWindow) {
-            sortedWindow->Clear();
-        }
+- (void)cancelSummary {
+    ++summaryGeneration;
+    if (summaryRequest) {
+        core->Cancel(std::exchange(summaryRequest, 0));
+    }
+}
+
+- (void)reloadMetadataWithSort:(NSSortDescriptor *)sort includingTotals:(BOOL)totals {
+    if (!rows || self.pending) {
+        return;
+    }
+    if (totals) {
+        [self cancelSummary];
+        [self summaryFrom:0 seconds:0 bytes:0];
+    }
+    rows->Clear();
+    if (incoming) {
+        /* a staged scan viewport may have read the old rating too. */
+        incoming->Clear();
+    }
+    if (sort) {
+        /* the old sorted window stays visible until the replacement order arrives. */
+        [self reapplySort:sort];
+    } else {
         [self updateViewport];
     }
 }
@@ -359,6 +374,14 @@ struct SortRead {
         });
 }
 - (void)sortBy:(NSSortDescriptor *)descriptor {
+    [self sortBy:descriptor preservingSelection:NO];
+}
+
+- (void)reapplySort:(NSSortDescriptor *)descriptor {
+    [self sortBy:descriptor preservingSelection:YES];
+}
+
+- (void)sortBy:(NSSortDescriptor *)descriptor preservingSelection:(BOOL)preserve {
     if (!self.count || self.pending) {
         return;
     }
@@ -367,7 +390,7 @@ struct SortRead {
         displayOrder.clear();
         displayRows.clear();
         sortedWindow.reset();
-        [owner trackOrderChanged];
+        [owner trackOrderChangedPreservingSelection:NO];
         return;
     }
     NSDictionary *fields = @{
@@ -386,6 +409,7 @@ struct SortRead {
     }
     auto sort = std::make_shared<SortRead>();
     sort->generation = sortGeneration;
+    sort->preserveSelection = preserve;
     sort->descending = !descriptor.ascending;
     sort->field = key.UTF8String;
     // Display-only and unresolved rows cannot be copied into an actionable selection.
@@ -455,8 +479,34 @@ struct SortRead {
             return;
         }
     }
+    /* a selection can change while the sort is reading. map occurrences just before installing it. */
+    NSMutableIndexSet *selection = nil;
+    NSInteger lead = -1, anchor = -1;
+    if (sort->preserveSelection && table.selectedRow >= 0 && displayOrder != order) {
+        selection = [NSMutableIndexSet indexSet];
+        auto selected = [NSMutableIndexSet indexSet];
+        [table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL *stop) {
+            [selected addIndex:[self sourceRow:row]];
+        }];
+        const size_t focused = [self sourceRow:table.selectedRow];
+        const size_t start = [self sourceRow:table.selectionAnchor];
+        for (size_t i = 0; i < order.size(); ++i) {
+            if ([selected containsIndex:order[i]]) {
+                [selection addIndex:i];
+            }
+            if (order[i] == focused) {
+                lead = i;
+            }
+            if (order[i] == start) {
+                anchor = i;
+            }
+        }
+    }
     displayOrder = std::move(order);
     displayRows = std::move(sort->displayRows);
-    [owner trackOrderChanged];
+    [owner trackOrderChangedPreservingSelection:sort->preserveSelection];
+    if (selection) {
+        [table restoreSelection:selection lead:lead anchor:anchor];
+    }
 }
 @end

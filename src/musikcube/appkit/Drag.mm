@@ -263,19 +263,28 @@ static void menuEntry(NSMenu *m, NSString *title, Browser *app, SEL action, NSIn
     }
     try {
         auto ref = rows.list->Ref(index);
+        auto origin = ref.GetLibrary();
         if (showingQueue) {
-            auto state = ref.GetLibrary().GetStatus();
+            auto state = origin.GetStatus();
             if (state.state != MC_LIBRARY_CONNECTED || !(state.capabilities & MC_LIBRARY_CAPABILITY_WRITE)) {
                 [self presentError:@"The track’s library is unavailable or read-only."];
                 return;
             }
         }
-        ref.SetRating(*core, value, [self](mc_result r, std::string_view) {
+        const bool current = origin.SameLibrary(*library);
+        ref.SetRating(*core, value, [self, current, ticket = libraryGeneration, destination = playbackRemote](
+            mc_result r, std::string_view) {
             if (closing) {
                 return;
             }
             if (r == MC_OK) {
-                [rows reloadMetadata];
+                if (current && ticket == libraryGeneration) {
+                    pendingRefresh.RatingChanged();
+                }
+                /* local playback survives a switch between browsing tabs. */
+                if (destination == playbackRemote) {
+                    pendingRefresh.QueueMetadataChanged();
+                }
             }
             [self report:r];
         });
@@ -301,19 +310,18 @@ static void menuEntry(NSMenu *m, NSString *title, Browser *app, SEL action, NSIn
         [self setRating:sender.tag sourceRow:i];
     }
 }
-- (void)writeFinished:(mc_result)r {
-    editing = NO;
-    if (closing) {
-        return;
-    }
-    if (r == MC_OK) {
-        [self refreshSidebar];
-        if (playlist) {
-            [self refreshTracks];
+- (api::PlaylistWriteCompletion)playlistWriteTo:(int64_t)target {
+    return [self, ticket = libraryGeneration, target](mc_result result, int64_t, std::string_view) {
+        editing = NO;
+        if (result != MC_OK) {
+            if ([self isCurrentLibrary:ticket] && playlist == target) {
+                selectionIds.clear();
+            }
+            [self report:result];
+        } else if ([self isCurrentLibrary:ticket]) {
+            pendingRefresh.PlaylistContentsChanged(target);
         }
-    } else {
-        [self report:r];
-    }
+    };
 }
 - (void)removeRows:(id)sender {
     if (!rows.list || editing || rows.pending) {
@@ -325,8 +333,7 @@ static void menuEntry(NSMenu *m, NSString *title, Browser *app, SEL action, NSIn
     }
     if ([self manualPlaylist]) {
         editing = YES;
-        library->RemovePlaylistRows(*core, playlist, positions,
-                                [self](mc_result r, int64_t, std::string_view) { [self writeFinished:r]; });
+        library->RemovePlaylistRows(*core, playlist, positions, [self playlistWriteTo:playlist]);
     } else if (showingQueue && queue) {
         try {
             [self reportQueueError:queueRemoval.Start(*playback, *queue, std::move(positions))];
@@ -367,9 +374,7 @@ static void menuEntry(NSMenu *m, NSString *title, Browser *app, SEL action, NSIn
     }
     try {
         auto selected = rows.list->CopyRows(positions.data(), positions.size());
-        library->AppendTracksToPlaylist(
-            *core, target.id, selected,
-            [self](mc_result r, int64_t, std::string_view) { [self writeFinished:r]; });
+        library->AppendTracksToPlaylist(*core, target.id, selected, [self playlistWriteTo:target.id]);
         editing = YES;
     } catch (const api::Error &error) {
         [self report:error.Result()];
@@ -584,12 +589,11 @@ static void menuEntry(NSMenu *m, NSString *title, Browser *app, SEL action, NSIn
                     std::none_of(playlists.begin(), playlists.end(), [dest](const auto &entry) {
                         return entry.id == dest && entry.kind == MC_PLAYLIST_MANUAL;
                     })) {
-                    [self writeFinished:r];
+                    editing = NO;
+                    [self report:r];
                     return;
                 }
-                library->AppendTracksToPlaylist(
-                    *core, dest, found,
-                    [self](mc_result r, int64_t, std::string_view) { [self writeFinished:r]; });
+                library->AppendTracksToPlaylist(*core, dest, found, [self playlistWriteTo:dest]);
             });
     } else {
         std::vector<size_t> positions;
@@ -609,7 +613,7 @@ static void menuEntry(NSMenu *m, NSString *title, Browser *app, SEL action, NSIn
             editing = YES;
             library->MovePlaylistRows(
                 *core, playlist, positions, (size_t)row < rows.count ? [rows sourceRow:row] : row,
-                [self](mc_result r, int64_t, std::string_view) { [self writeFinished:r]; });
+                [self playlistWriteTo:playlist]);
         } else if (queue) {
             return [self moveQueueRows:positions before:row];
         }

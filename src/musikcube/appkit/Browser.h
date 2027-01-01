@@ -2,6 +2,7 @@
 #include <musikcore/musikcore.hpp>
 #include <shared/queue-removal.h>
 #include <shared/LibrarySettings.h>
+#include "DataRefresh.h"
 #import "TrackResults.h"
 #import "LibraryBar.h"
 #import "PlaylistEditor.h"
@@ -266,8 +267,11 @@ struct TrackRow {
 
     std::optional<api::Library> library;
     uint64_t libraryGeneration, listVersion;
+    appkit::DataRefresh pendingRefresh;
+    appkit::DataRefresh::Sidebar sidebarRead;
+    bool dispatching, playlistsPending;
     SourceTable *sidebar;
-    NSTableView *tracks;
+    ListTable *tracks;
     NSArray<NSTableView *> *panes;
     NSSearchField *search;
     std::optional<decltype(SourcePaneRow{}.Key())> searchOrigin;
@@ -334,6 +338,7 @@ struct TrackRow {
 - (void)displayLibrary:(std::optional<api::Library>)selection;
 - (NSInteger)playlistIndexAtRow:(NSInteger)row;
 - (void)refreshSidebar;
+- (void)refreshPlaylists;
 - (void)reloadSidebar;
 - (void)layoutSearch;
 - (void)layoutPlaylistControls;
@@ -343,16 +348,14 @@ struct TrackRow {
 - (void)prepareForSearch;
 - (void)refresh;
 - (void)refreshTracks;
-- (void)queueScanRefresh;
-- (void)resumeScanRefresh;
 - (BOOL)canRefreshScanTracks;
 - (void)clearTracks;
 
 - (void)trackResultsChanged;
-- (void)trackOrderChanged;
+- (void)trackOrderChangedPreservingSelection:(BOOL)preserve;
 - (void)resetCategory:(NSUInteger)i;
 - (void)refreshQueue;
-- (void)reloadQueueMetadata;
+- (void)reloadQueueMetadataForTab:(RemoteTab *)tab;
 - (QueueOrigin)queueOrigin:(size_t)index;
 - (TrackRow)trackRow:(NSInteger)row;
 - (void)reportQueueError:(mc_result)result;
@@ -451,7 +454,6 @@ struct TrackRow {
 @interface Browser (Drag)
 - (void)configureDragging;
 - (std::vector<size_t>)selectedPositions;
-- (void)writeFinished:(mc_result)result;
 - (void)playSelection:(id)sender;
 - (void)playRow:(NSInteger)row;
 - (void)removeRows:(id)sender;
