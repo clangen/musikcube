@@ -82,9 +82,13 @@ visualizers
 
 terminal player
 
+* browse local and remote libraries in separate tabs. press `ctrl+t` to
+  focus the tabs, then use the arrow keys and Enter to switch libraries.
 * press `F2` in the playlist view to create or edit a smart playlist, or
   save its current results as a regular playlist.
 * added clickable shortcuts to the playlist view.
+* added five integrated visualizers that run directly in the terminal —
+  Spectrum, Ridgeline, Phosphor, Nightfall and Galleria.
 * press `v` to choose a visualizer or `shift+v` to reopen the last one.
 * press `/` in the key binding editor to search by command or shortcut.
 * key bindings now support Super (Command on macOS) in terminals that
