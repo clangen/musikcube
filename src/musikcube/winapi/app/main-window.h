@@ -325,8 +325,10 @@ private:
     void ShowLibraryTabMenu(LibraryId id);
     void MoveLibraryTab(int from, int to);
     void EnableLibraryControls(bool enabled);
-    void ShowLocalLibraries(LibraryId selected);
-    void ShowConnections(LibraryId selected);
+    void ShowAddLibraryMenu();
+    /* no selection starts a new draft in the corresponding editor. */
+    void ShowLocalLibraries(std::optional<LibraryId> selected);
+    void ShowConnections(std::optional<LibraryId> selected);
     void ConnectionError(LibraryId id, const std::wstring& message);
     LRESULT OnLibraryChoice(int, LPNMHDR, BOOL&);
     LRESULT OnCollection(WORD, WORD command, HWND, BOOL&);
@@ -414,7 +416,8 @@ private:
     void RefreshCategories(bool selectionUpdate = false, int64_t revealTrack = 0);
 
     // Asynchronous library results
-    void Refresh(int64_t revealTrack = 0);
+    enum class TrackRefresh { Normal, ScanProgress };
+    void Refresh(int64_t revealTrack = 0, TrackRefresh reason = TrackRefresh::Normal);
     void RefreshPlaylists();
     void OpenSelectedPlaylist();
     enum class QueueRefresh { Update, Metadata, TabChange };

@@ -12,16 +12,16 @@ pub struct Manager {
 }
 
 impl Manager {
-    pub fn new(settings: &LibrarySettings, id: u64) -> Self {
+    pub fn new(settings: &LibrarySettings, selected: Option<u64>) -> Self {
         let mut editor = Self {
             settings: settings.clone(),
-            row: settings.servers.iter().position(|s| s.id == id).unwrap_or(0),
+            row: settings.servers.iter().position(|s| Some(s.id) == selected).unwrap_or(0),
             next_id: next_id(settings),
             removing: false,
-            focus_name: id != LOCAL,
+            focus_name: selected != Some(LOCAL),
             ports: Default::default(),
         };
-        if settings.servers.is_empty() {
+        if selected.is_none() || settings.servers.is_empty() {
             editor.add();
         }
         editor

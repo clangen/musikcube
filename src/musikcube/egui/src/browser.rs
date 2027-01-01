@@ -412,7 +412,8 @@ impl eframe::App for Browser {
         }
         /* minimized windows do not draw. dispatch native commands here so
         media keys and completions are handled on the owner thread. */
-        let result = self.library.dispatch(ctx);
+        let allow_track_refresh = self.selected.rows.is_empty() && self.search_at.is_none();
+        let result = self.library.dispatch_events(ctx, allow_track_refresh);
         self.library.action(result);
     }
 

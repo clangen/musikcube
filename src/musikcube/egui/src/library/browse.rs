@@ -249,10 +249,15 @@ impl Library {
                     },
                     Payload::Tracks,
                 )?;
-                for i in 0..3 {
-                    self.request_category_page(i, 0)?;
-                }
+                self.refresh_categories()?;
             }
+        }
+        Ok(())
+    }
+
+    pub(super) fn refresh_categories(&mut self) -> Result<()> {
+        for field in 0..self.browse.categories.len() {
+            self.request_category_page(field, 0)?;
         }
         Ok(())
     }

@@ -1,6 +1,6 @@
 #include "app/main-window.h"
 
-void MainWindow::Refresh(int64_t revealTrack) {
+void MainWindow::Refresh(int64_t revealTrack, TrackRefresh reason) {
     if (!library || !session.musikcore || navigation.showQueue || navigation.selectedPlaylist) {
         return;
     }
@@ -19,11 +19,19 @@ void MainWindow::Refresh(int64_t revealTrack) {
         query.filter.selections = categories.EffectiveSelections(categories.constraints);
 
         library->OpenTrackSearch(*session.musikcore, query,
-            [this, version, revealTrack](mc_result result, api::TrackList found, std::string_view) {
+            [this, version, revealTrack, reason](mc_result result, api::TrackList found, std::string_view) {
                 if (version != trackList.generation) {
                     return;
                 }
 
+                if (reason == TrackRefresh::ScanProgress) {
+                    /* the previous result stays usable if this read fails or
+                    the user selected a row while it was loading. */
+                    this->trackResultReady = true;
+                    if (result == MC_OK && this->trackList.control.GetSelectedCount()) {
+                        return;
+                    }
+                }
                 if (result != MC_OK) {
                     Report(result);
                     FinishSourceRefresh(revealTrack);
@@ -51,6 +59,9 @@ void MainWindow::Refresh(int64_t revealTrack) {
             });
     }
     catch (const api::Error& error) {
+        if (reason == TrackRefresh::ScanProgress) {
+            this->trackResultReady = true;
+        }
         Report(error.Result());
         FinishSourceRefresh(revealTrack);
     }

@@ -694,8 +694,11 @@ pub fn run(plugins: &Path) -> Result<()> {
     }
     println!("ok: advanced settings validate the whole draft, cancel and persist on Apply");
     d.click_at(add, PointerButton::Primary);
-    d.frame(vec![]);
-    assert!(d.text("Remote Libraries").is_some());
+    d.until("add library menu", |d| {
+        d.text("New local library…").is_some() && d.text("New remote library…").is_some()
+    })?;
+    d.click("New remote library…")?;
+    d.until("new remote library", |d| d.centered_dialog("Remote Libraries", "Apply"))?;
     assert!(d.text("WebSocket").is_some() && d.text("Streaming").is_some());
     let password = d.text("Optional").ok_or("Missing password hint")?.0;
     let port = d.text("7905").ok_or("Missing WebSocket port")?.0;
@@ -1712,9 +1715,11 @@ fn check_local_tabs(d: &mut Driver) -> Result<()> {
         d.click("Local Libraries…")?;
         d.until("local library editor", editor)
     };
-    edit(d)?;
-    d.click("New")?;
-    d.until("inline library name", |d| d.text("Library name").is_some())?;
+    let add = d.ctx.read_response(egui::Id::unique("new-tab")).unwrap().rect.center();
+    d.click_at(add, PointerButton::Primary);
+    d.until("add library menu", |d| d.text("New local library…").is_some())?;
+    d.click("New local library…")?;
+    d.until("inline library name", |d| editor(d) && d.text("Library name").is_some())?;
     d.frame(vec![Event::Text("B-Sides".into())]);
     d.until("named draft", |d| d.text("B-Sides").is_some())?;
     d.click("Scan on startup")?;
@@ -1829,6 +1834,13 @@ fn check_local_tabs(d: &mut Driver) -> Result<()> {
         d.frame(vec![]);
     }
     assert!(wrapped);
+    d.app.selected.select(0, false, false);
+    index_event(&mut d.app.library, reopened, IndexerEvent::Progress(1));
+    d.frame(vec![]);
+    assert!(!d.app.library.browse.searching && d.app.selected.rows.contains(&0));
+    assert_eq!(d.app.library.scan_updates(reopened), Some(1));
+    d.app.selected.clear();
+
     index_event(&mut d.app.library, LOCAL, IndexerEvent::Cancelled(0));
     d.app.reduced_motion = true;
     d.frame(vec![]);
@@ -1972,8 +1984,20 @@ fn check_tabs(d: &mut Driver) -> Result<()> {
         d.app.library.offline_reason(3).is_some(),
         "closing another tab retried the selected offline server"
     );
+    d.click_at(control(d, egui::Id::unique("new-tab")), PointerButton::Primary);
+    d.until("add library menu", |d| d.text("New remote library…").is_some())?;
+    d.click("New remote library…")?;
+    wait_for_editor(d)?;
+    d.frame(vec![Event::Text("New room".into())]);
+    d.until("new remote draft", |d| d.text("New room").is_some())?;
+    d.click("Cancel")?;
+    d.until("discarded new remote", |d| d.app.dialogs.open.is_none())?;
+    assert_eq!(d.app.library.settings().servers.len(), 7);
+    assert_eq!(d.app.library.settings().title(3), "Room 3");
     let open_manager = |d: &mut Driver| -> Result<()> {
-        d.click_at(control(d, egui::Id::unique("new-tab")), PointerButton::Primary);
+        d.click_icon(crate::icons::Icon::Settings)?;
+        d.until("remote library settings", |d| d.text("Remote Libraries…").is_some())?;
+        d.click("Remote Libraries…")?;
         wait_for_editor(d)
     };
     let remove = |d: &mut Driver| -> Result<()> {

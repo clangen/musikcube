@@ -51,7 +51,7 @@ namespace {
     // in this copy until Apply, including changes made before switching rows.
     class Editor {
     public:
-        Editor(const LibrarySettings& settings, LibraryId selected)
+        Editor(const LibrarySettings& settings, std::optional<LibraryId> selected)
         : settings(settings)
         , original(settings.remotes)
         , selected(selected) {}
@@ -61,7 +61,7 @@ namespace {
                 auto* editor = reinterpret_cast<Editor*>(l);
                 SetWindowLongPtrW(window, DWLP_USER, l);
                 editor->Initialize(window);
-                return !editor->original.empty();
+                return editor->selected.has_value() && !editor->original.empty();
             }
 
             auto* editor = reinterpret_cast<Editor*>(GetWindowLongPtrW(window, DWLP_USER));
@@ -111,11 +111,11 @@ namespace {
             this->libraries.Attach(dialog, [this](int row) {
                 this->LoadRow(row);
             });
-            if (this->settings.remotes.empty()) {
+            if (!this->selected || this->settings.remotes.empty()) {
                 this->Add();
             }
             else {
-                this->libraries.Populate(this->libraries.RowFor(this->selected));
+                this->libraries.Populate(this->libraries.RowFor(*this->selected));
             }
         }
 
@@ -267,7 +267,7 @@ namespace {
         }
 
         const Servers& original;
-        LibraryId selected;
+        std::optional<LibraryId> selected;
         HWND dialog = nullptr;
         LibraryList libraries { this->settings, LibraryList::Kind::Remote };
         int current = -1;
@@ -275,7 +275,8 @@ namespace {
     };
 }
 
-std::optional<LibrarySettings> EditConnections(HWND parent, const LibrarySettings& settings, LibraryId selected) {
+std::optional<LibrarySettings> EditConnections(
+    HWND parent, const LibrarySettings& settings, std::optional<LibraryId> selected) {
     Editor editor(settings, selected);
     const auto result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SERVER), parent,
         Editor::DialogProc, reinterpret_cast<LPARAM>(&editor));

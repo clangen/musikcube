@@ -7,7 +7,8 @@ impl Browser {
                 return self.dialogs.local_libraries(&mut self.library, id);
             }
             tabs::Action::Edit(id) => return self.dialogs.edit_connection(&self.library, id),
-            tabs::Action::Manage => return self.dialogs.connections(&self.library),
+            tabs::Action::NewLocal => return self.dialogs.new_local_library(&mut self.library),
+            tabs::Action::NewRemote => return self.dialogs.new_remote_library(&self.library),
             tabs::Action::Close(id) => return self.dialogs.open(Editor::CloseTab(id)),
             tabs::Action::Move(from, to) => return self.library.move_tab(from, to),
             tabs::Action::Select(id) => self.library.select_tab(id),

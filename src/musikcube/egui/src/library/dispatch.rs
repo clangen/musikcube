@@ -1,7 +1,12 @@
 use super::*;
 
 impl Library {
+    #[cfg(feature = "checks")]
     pub fn dispatch(&mut self, ui: &egui::Context) -> Result<()> {
+        self.dispatch_events(ui, true)
+    }
+
+    pub fn dispatch_events(&mut self, ui: &egui::Context, allow_track_refresh: bool) -> Result<()> {
         self.musikcore.dispatch()?;
         self.activity.collect(self.core().take_logs());
         let mut notifications = Vec::new();
@@ -58,6 +63,8 @@ impl Library {
         let mut queue = false;
         let mut playlists = false;
         let mut playlist_tracks = false;
+        let mut index_progress = None;
+        let mut index_finished = None;
         for event in events {
             match event {
                 Event::Playback => playback = true,
@@ -90,24 +97,11 @@ impl Library {
                         | ::musikcore::IndexerEvent::Failed(_) => None,
                         ::musikcore::IndexerEvent::Unknown(..) => continue,
                     };
-                    if self.connections.bound != Tab::Local(id) {
-                        continue;
-                    }
-                    if matches!(event, ::musikcore::IndexerEvent::Started(_)) {
-                        self.saw_index_progress = false;
-                    } else {
-                        self.window.dirty_rows.extend(self.window.rows.values().map(|row| row.id));
-                        self.index_dirty = true;
-                        if !self.saw_index_progress
-                            || matches!(event, ::musikcore::IndexerEvent::Finished(_))
-                            || matches!(
-                                event,
-                                ::musikcore::IndexerEvent::Cancelled(_)
-                                    | ::musikcore::IndexerEvent::Failed(_)
-                            )
-                        {
-                            self.next_index_refresh = Instant::now();
-                            self.saw_index_progress = true;
+                    if self.connections.bound == Tab::Local(id) {
+                        if local.scan_updates.is_none() {
+                            index_finished = Some(id);
+                        } else if matches!(event, ::musikcore::IndexerEvent::Progress(_)) {
+                            index_progress = Some(id);
                         }
                     }
                 }
@@ -202,6 +196,14 @@ impl Library {
                             self.browse.sources_loading = false;
                         }
                         (Kind::Search(part), Payload::Tracks(tracks)) => {
+                            /* keep a selection made while a scan refresh was in flight. */
+                            if std::mem::take(&mut self.requests.refreshing_index)
+                                && !allow_track_refresh
+                            {
+                                self.requests.parts.clear();
+                                self.browse.searching = false;
+                                continue;
+                            }
                             if let Some(slot) = self.requests.parts.get_mut(&part) {
                                 *slot = Some(tracks.ids().collect());
                                 self.finish_search()?;
@@ -462,19 +464,26 @@ impl Library {
                 self.refresh()?;
             }
         }
-        let now = Instant::now();
-        if self.index_dirty && !self.using_remote() && now >= self.next_index_refresh {
-            self.index_dirty = false;
-            self.next_index_refresh = now + Duration::from_secs(3);
-            self.refresh_lists()?;
-            // Indexing changes which playlist entries are visible when media comes and goes.
-            if self.browse.page != View::Queue {
+        /* coalesce committed batches in this dispatch. the final refresh also
+        reconciles filtered views and playlists after a cancellation or failure. */
+        if let Tab::Local(id) = self.connections.bound {
+            let finished = index_finished == Some(id);
+            let progress = index_progress == Some(id)
+                && self.unfiltered_library_ready()
+                && !self.categories_loading();
+            if finished {
+                self.refresh_lists()?;
+            }
+            if (finished || (progress && allow_track_refresh)) && self.browse.page != View::Queue {
+                self.window.dirty_rows.extend(self.window.rows.values().map(|row| row.id));
                 self.refresh()?;
+                self.requests.refreshing_index = !finished;
+            } else if progress {
+                /* a selected track holds the list in place without filtering categories. */
+                self.refresh_categories()?;
             }
         }
-        if self.index_dirty && !self.using_remote() {
-            ui.request_repaint_after(self.next_index_refresh.saturating_duration_since(now));
-        }
+        let now = Instant::now();
         if self.notice.as_ref().and_then(|n| n.expires).is_some_and(|expiry| now >= expiry) {
             self.notice = None;
         }

@@ -20,7 +20,8 @@ pub(super) enum Action {
     Disconnect(u64),
     Reconnect(u64),
     TogglePlayback(u64),
-    Manage,
+    NewLocal,
+    NewRemote,
     Move(usize, usize),
 }
 
@@ -230,11 +231,17 @@ impl TabStrip {
             vec2(BUTTON, BUTTON),
         );
         let mut action = None;
-        if round_button(ui, control, Symbol::Add, "Remote Libraries", true, Id::unique("new-tab"))
-            .clicked()
-        {
-            action = Some(Action::Manage);
-        }
+        let add =
+            round_button(ui, control, Symbol::Add, "Add library", true, Id::unique("new-tab"));
+        egui::Popup::menu(&add).show(|ui| {
+            ui.spacing_mut().button_padding.x = MENU_HORIZONTAL_PADDING;
+            if ui.button("New local library…").clicked() {
+                action = Some(Action::NewLocal);
+            }
+            if ui.button("New remote library…").clicked() {
+                action = Some(Action::NewRemote);
+            }
+        });
         if max > 0 {
             let mut held = false;
             for (direction, enabled, label) in [

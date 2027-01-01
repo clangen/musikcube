@@ -116,6 +116,12 @@ void CategoryBrowser::Reset() {
     this->updatingCategories = false;
 }
 
+bool CategoryBrowser::Busy() const {
+    return std::any_of(this->states.begin(), this->states.end(), [](const PageState& state) {
+        return state.loading || state.selectionPending;
+    });
+}
+
 bool CategoryBrowser::Select(CategoryField field, int row) {
     auto& list = List(field);
     auto& state = State(field);

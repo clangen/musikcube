@@ -18,4 +18,5 @@ using Servers = std::vector<Server>;
 const Server* FindServer(const Servers& profiles, LibraryId id);
 std::wstring ValidateServers(const Servers& profiles);
 
-std::optional<LibrarySettings> EditConnections(HWND parent, const LibrarySettings& settings, LibraryId selected);
+std::optional<LibrarySettings> EditConnections(
+    HWND parent, const LibrarySettings& settings, std::optional<LibraryId> selected);

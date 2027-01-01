@@ -61,8 +61,8 @@ namespace {
         : connections(connections)
         , draft(connections.Settings()) {}
 
-        void Show(HWND parent, LibraryId selected) {
-            this->row = this->libraries.RowFor(selected);
+        void Show(HWND parent, std::optional<LibraryId> selected) {
+            this->selected = selected;
             DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_LOCAL_LIBRARIES), parent, DialogProc,
                 reinterpret_cast<LPARAM>(this));
         }
@@ -84,7 +84,7 @@ namespace {
             try {
                 if (message == WM_INITDIALOG) {
                     editor->Initialize(dialog);
-                    return TRUE;
+                    return editor->selected.has_value();
                 }
                 if (message == WM_NOTIFY) {
                     return editor->libraries.Notify(l);
@@ -131,7 +131,12 @@ namespace {
             this->libraries.Attach(dialog, [this](int row) {
                 this->LoadRow(row);
             });
-            this->libraries.Populate(this->row);
+            if (this->selected) {
+                this->libraries.Populate(this->libraries.RowFor(*this->selected));
+            }
+            else {
+                this->Add(this->draft.NewLocal(""));
+            }
         }
 
         LibraryId Id() const { return this->libraries.Id(this->row); }
@@ -395,11 +400,12 @@ namespace {
         LibraryList libraries { this->draft, LibraryList::Kind::Local };
         std::map<LibraryId, Folders> folders;
         HWND dialog = nullptr;
+        std::optional<LibraryId> selected;
         int row = 0;
         bool loading = true;
     };
 }
 
-void EditLocalLibraries(HWND parent, Connections& connections, LibraryId selected) {
+void EditLocalLibraries(HWND parent, Connections& connections, std::optional<LibraryId> selected) {
     LocalLibraries(connections).Show(parent, selected);
 }

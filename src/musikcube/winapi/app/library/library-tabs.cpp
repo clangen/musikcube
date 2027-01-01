@@ -19,13 +19,32 @@ void MainWindow::OnScan(LibraryId id, const mc_indexer_event& event) {
     if (tab != this->libraryTabs.end()) {
         this->tabs.SetActivity(tab - this->libraryTabs.begin(), this->ScanActivity(id));
     }
-    if (event.type == MC_INDEXER_STARTED || event.type == MC_INDEXER_PROGRESS) {
+    if (event.type == MC_INDEXER_STARTED) {
         return;
     }
     if (event.type == MC_INDEXER_FAILED) {
         this->Report(event.payload.result);
     }
     if (!this->library || id != this->connections->Active()) {
+        return;
+    }
+
+    if (event.type == MC_INDEXER_PROGRESS) {
+        /* a batch is already committed. let the current read finish before
+        submitting another and leave specific selections alone. */
+        const auto& changes = this->categorySelectionChanges;
+        const bool selecting = std::any_of(changes.begin(), changes.end(), [](const auto& row) {
+            return row.has_value();
+        });
+        if (selecting || this->categories.Busy() || !this->ShowingAllTracks()) {
+            return;
+        }
+
+        /* a selected track pins its row, but does not filter the categories. */
+        this->RefreshCategories();
+        if (!this->trackList.control.GetSelectedCount()) {
+            this->Refresh(0, TrackRefresh::ScanProgress);
+        }
         return;
     }
 
@@ -184,7 +203,28 @@ void MainWindow::ConnectionError(LibraryId id, const std::wstring& message) {
     status.SetWindowText(message.c_str());
 }
 
-void MainWindow::ShowLocalLibraries(LibraryId selected) {
+void MainWindow::ShowAddLibraryMenu() {
+    enum Action { NewLocal = 1, NewRemote };
+    CMenu menu;
+    menu.CreatePopupMenu();
+    menu.AppendMenu(MF_STRING, NewLocal, Localize(L"new_local_library").c_str());
+    menu.AppendMenu(MF_STRING, NewRemote, Localize(L"new_remote_library").c_str());
+
+    RECT bounds {};
+    this->connectionsButton.GetWindowRect(&bounds);
+    const bool above = this->frameLayout.tabsBottom;
+    const UINT flags = TPM_RETURNCMD | TPM_LEFTALIGN | (above ? TPM_BOTTOMALIGN : TPM_TOPALIGN);
+    const auto action =
+        wtl::Theme::TrackMenu(menu, flags, bounds.left, above ? bounds.top : bounds.bottom, this->m_hWnd);
+    if (action == NewLocal) {
+        this->ShowLocalLibraries(std::nullopt);
+    }
+    else if (action == NewRemote) {
+        this->ShowConnections(std::nullopt);
+    }
+}
+
+void MainWindow::ShowLocalLibraries(std::optional<LibraryId> selected) {
     if (this->editingConnections || this->closing) {
         return;
     }
@@ -193,7 +233,7 @@ void MainWindow::ShowLocalLibraries(LibraryId selected) {
     this->editingConnections = false;
 }
 
-void MainWindow::ShowConnections(LibraryId selected) {
+void MainWindow::ShowConnections(std::optional<LibraryId> selected) {
     if (editingConnections || closing) {
         return;
     }
@@ -238,7 +278,10 @@ void MainWindow::ShowConnections(LibraryId selected) {
 }
 
 LRESULT MainWindow::OnCollection(WORD, WORD command, HWND, BOOL&) {
-    if (command == IDM_LOCAL_LIBRARY) {
+    if (command == IDC_CONNECTIONS) {
+        this->ShowAddLibraryMenu();
+    }
+    else if (command == IDM_LOCAL_LIBRARY) {
         try {
             this->connections->Select(DefaultLocalLibrary);
         }

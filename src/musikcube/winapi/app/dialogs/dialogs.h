@@ -14,4 +14,4 @@ void ConfigurePlugins(musik::core::api::Context& context, HWND parent);
 
 #include "app/settings/server.h"
 class Connections;
-void EditLocalLibraries(HWND parent, Connections& connections, LibraryId selected);
+void EditLocalLibraries(HWND parent, Connections& connections, std::optional<LibraryId> selected);

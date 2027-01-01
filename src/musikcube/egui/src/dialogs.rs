@@ -66,7 +66,16 @@ impl Dialogs {
         self.edit_connection(library, library.settings().selected);
     }
     pub fn edit_connection(&mut self, library: &Library, id: u64) {
-        self.open(Editor::Connections(Box::new(connections::Manager::new(library.settings(), id))));
+        self.open(Editor::Connections(Box::new(connections::Manager::new(
+            library.settings(),
+            Some(id),
+        ))));
+    }
+    pub fn new_remote_library(&mut self, library: &Library) {
+        self.open(Editor::Connections(Box::new(connections::Manager::new(
+            library.settings(),
+            None,
+        ))));
     }
     pub fn local_server(&mut self, library: &mut Library) {
         match server::LocalServer::read(library.core()) {
@@ -79,7 +88,10 @@ impl Dialogs {
         Ok(())
     }
     pub fn local_libraries(&mut self, library: &mut Library, id: u64) {
-        self.open(Editor::LocalLibraries(Box::new(local::Manager::new(library, id))));
+        self.open(Editor::LocalLibraries(Box::new(local::Manager::new(library, Some(id)))));
+    }
+    pub fn new_local_library(&mut self, library: &mut Library) {
+        self.open(Editor::LocalLibraries(Box::new(local::Manager::new(library, None))));
     }
     pub fn settings(&mut self, musikcore: &::musikcore::Context) -> Result<()> {
         self.preferences(musikcore, 0)

@@ -131,6 +131,7 @@ struct Requests {
     inbox: Inbox,
     source_revision: u64,
     generation: u64,
+    refreshing_index: bool,
     ticket: u64,
     active: BTreeMap<u64, (::musikcore::Request, Kind)>,
     parts: BTreeMap<usize, Option<Vec<i64>>>,
@@ -204,13 +205,10 @@ pub struct Library {
     // The browser owns playback. Queue views observe that same session.
     playback: Weak<RefCell<::musikcore::Playback>>,
     events: ::musikcore::ContextEvents,
-    saw_index_progress: bool,
     playback_key: Option<String>,
     queue_snapshot: Option<Queue>,
     pub notice: Option<Notice>,
     pub activity: crate::activity_log::ActivityLog,
-    index_dirty: bool,
-    next_index_refresh: Instant,
     pub playing: Row,
     pub playback_state: ::musikcore::PlaybackState,
     requests: Requests,
@@ -232,13 +230,10 @@ impl Library {
             connections: Default::default(),
             playback: Rc::downgrade(playback),
             events,
-            saw_index_progress: false,
             playback_key: None,
             queue_snapshot: None,
             notice: None,
             activity: Default::default(),
-            index_dirty: false,
-            next_index_refresh: Instant::now(),
             playing: Row::default(),
             playback_state,
             requests: Requests::default(),
@@ -311,6 +306,7 @@ impl Library {
 
     fn cancel_query(&mut self) {
         self.requests.generation += 1;
+        self.requests.refreshing_index = false;
         let obsolete: Vec<_> = self
             .requests
             .active

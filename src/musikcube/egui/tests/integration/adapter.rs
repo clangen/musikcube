@@ -14,9 +14,18 @@ pub(crate) fn index_event(c: &mut Library, id: u64, event: ::musikcore::IndexerE
 
 /* drain owner-thread delivery with a bound, including cancelled request cleanup. */
 fn until(c: &mut Library, ui: &egui::Context, predicate: impl Fn(&Library) -> bool) -> Result<()> {
+    dispatch_until(c, ui, true, predicate)
+}
+
+fn dispatch_until(
+    c: &mut Library,
+    ui: &egui::Context,
+    allow_track_refresh: bool,
+    predicate: impl Fn(&Library) -> bool,
+) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
-        c.dispatch(ui)?;
+        c.dispatch_events(ui, allow_track_refresh)?;
         if predicate(c) {
             return Ok(());
         }
@@ -86,9 +95,44 @@ pub(crate) fn run(c: &mut Library, ui: &egui::Context) -> Result<()> {
         }
         std::thread::park_timeout(Duration::from_millis(2));
     }
-    index_event(c, LOCAL, ::musikcore::IndexerEvent::Finished(72));
+    /* a second commit should expose new rows without waiting for scan completion. */
+    until(c, ui, |c| !c.browse.searching && !c.categories_loading())?;
+    let partial = c.make_result(&original[..2])?;
+    c.adopt(partial);
+    index_event(c, LOCAL, ::musikcore::IndexerEvent::Progress(144));
+    c.dispatch(ui)?;
+    assert!(c.browse.searching, "second batch did not refresh All Tracks");
+
+    /* select a row before dispatching the pending search result. */
+    dispatch_until(c, ui, false, |c| !c.browse.searching && !c.categories_loading())?;
+    assert_eq!(c.ids(), &original[..2]);
+    /* with a track still selected, only the three category lists should grow. */
+    c.browse.categories = Default::default();
+    index_event(c, LOCAL, ::musikcore::IndexerEvent::Progress(160));
+    c.dispatch_events(ui, false)?;
+    assert!(!c.browse.searching);
+    dispatch_until(c, ui, false, |c| !c.categories_loading())?;
+    let [genres, artists, albums] = &c.browse.categories;
+    assert_eq!([genres.total, artists.total, albums.total], [3, 3, 9]);
+    assert_eq!(c.ids(), &original[..2]);
+
+    index_event(c, LOCAL, ::musikcore::IndexerEvent::Progress(180));
+    c.dispatch(ui)?;
+    until(c, ui, |c| !c.browse.searching && !c.categories_loading())?;
+    assert_eq!(c.ids(), original);
+
+    c.browse.filter = "Artist 002".into();
+    c.refresh()?;
+    until(c, ui, |c| !c.browse.searching && !c.categories_loading())?;
+    index_event(c, LOCAL, ::musikcore::IndexerEvent::Progress(216));
+    c.dispatch(ui)?;
+    assert!(!c.browse.searching && c.count() == 24);
+    c.browse.filter.clear();
+    index_event(c, LOCAL, ::musikcore::IndexerEvent::Finished(216));
     c.dispatch(ui)?;
     assert_eq!(c.scan_updates(LOCAL), None);
+    until(c, ui, |c| !c.browse.searching && !c.categories_loading())?;
+    assert_eq!(c.ids(), original);
     println!("ok: index updates replace stale metadata without clearing visible rows");
 
     /* hold an already delivered SDK completion before Library processes it.

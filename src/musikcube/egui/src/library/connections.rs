@@ -517,8 +517,6 @@ impl Library {
         );
         let sidebar = self.connections.inactive.remove(&id).unwrap_or_default();
         self.connections.bound = id;
-        self.index_dirty = false;
-        self.saw_index_progress = false;
         self.requests.source_revision += 1;
         self.browse = Browsing {
             page: if self.browse.page == View::Queue {

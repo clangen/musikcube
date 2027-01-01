@@ -34,9 +34,8 @@ pub struct Manager {
 }
 
 impl Manager {
-    pub fn new(library: &mut Library, id: u64) -> Self {
+    pub fn new(library: &mut Library, selected: Option<u64>) -> Self {
         let draft = library.settings().clone();
-        let active = draft.local(id).map_or(LOCAL, |local| local.id);
         let mut editor = Self {
             next: next_id(&draft),
             draft,
@@ -51,7 +50,12 @@ impl Manager {
             page: Page::Edit,
             error: None,
         };
-        editor.select(library, active);
+        if let Some(id) = selected {
+            let active = editor.draft.local(id).map_or(LOCAL, |local| local.id);
+            editor.select(library, active);
+        } else {
+            editor.add(library, String::new());
+        }
         editor
     }
 

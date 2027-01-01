@@ -34,6 +34,7 @@ public:
 
     View TakeView();
     void RestoreView(View view);
+    bool Busy() const;
     bool Select(CategoryField field, int row);
     bool TypeFilter(CategoryField field, wchar_t character);
     bool HasNameFilter(CategoryField field) const { return !this->State(field).nameFilter.empty(); }
