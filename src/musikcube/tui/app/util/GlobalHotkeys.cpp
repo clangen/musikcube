@@ -37,7 +37,6 @@
 #include "Hotkeys.h"
 #include "Messages.h"
 
-#include <app/overlay/BrowseOverlays.h>
 #include <app/overlay/EqualizerOverlay.h>
 
 #include <cursespp/Window.h>
@@ -106,10 +105,6 @@ bool GlobalHotkeys::Handle(const std::string& kn) {
     }
     else if (Hotkeys::Is(Hotkeys::Stop, kn)) {
         this->playback.Control(MC_PLAYBACK_STOP);
-        return true;
-    }
-    else if (Hotkeys::Is(Hotkeys::RescanMetadata, kn)) {
-        BrowseOverlays::ShowIndexer(this->musikcore);
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::ShowEqualizer, kn)) {

@@ -109,7 +109,7 @@ async function checkSettingsGroups(terminal, hasServer) {
     const middle = Math.floor(terminal.screen.columns / 2);
     const left = rows.map(row => row.slice(0, middle).join('').trimEnd());
     const right = rows.map(row => row.slice(middle).join('').trimEnd());
-    const start = left.indexOf(' > configure local library');
+    const start = left.indexOf(' > configure local libraries');
     if (start < 0) return false;
     const matches = (column, labels) =>
       labels.every((label, i) =>
@@ -117,7 +117,7 @@ async function checkSettingsGroups(terminal, hasServer) {
       );
     return (
       matches(left, [
-        ' > configure local library',
+        ' > configure local libraries',
         ...(hasServer ? [' > configure local server'] : []),
         ' > configure remote libraries',
         '',
@@ -151,11 +151,14 @@ async function checkSettingsGroups(terminal, hasServer) {
 
 async function checkLocalLibrary(terminal) {
   const open = async () => {
-    await terminal.click('> configure local library');
+    await terminal.click('> configure local libraries');
+    await terminal.expect('local library (default)');
     await terminal.expect('music paths');
     await terminal.expect('M-s  save');
   };
-  const close = () => terminal.expect('musikcube version', { absent: 'M-s  save' });
+  const close = async () => {
+    await terminal.expect('musikcube version', { absent: 'local library (default)' });
+  };
   const pathRow = () => {
     const rows = terminal.screen.text().split('\n');
     const y = rows.findIndex(row => row.includes('music paths'));
@@ -163,14 +166,14 @@ async function checkLocalLibrary(terminal) {
   };
   const layoutFits = (columns, wrapped) => {
     const rows = terminal.screen.text().split('\n');
-    const title = rows.find(row => row.includes('─ configure local library '));
+    const title = rows.find(row => row.includes('─ configure local libraries '));
     const add = rows.findIndex(row => row.includes('SPACE  add'));
     const save = rows.findIndex(row => row.includes('M-s  save'));
     return (
       title?.[1] === '┌' &&
       title[columns - 2] === '┐' &&
       add > 0 &&
-      rows[add - 1].slice(1, columns - 1) === '│' + ' '.repeat(columns - 4) + '│' &&
+      (wrapped || rows[add - 1].slice(1, columns - 1) === '│' + ' '.repeat(columns - 4) + '│') &&
       save === add + (wrapped ? 1 : 0) &&
       pathRow()
     );

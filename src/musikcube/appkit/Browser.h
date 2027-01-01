@@ -1,7 +1,7 @@
 #import <AppKit/AppKit.h>
 #include <musikcore/musikcore.hpp>
-#include "../shared/queue-removal.h"
-#include "../shared/RemoteLibrarySettings.h"
+#include <shared/queue-removal.h>
+#include <shared/LibrarySettings.h>
 #import "TrackResults.h"
 #import "LibraryBar.h"
 #import "PlaylistEditor.h"
@@ -16,11 +16,32 @@ namespace appkit {
 std::string RuntimeDirectory();
 inline NSString *const closeToMenuBarKey = @"CloseToMenuBar";
 
+inline NSString *const defaultLocalTabID = @"local";
+
+namespace remoteKey {
+    inline NSString *const identifier = @"id";
+    inline NSString *const name = @"name";
+    inline NSString *const host = @"host";
+    inline NSString *const password = @"password";
+    inline NSString *const websocketPort = @"ws";
+    inline NSString *const httpPort = @"http";
+    inline NSString *const tls = @"tls";
+    inline NSString *const allowUntrusted = @"allow_untrusted";
+    inline NSString *const controlPlayback = @"playback";
+    inline NSString *const transcode = @"transcode";
+    inline NSString *const format = @"format";
+    inline NSString *const bitrate = @"bitrate";
+}
+
 NSDictionary *Preferences();
-NSString *NewConnectionID();
-musik::cube::SavedRemoteLibrary ServerProfileFromFields(NSDictionary *fields);
+const musik::cube::LibrarySettings &SavedLibraries();
+mc_result SaveLibraries(musik::cube::LibrarySettings &draft);
+mc_result SelectLibrary(musik::cube::LibraryId id);
+NSArray<NSDictionary *> *RemoteConnections();
+NSArray<NSString *> *OpenRemoteIDs();
+musik::cube::SavedRemoteLibrary RemoteLibraryFromFields(NSDictionary *fields);
 void SetPreference(NSString *key, id value);
-mc_result SaveConnections(NSArray<NSDictionary *> *profiles, NSArray<NSString *> *open);
+mc_result SaveConnections(NSArray<NSDictionary *> *remotes, NSArray<NSString *> *open);
 void SavePreferences();
 
 constexpr CGFloat iconSize = 16;
@@ -171,6 +192,11 @@ struct LibraryView {
     TableScrollPosition tracks;
 };
 
+struct LocalTab {
+    api::Library origin;
+    LibraryView view;
+};
+
 struct QueueOrigin {
     NSString *label = nil;
     bool offline = false;
@@ -209,7 +235,6 @@ struct TrackRow {
   @private
     std::unique_ptr<api::Context> core;
     std::unique_ptr<api::Playback> playback;
-    std::unique_ptr<api::Indexer> indexer;
     api::Listener playbackListener;
     api::Listener queueListener;
     api::Listener indexerListener;
@@ -230,7 +255,8 @@ struct TrackRow {
     NSTextField *connectionMessage;
     NSButton *reconnectButton;
     NSButton *editConnectionButton;
-    LibraryView localView;
+    std::map<musik::cube::LibraryId, LocalTab> localTabs;
+    musik::cube::LibraryId activeLocal;
     NSMutableArray<RemoteTab *> *remoteTabs, *hiddenRemotes;
     /* a selected server may still be connecting when its tab becomes visible. */
     RemoteTab *daemonTab, *activeRemote, *pendingRemote, *playbackRemote;
@@ -347,8 +373,9 @@ struct TrackRow {
 - (BOOL)transportControlsFlipped;
 - (void)toggleTransportControls:(id)sender;
 - (void)buildMenus;
+- (void)addLibrary:(NSButton *)sender;
 - (LibraryBar *)buildLibraryBar;
-- (void)folders:(id)sender;
+- (BOOL)canScanLibrary;
 - (void)rescan:(id)sender;
 @end
 
@@ -378,22 +405,28 @@ struct TrackRow {
 - (void)cancelPlaylistEdit;
 @end
 
-@interface Browser (Connections)
+@interface Browser (RemoteLibraries)
 - (NSString *)serverName:(const api::Library &)origin;
-- (void)restoreConnections;
-- (void)shutdownConnections;
-- (void)showConnections:(id)sender;
-- (void)localLibrary:(id)sender;
+- (void)shutdownRemoteLibraries;
+- (void)showRemoteLibraries:(id)sender;
 - (void)toggleLocalDaemon:(id)sender;
 - (void)startLocalDaemon;
+- (void)reconnect:(id)sender;
+@end
+
+@interface Browser (LibraryTabs)
+- (void)restoreLibraryTabs;
+- (api::Library)openLocalSource:(const musik::cube::SavedLocalLibrary &)saved;
+- (const api::Library &)localSource:(musik::cube::LibraryId)identity;
+- (void)updateLocalTabs;
+- (void)defaultLocalLibrary:(id)sender;
 - (BOOL)playbackMatchesTab;
 - (LibraryView &)libraryView;
 - (const api::Library &)playlistLibrary;
 - (void)syncTabs;
 - (void)chooseLibrary:(NSSegmentedControl *)sender;
 - (NSMenu *)menuForLibraryTab:(NSInteger)tag;
-- (void)closeConnection:(NSButton *)sender;
-- (void)reconnect:(id)sender;
+- (void)closeLibraryTab:(NSButton *)sender;
 @end
 
 @interface Browser (Docking)
@@ -432,6 +465,9 @@ struct TrackRow {
 - (void)togglePeakMeterColors:(id)sender;
 - (void)configureOutput:(id)sender;
 - (void)settings:(NSString *)name view:(NSView *)view;
+@end
+
+@interface Browser (LocalLibraries)
 - (void)librarySettings:(id)sender;
 @end
 

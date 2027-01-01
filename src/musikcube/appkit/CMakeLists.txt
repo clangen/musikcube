@@ -66,7 +66,10 @@ target_link_libraries(musikcube-launcher PRIVATE "-framework AppKit")
 set(appkit_sources
     main.mm
     Browser.mm
-    Connections.mm
+    LibraryTabs.mm
+    LibraryEditor.mm
+    LocalLibraries.mm
+    RemoteLibraries.mm
     LibraryBar.mm
     Sidebar.mm
     TrackResults.mm
@@ -93,6 +96,7 @@ set(appkit_sources
 function(configure_appkit_player target)
     add_dependencies(${target} appkit-icon)
     target_compile_options(${target} PRIVATE -fobjc-arc)
+    target_include_directories(${target} PRIVATE "${root}/src/musikcube")
 
     target_link_libraries(${target} PRIVATE
         musikcore::musikcore

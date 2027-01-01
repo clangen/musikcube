@@ -4,11 +4,13 @@
 
 @class Browser;
 
+enum class TabKind { Local, LocalDaemon, RemoteStream, RemoteControl };
+
 struct LibraryTab {
     NSString *identifier;
     NSString *title;
     NSString *offlineReason = nil;
-    bool controlsServer = false;
+    TabKind kind = TabKind::Local;
 };
 
 NSButton *MakeAddButton(NSString *label, id target, SEL action);

@@ -11,7 +11,7 @@ namespace musik { namespace cube {
     public:
         enum class LocalState { Ready, Syncing, DaemonConnected, DaemonOffline };
 
-        LibraryHeaderWindow(LibraryConnections& connections, std::function<void(ServerId)> select);
+        LibraryHeaderWindow(LibraryConnections& connections, std::function<void(LibraryId)> select);
 
         void Update(LocalState state, int tracksProcessed);
         bool HasTabs() const { return !this->tabs.empty(); }
@@ -25,13 +25,13 @@ namespace musik { namespace cube {
 
     private:
         struct Tab {
-            ServerId id;
+            LibraryId id;
             std::string label;
             bool connected;
         };
 
         struct Button {
-            ServerId id;
+            LibraryId id;
             int left;
             int right;
         };
@@ -39,7 +39,7 @@ namespace musik { namespace cube {
         void UpdateTabs(LocalState state);
 
         LibraryConnections& connections;
-        std::function<void(ServerId)> select;
+        std::function<void(LibraryId)> select;
         std::string banner;
         std::vector<Tab> tabs;
         std::vector<Button> buttons;

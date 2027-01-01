@@ -37,33 +37,50 @@
 #include <app/model/DirectoryAdapter.h>
 #include <cursespp/OverlayBase.h>
 #include <cursespp/SimpleScrollAdapter.h>
-#include <musikcore/indexer.hpp>
+#include <app/util/LibraryConnections.h>
 #include <functional>
 
 namespace musik { namespace cube {
     class LocalLibrarySettingsLayout : public cursespp::OverlayBase, public sigslot::has_slots<> {
     public:
-        LocalLibrarySettingsLayout(core::api::Context& musikcore, bool daemon, std::function<void(bool)> setDaemon);
+        using BeforeLibraryChange = std::function<void(std::function<void()>)>;
+
+        static void Show(LibraryConnections& connections, bool daemon, BeforeLibraryChange beforeLibraryChange);
 
         bool KeyPress(const std::string& key) override;
         void Layout() override;
 
     private:
+        LocalLibrarySettingsLayout(
+            LibraryConnections& connections, bool daemon, BeforeLibraryChange beforeLibraryChange);
+
+        void OnSelectorActivated(cursespp::TextLabel*);
+        void Select(LibraryId id);
+        void Edit(bool adding);
+        bool ApplyEdit(bool adding, std::string name, bool visible);
+        void Remove();
+        void Save();
+        void Apply();
         void OnDotfilesChanged(cursespp::Checkbox*, bool checked);
         void OnDirectoryActivated(cursespp::ListWindow*, size_t index);
         void AddSelectedDirectory();
         void RemoveSelectedDirectory();
         void RefreshPaths();
-        bool Save();
+        mc_result SavePreferences();
 
-        core::api::Indexer indexer;
-        std::function<void(bool)> setDaemon;
+        LibraryConnections& connections;
+        LibrarySettings draft;
+        LibraryConnections::MusicPaths paths;
+        LibraryId id = DefaultLocalLibrary;
+        bool daemon;
+        BeforeLibraryChange beforeLibraryChange;
+        std::shared_ptr<cursespp::TextLabel> selector;
+        std::shared_ptr<cursespp::ShortcutsWindow> actions;
         std::shared_ptr<DirectoryAdapter> browseAdapter;
         std::shared_ptr<cursespp::SimpleScrollAdapter> pathsAdapter;
         std::shared_ptr<cursespp::ListWindow> browseList, pathsList;
         std::shared_ptr<cursespp::Checkbox> dotfiles, sync, removeMissing, viaDaemon;
-        std::shared_ptr<cursespp::TextLabel> daemonNote;
+        std::shared_ptr<cursespp::TextLabel> notice;
         std::shared_ptr<cursespp::ShortcutsWindow> pathActions, buttons;
-        std::vector<std::string> paths;
     };
 } }

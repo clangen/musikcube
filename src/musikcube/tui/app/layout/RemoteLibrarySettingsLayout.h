@@ -47,8 +47,8 @@ namespace musik { namespace cube {
 
         RemoteLibrarySettingsLayout();
 
-        void Load(const SavedRemoteLibrary& profile);
-        SavedRemoteLibrary Profile() const;
+        void Load(const SavedRemoteLibrary& remote);
+        SavedRemoteLibrary Remote() const;
         int MinimumWidth() const;
         void OnLayout() override;
 
@@ -63,8 +63,8 @@ namespace musik { namespace cube {
         void OnActivateTranscoderBitrate(cursespp::TextLabel* label);
         void UpdateChoices();
 
-        ServerId id = LocalLibrary;
-        bool showTab = true;
+        LibraryId id = DefaultLocalLibrary;
+        bool connectLocal = false;
         bool onlyUnrecognized = false;
         std::string savedPassword;
         bool controlPlayback = false;

@@ -2,11 +2,6 @@
 #include <unistd.h>
 
 namespace {
-NSString *const profilesKey = @"Connections";
-NSString *const openKey = @"OpenConnectionIDs";
-NSString *const selectedKey = @"SelectedConnectionID";
-NSString *const orderKey = @"LibraryTabOrder";
-
 NSString *configRoot() {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     NSString *root = env[@"XDG_CONFIG_HOME"];
@@ -38,7 +33,7 @@ void importCarbonKeys(NSDictionary *source, NSMutableDictionary *result) {
 }
 
 /* the old app and command had separate defaults domains. import only AppKit's keys, once,
-and never seed an isolated profile from the user's normal login. */
+and never seed an isolated test from the user's normal login. */
 NSDictionary *legacyPreferences() {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     if ([env[@"MUSIKCUBE_GUI_CONFIG"] length] || [env[@"XDG_CONFIG_HOME"] length]) {
@@ -164,45 +159,8 @@ bool validUI(NSDictionary *ui) {
 }
 
 NSMutableDictionary *values;
-musik::cube::RemoteLibrarySettings saved;
-bool uiFailed, connectionsFailed, uiDirty, connectionsDirty, saveScheduled;
-
-NSArray *connectionKeys() { return @[ profilesKey, selectedKey, openKey, orderKey ]; }
-
-void loadConnections() {
-    saved = musik::cube::RemoteLibrarySettings::Read();
-    NSMutableArray *profiles = [NSMutableArray array];
-    NSMutableArray *open = [NSMutableArray array];
-    NSMutableArray *order = [NSMutableArray array];
-    for (const auto &server : saved.profiles) {
-        NSString *key = @(server.id).stringValue;
-        [profiles addObject:@{
-            @"id" : key,
-            @"name" : Text(server.name),
-            @"host" : Text(server.host),
-            @"password" : Text(server.password),
-            @"ws" : @(server.websocketPort).stringValue,
-            @"http" : @(server.httpPort).stringValue,
-            @"tls" : @(server.tls),
-            @"allow_untrusted" : @(server.allowUntrusted),
-            @"playback" : @(server.controlPlayback),
-            @"transcode" : @(static_cast<unsigned>(server.transcodeMode)),
-            @"format" : @(static_cast<unsigned>(server.encoder)),
-            @"bitrate" : @(server.bitrate)
-        }];
-        if (server.showTab) {
-            [open addObject:key];
-        }
-    }
-    for (auto tab : saved.order) {
-        [order addObject:tab ? @(tab).stringValue : @"local"];
-    }
-    values[profilesKey] = profiles;
-    values[orderKey] = order;
-    values[openKey] = open;
-    const auto selected = saved.VisibleSelection();
-    values[selectedKey] = selected ? @(selected).stringValue : nil;
-}
+musik::cube::LibrarySettings saved;
+bool uiFailed, librariesFailed, uiDirty, saveScheduled;
 
 void loadPreferences() {
     NSString *path = settingsPath(@"appkit.json");
@@ -224,41 +182,36 @@ void loadPreferences() {
     }
     values = [(ui ?: (uiFailed ? @{} : legacyPreferences())) mutableCopy];
     uiDirty = importing && !uiFailed && (ui || values.count);
-    [values removeObjectsForKeys:connectionKeys()];
+    /* keep credentials and desktop tab state out of the UI preferences. */
+    [values removeObjectsForKeys:@[ @"Connections", @"SelectedConnectionID", @"OpenConnectionIDs", @"LibraryTabOrder" ]];
     try {
-        loadConnections();
+        saved = musik::cube::LibrarySettings::Read();
     } catch (const api::Error &) {
-        NSLog(@"Could not read remote libraries. Leaving the existing file untouched.");
-        connectionsFailed = true;
+        NSLog(@"Could not read libraries. Leaving the existing file untouched.");
+        librariesFailed = true;
     }
-    if (uiDirty || connectionsDirty) {
+    if (uiDirty) {
         appkit::SavePreferences();
     }
 }
 } // namespace
 
 namespace appkit {
-musik::cube::SavedRemoteLibrary ServerProfileFromFields(NSDictionary *fields) {
+musik::cube::SavedRemoteLibrary RemoteLibraryFromFields(NSDictionary *fields) {
     musik::cube::SavedRemoteLibrary server;
-    server.id = [fields[@"id"] intValue];
-    server.name = [fields[@"name"] UTF8String] ?: "";
-    server.host = [fields[@"host"] UTF8String] ?: "";
-    server.password = [fields[@"password"] UTF8String] ?: "";
-    server.websocketPort = [fields[@"ws"] intValue];
-    server.httpPort = [fields[@"http"] intValue];
-    server.tls = [fields[@"tls"] boolValue];
-    server.allowUntrusted = [fields[@"allow_untrusted"] boolValue];
-    server.controlPlayback = [fields[@"playback"] boolValue];
-    server.transcodeMode = static_cast<mc_remote_transcode_mode>([fields[@"transcode"] unsignedIntValue]);
-    server.encoder = static_cast<mc_remote_transcoder_format>([fields[@"format"] unsignedIntValue]);
-    server.bitrate = [fields[@"bitrate"] unsignedIntValue] ?: 128;
+    server.id = [fields[appkit::remoteKey::identifier] intValue];
+    server.name = [fields[appkit::remoteKey::name] UTF8String] ?: "";
+    server.host = [fields[appkit::remoteKey::host] UTF8String] ?: "";
+    server.password = [fields[appkit::remoteKey::password] UTF8String] ?: "";
+    server.websocketPort = [fields[appkit::remoteKey::websocketPort] intValue];
+    server.httpPort = [fields[appkit::remoteKey::httpPort] intValue];
+    server.tls = [fields[appkit::remoteKey::tls] boolValue];
+    server.allowUntrusted = [fields[appkit::remoteKey::allowUntrusted] boolValue];
+    server.controlPlayback = [fields[appkit::remoteKey::controlPlayback] boolValue];
+    server.transcodeMode = static_cast<mc_remote_transcode_mode>([fields[appkit::remoteKey::transcode] unsignedIntValue]);
+    server.encoder = static_cast<mc_remote_transcoder_format>([fields[appkit::remoteKey::format] unsignedIntValue]);
+    server.bitrate = [fields[appkit::remoteKey::bitrate] unsignedIntValue] ?: 128;
     return server;
-}
-
-NSString *NewConnectionID() {
-    Preferences();
-    static auto next = saved.NextId();
-    return @(next++).stringValue;
 }
 
 NSDictionary *Preferences() {
@@ -274,11 +227,7 @@ void SetPreference(NSString *key, id value) {
         return;
     }
     values[key] = [value copy];
-    if ([connectionKeys() containsObject:key]) {
-        connectionsDirty = true;
-    } else {
-        uiDirty = true;
-    }
+    uiDirty = true;
     if (!saveScheduled) {
         saveScheduled = true;
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -287,46 +236,88 @@ void SetPreference(NSString *key, id value) {
     }
 }
 
-mc_result SaveConnections(NSArray<NSDictionary *> *profiles, NSArray<NSString *> *open) {
-    if (connectionsFailed) {
+const musik::cube::LibrarySettings &SavedLibraries() {
+    Preferences();
+    return saved;
+}
+
+NSArray<NSDictionary *> *RemoteConnections() {
+    NSMutableArray *remotes = [NSMutableArray array];
+    for (const auto &server : SavedLibraries().remotes) {
+        if (server.connectLocal) {
+            continue;
+        }
+        NSString *key = @(server.id).stringValue;
+        [remotes addObject:@{
+            appkit::remoteKey::identifier : key,
+            appkit::remoteKey::name : Text(server.name),
+            appkit::remoteKey::host : Text(server.host),
+            appkit::remoteKey::password : Text(server.password),
+            appkit::remoteKey::websocketPort : @(server.websocketPort).stringValue,
+            appkit::remoteKey::httpPort : @(server.httpPort).stringValue,
+            appkit::remoteKey::tls : @(server.tls),
+            appkit::remoteKey::allowUntrusted : @(server.allowUntrusted),
+            appkit::remoteKey::controlPlayback : @(server.controlPlayback),
+            appkit::remoteKey::transcode : @(static_cast<unsigned>(server.transcodeMode)),
+            appkit::remoteKey::format : @(static_cast<unsigned>(server.encoder)),
+            appkit::remoteKey::bitrate : @(server.bitrate)
+        }];
+    }
+    return remotes;
+}
+
+NSArray<NSString *> *OpenRemoteIDs() {
+    NSMutableArray *open = [NSMutableArray array];
+    const auto &libraries = SavedLibraries();
+    for (const auto &server : libraries.remotes) {
+        if (!server.connectLocal && libraries.IsOpen(server.id)) {
+            [open addObject:@(server.id).stringValue];
+        }
+    }
+    return open;
+}
+
+mc_result SelectLibrary(musik::cube::LibraryId id) {
+    return librariesFailed ? MC_ERROR_IO : saved.Select(id);
+}
+
+mc_result SaveLibraries(musik::cube::LibrarySettings &draft) {
+    if (librariesFailed) {
         return MC_ERROR_IO;
-    }
-    auto draft = saved;
-    draft.profiles.clear();
-    draft.order.clear();
-    for (NSDictionary *fields in profiles) {
-        auto server = ServerProfileFromFields(fields);
-        server.showTab = [open containsObject:fields[@"id"]];
-        draft.profiles.push_back(std::move(server));
-    }
-    for (NSString *key in values[orderKey]) {
-        draft.order.push_back(key.intValue);
-    }
-    const auto selected = [values[selectedKey] intValue];
-    if (selected != saved.VisibleSelection()) {
-        draft.selected = selected;
     }
     const auto result = draft.Save();
     if (result == MC_OK) {
-        saved = std::move(draft);
-        values[profilesKey] = [profiles copy];
-        values[openKey] = [open copy];
-        const auto active = saved.VisibleSelection();
-        values[selectedKey] = active ? @(active).stringValue : nil;
-        connectionsDirty = false;
+        saved = draft;
     }
     return result;
 }
 
+mc_result SaveConnections(NSArray<NSDictionary *> *remotes, NSArray<NSString *> *open) {
+    auto draft = SavedLibraries();
+    /* leave daemon entries managed by other clients in their original tab positions. */
+    auto &servers = draft.remotes;
+    servers.erase(std::remove_if(servers.begin(), servers.end(), [](const auto &row) {
+        return !row.connectLocal;
+    }), servers.end());
+    for (NSDictionary *fields in remotes) {
+        auto server = RemoteLibraryFromFields(fields);
+        if ([open containsObject:fields[remoteKey::identifier]]) {
+            draft.SetOpen(server.id, true);
+        }
+        servers.push_back(std::move(server));
+    }
+    for (const auto &server : saved.remotes) {
+        if (!server.connectLocal && ![open containsObject:@(server.id).stringValue]) {
+            draft.SetOpen(server.id, false);
+        }
+    }
+    return SaveLibraries(draft);
+}
+
 void SavePreferences() {
     saveScheduled = false;
-    if (connectionsDirty && SaveConnections(values[profilesKey], values[openKey]) != MC_OK) {
-        [(Browser *)NSApp.delegate presentError:@"Could not save remote libraries. Changes are unsaved."];
-    }
     if (uiDirty && !uiFailed) {
-        NSMutableDictionary *ui = [values mutableCopy];
-        [ui removeObjectsForKeys:connectionKeys()];
-        writeFile(settingsPath(@"appkit.json"), ui);
+        writeFile(settingsPath(@"appkit.json"), values);
     }
     uiDirty = false;
 }

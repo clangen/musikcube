@@ -126,13 +126,16 @@ void LibraryNotConnectedLayout::OnVisibilityChanged(bool visible) {
 
 bool LibraryNotConnectedLayout::KeyPress(const std::string& key) {
     const auto id = this->connections.Active();
-    if (id != LocalLibrary && !this->connections.Connecting()) {
+    if (id != DefaultLocalLibrary && !this->connections.Connecting()) {
         if (Hotkeys::Is(Hotkeys::ViewRefresh, key)) {
             this->Broadcast(message::SelectLibrary, id);
             return true;
         }
         if (key == editKey) {
-            this->Broadcast(message::ConfigureRemoteLibraries, id);
+            const auto configure = this->connections.IsLocal(id)
+                ? message::ConfigureLocalLibrary
+                : message::ConfigureRemoteLibraries;
+            this->Broadcast(configure, id);
             return true;
         }
     }
@@ -141,9 +144,16 @@ bool LibraryNotConnectedLayout::KeyPress(const std::string& key) {
 
 void LibraryNotConnectedLayout::UpdateErrorText() {
     this->actions->RemoveAll();
-    if (this->connections.Active() != LocalLibrary) {
-        const auto& profiles = this->connections.Profiles();
-        const auto selected = std::ranges::find(profiles, this->connections.Active(), &SavedRemoteLibrary::id);
+    if (this->connections.Active() != DefaultLocalLibrary) {
+        if (const auto* local = this->connections.FindLocal(this->connections.Active())) {
+            this->messageText->SetText(u8fmt(_TSTR("settings_local_open_failed"), local->name.c_str()));
+            this->errorText->SetText("");
+            this->actions->AddShortcut(Hotkeys::Get(Hotkeys::ViewRefresh), _TSTR("button_retry"));
+            this->actions->AddShortcut(editKey, _TSTR("settings_configure_local_libraries"));
+            return;
+        }
+        const auto& remotes = this->connections.Remotes();
+        const auto selected = std::ranges::find(remotes, this->connections.Active(), &SavedRemoteLibrary::id);
         const auto error = this->connections.Error();
         const bool connecting = this->connections.Connecting();
         this->messageText->SetText(connecting

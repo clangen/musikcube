@@ -59,7 +59,6 @@ namespace musik { namespace cube { namespace prefs {
     const std::string keys::ShowFilenameForUntitledTracks = "ShowFilenameForUntitledTracks";
     const std::string keys::DisableWindowTitleUpdates = "DisableWindowTitleUpdates";
     const std::string keys::AppQuitKey = "AppQuitKey";
-    const std::string keys::DaemonExecutablePath = "DaemonExecutablePath";
 
     #ifdef WIN32
     const bool defaults::DisableWindowTitleUpdates = false;
@@ -68,4 +67,3 @@ namespace musik { namespace cube { namespace prefs {
     #endif
 
 } } }
-

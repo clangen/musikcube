@@ -33,7 +33,6 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include <stdafx.h>
-#include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/paths.hpp>
 
 #include <musikcore/settings.hpp>
@@ -59,7 +58,7 @@
 #include <musikcore/log.hpp>
 
 #ifdef __APPLE__
-#include "../shared/terminal-startup.h"
+#include <shared/terminal-startup.h>
 #include <cstring>
 #include <notify.h>
 #include <uuid/uuid.h>
@@ -142,10 +141,10 @@ int main(int argc, char* argv[]) {
     setenv("TERMINFO_DIRS", terminfoDirs.c_str(), 1);
 #endif
 
-    /* the context outlives the app and every view that borrows it. */
+    /* the context outlives the app and every view that uses it. */
     ConsoleLogger consoleLogger;
     mc_context_options apiOptions = MC_CONTEXT_OPTIONS_DEFAULT;
-    apiOptions.flags = MC_CONTEXT_ENABLE_LOGGING | MC_CONTEXT_START_LOCAL;
+    apiOptions.flags = MC_CONTEXT_ENABLE_LOGGING;
     apiOptions.log = ConsoleLogger::OnLog;
     apiOptions.log_user_data = &consoleLogger;
     apiOptions.wakeup_user_data = &Window::MessageQueue();

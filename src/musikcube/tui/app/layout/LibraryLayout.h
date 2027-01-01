@@ -48,7 +48,6 @@
 #include <app/window/TransportWindow.h>
 #include <app/util/LayoutSettings.h>
 #include <musikcore/settings.hpp>
-#include <musikcore/indexer.hpp>
 
 #include <optional>
 #include <sigslot/sigslot.h>

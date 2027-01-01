@@ -61,7 +61,6 @@ namespace musik { namespace cube { namespace prefs {
         extern const std::string ShowFilenameForUntitledTracks;
         extern const std::string DisableWindowTitleUpdates;
         extern const std::string AppQuitKey;
-        extern const std::string DaemonExecutablePath;
     }
 
     namespace defaults {
@@ -70,4 +69,3 @@ namespace musik { namespace cube { namespace prefs {
     }
 
 } } }
-

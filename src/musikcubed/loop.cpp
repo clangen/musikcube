@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <unistd.h>
 #include <ev++.h>
-#include <musikcore/common/InternalSettingKeys.h>
+#include <shared/SettingKeys.h>
 #include <musikcore/musikcore.hpp>
 
 namespace api = musik::core::api;
@@ -48,7 +48,7 @@ static std::string statusText(api::Context& context, const std::string& lockPath
     output << "\n  musikcubed is running with pid " << getpid() << "\n\n  lockfile: " << lockPath << '\n';
     auto playback = context.GetPlayback();
     mc_indexer_state state {};
-    const auto result = mc_indexer_get_state(context.Get(), &state);
+    const auto result = mc_library_indexer_get_state(context.Get(), context.GetDefaultLocalLibrary().Get(), &state);
     output << "  indexer: " << (result == MC_OK ? indexerName(state) : "unavailable") << '\n';
     output << "  rescan interval: " << (intervalSeconds > 0 ? std::to_string(intervalSeconds) + " s" : "disabled")
            << '\n';
@@ -123,7 +123,7 @@ private:
     void Rescan(ev::sig&, int) { this->ScheduleScan("received SIGUSR1, rescanning the library"); }
 
     void PeriodicRescan(ev::timer&, int) {
-        const auto state = api::Indexer(*this->context).State();
+        const auto state = this->context->GetDefaultLocalLibrary().IndexerState(*this->context);
         if (state == MC_INDEXER_INDEXING || state == MC_INDEXER_STOPPING) {
             api::WriteLog(MC_LOG_INFO, "daemon", "indexer busy, skipping periodic scan");
             return;
@@ -132,7 +132,7 @@ private:
     }
 
     void ScheduleScan(const char* message) {
-        const auto status = api::Indexer(*this->context).Schedule(MC_INDEXER_SCAN_ALL);
+        const auto status = this->context->GetDefaultLocalLibrary().ScheduleScan(*this->context, MC_INDEXER_SCAN_ALL);
         if (status == MC_OK) {
             api::WriteLog(MC_LOG_INFO, "daemon", message);
         }
@@ -198,18 +198,18 @@ static void MC_CALL logToConsole(void*, mc_log_level, mc_string_view tag, mc_str
 int runDaemonLoop(const std::string& lockPath, bool foreground, const std::function<void()>& ready) {
     DaemonLoop loop(lockPath);
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
-    options.flags = MC_CONTEXT_ENABLE_LOGGING | MC_CONTEXT_START_LOCAL;
+    options.flags = MC_CONTEXT_ENABLE_LOGGING;
     options.wakeup = DaemonLoop::Wake;
     options.wakeup_user_data = &loop;
     options.log = foreground ? logToConsole : nullptr;
     api::Context context(options);
 
     const api::Settings prefs { MC_SETTINGS_APPLICATION };
-    if (prefs.GetBool(MC_SETTING_KEY_SYNC_ON_STARTUP, true)) {
-        api::Indexer(context).Schedule(MC_INDEXER_SCAN_ALL);
+    if (prefs.GetBool(musik::appprefs::keys::SyncOnStartup, true)) {
+        context.GetDefaultLocalLibrary().ScheduleScan(context, MC_INDEXER_SCAN_ALL);
     }
 
-    const int intervalSeconds = prefs.GetInt(MC_SETTING_KEY_DAEMON_RESCAN_INTERVAL_SECONDS, 0);
+    const int intervalSeconds = prefs.GetInt(musik::appprefs::keys::DaemonRescanIntervalSeconds, 0);
     const int result = loop.Run(context, intervalSeconds, ready);
     return context.Close() == MC_OK ? result : EXIT_FAILURE;
 }

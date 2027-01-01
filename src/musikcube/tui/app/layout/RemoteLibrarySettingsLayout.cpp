@@ -139,26 +139,43 @@ RemoteLibrarySettingsLayout::RemoteLibrarySettingsLayout() {
     this->Load({});
 }
 
-void RemoteLibrarySettingsLayout::Load(const SavedRemoteLibrary& profile) {
-    this->id = profile.id;
-    this->showTab = profile.showTab;
-    this->savedPassword = profile.password;
-    this->onlyUnrecognized = profile.transcodeMode == MC_REMOTE_TRANSCODE_UNRECOGNIZED;
-    this->nameInput->SetText(profile.name);
-    this->hostInput->SetText(profile.host);
-    this->wssPortInput->SetText(std::to_string(profile.websocketPort));
-    this->httpPortInput->SetText(std::to_string(profile.httpPort));
-    this->pwInput->SetText(profile.password);
-    this->tlsCheckbox->SetChecked(profile.tls);
-    this->untrustedHttpCheckbox->SetChecked(profile.allowUntrusted);
-    this->transcoderCheckbox->SetChecked(profile.transcodeMode);
-    this->controlPlayback = profile.controlPlayback;
-    this->format = formats.at(profile.encoder);
-    this->bitrate = profile.bitrate;
+void RemoteLibrarySettingsLayout::Load(const SavedRemoteLibrary& remote) {
+    this->id = remote.id;
+    /* the local server's endpoint and credentials come from its plugin. */
+    if (this->connectLocal != remote.connectLocal) {
+        this->connectLocal = remote.connectLocal;
+        const IWindowPtr endpoint[] {
+            this->hostInput, this->wssPortInput, this->httpPortInput, this->pwInput,
+            this->hostLabel, this->wssPortLabel, this->httpPortLabel, this->pwLabel,
+            this->tlsCheckbox, this->untrustedHttpCheckbox,
+        };
+        for (const auto& control : endpoint) {
+            if (this->connectLocal) {
+                control->Hide();
+            }
+            else {
+                control->Show();
+            }
+        }
+        this->IndexFocusables();
+    }
+    this->savedPassword = remote.password;
+    this->onlyUnrecognized = remote.transcodeMode == MC_REMOTE_TRANSCODE_UNRECOGNIZED;
+    this->nameInput->SetText(remote.name);
+    this->hostInput->SetText(remote.host);
+    this->wssPortInput->SetText(std::to_string(remote.websocketPort));
+    this->httpPortInput->SetText(std::to_string(remote.httpPort));
+    this->pwInput->SetText(remote.password);
+    this->tlsCheckbox->SetChecked(remote.tls);
+    this->untrustedHttpCheckbox->SetChecked(remote.allowUntrusted);
+    this->transcoderCheckbox->SetChecked(remote.transcodeMode);
+    this->controlPlayback = remote.controlPlayback;
+    this->format = formats.at(remote.encoder);
+    this->bitrate = remote.bitrate;
     this->UpdateChoices();
 }
 
-SavedRemoteLibrary RemoteLibrarySettingsLayout::Profile() const {
+SavedRemoteLibrary RemoteLibrarySettingsLayout::Remote() const {
     return {
         .id = this->id,
         .name = this->nameInput->GetText(),
@@ -168,12 +185,13 @@ SavedRemoteLibrary RemoteLibrarySettingsLayout::Profile() const {
         .httpPort = readPort(this->httpPortInput->GetText()),
         .tls = this->tlsCheckbox->IsChecked(),
         .allowUntrusted = this->untrustedHttpCheckbox->IsChecked(),
-        .transcodeMode = !this->transcoderCheckbox->IsChecked() ? MC_REMOTE_TRANSCODE_ORIGINAL :
-            (this->onlyUnrecognized ? MC_REMOTE_TRANSCODE_UNRECOGNIZED : MC_REMOTE_TRANSCODE_ALWAYS),
+        .transcodeMode = !this->transcoderCheckbox->IsChecked()
+            ? MC_REMOTE_TRANSCODE_ORIGINAL
+            : (this->onlyUnrecognized ? MC_REMOTE_TRANSCODE_UNRECOGNIZED : MC_REMOTE_TRANSCODE_ALWAYS),
         .encoder = static_cast<mc_remote_transcoder_format>(std::ranges::find(formats, this->format) - formats.begin()),
         .bitrate = static_cast<uint32_t>(this->bitrate),
         .controlPlayback = this->controlPlayback,
-        .showTab = this->showTab,
+        .connectLocal = this->connectLocal,
     };
 }
 
@@ -200,15 +218,15 @@ void RemoteLibrarySettingsLayout::OnLayout() {
         input->MoveAndResize(labelWidth + 1, y++, cells, 1);
     };
     field(this->nameLabel, this->nameInput, inputWidth);
-    field(this->hostLabel, this->hostInput, inputWidth);
-    field(this->wssPortLabel, this->wssPortInput, 6);
-    field(this->httpPortLabel, this->httpPortInput, 6);
-    field(this->pwLabel, this->pwInput, inputWidth);
-
-    ++y;
-    this->tlsCheckbox->MoveAndResize(0, y++, width, 1);
-    this->untrustedHttpCheckbox->MoveAndResize(0, y++, width, 1);
-
+    if (!this->connectLocal) {
+        field(this->hostLabel, this->hostInput, inputWidth);
+        field(this->wssPortLabel, this->wssPortInput, 6);
+        field(this->httpPortLabel, this->httpPortInput, 6);
+        field(this->pwLabel, this->pwInput, inputWidth);
+        ++y;
+        this->tlsCheckbox->MoveAndResize(0, y++, width, 1);
+        this->untrustedHttpCheckbox->MoveAndResize(0, y++, width, 1);
+    }
     ++y;
     this->playbackModeDropdown->MoveAndResize(0, y++, width, 1);
     this->transcoderCheckbox->MoveAndResize(0, y++, width, 1);

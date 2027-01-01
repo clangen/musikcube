@@ -39,7 +39,6 @@
 #include <cursespp/SchemaOverlay.h>
 #include <cursespp/AppLayout.h>
 
-#include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/output.hpp>
 #include <musikcore/locale.hpp>
 #include <musikcore/common/version.h>
@@ -49,6 +48,7 @@
 #include <app/util/Messages.h>
 #include <app/util/LibraryMode.h>
 #include <app/util/SettingKeys.h>
+#include <shared/SettingKeys.h>
 #include <app/overlay/ColorThemeOverlay.h>
 #include <app/overlay/LastFmOverlay.h>
 #include <app/overlay/SettingsOverlays.h>
@@ -63,6 +63,7 @@
 #include <algorithm>
 #include <initializer_list>
 
+namespace setting = musik::appprefs::keys;
 using namespace musik;
 using namespace musik::core;
 using namespace musik::core::sdk;
@@ -117,38 +118,34 @@ static std::vector<api::SettingField> advancedSettings(const api::Settings& pref
 #endif
     addBool(cube::prefs::keys::AutoHideCommandBar, false);
     addBool(cube::prefs::keys::VisualizerBlackBackground, false);
-    if (prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL)) {
-        addInt(MC_SETTING_KEY_REMOTE_LIBRARY_LATENCY_TIMEOUT_MS, 5000);
-        addBool(MC_SETTING_KEY_REMOTE_LIBRARY_IGNORE_VERSION_MISMATCH, false);
-    }
-    addInt(MC_SETTING_KEY_PLAYBACK_TRACK_QUERY_TIMEOUT_MS, 5000);
+    addInt(setting::PlaybackTrackQueryTimeoutMs, 5000);
     fields.push_back({
-        .key = MC_SETTING_KEY_CROSSFADE_DURATION_MS,
-        .value = core::prefs::CrossfadeDurationMs(
-            prefs.GetInt(MC_SETTING_KEY_CROSSFADE_DURATION_MS, core::prefs::DefaultCrossfadeDurationMs)),
-        .minimum = core::prefs::MinCrossfadeDurationMs,
-        .maximum = core::prefs::MaxCrossfadeDurationMs,
+        .key = setting::CrossfadeDurationMs,
+        .value = musik::appprefs::CrossfadeDurationMs(
+            prefs.GetInt(setting::CrossfadeDurationMs, musik::appprefs::DefaultCrossfadeDurationMs)),
+        .minimum = musik::appprefs::MinCrossfadeDurationMs,
+        .maximum = musik::appprefs::MaxCrossfadeDurationMs,
     });
-    addBool(MC_SETTING_KEY_ASYNC_TRACK_LIST_QUERIES, true);
+    addBool(setting::AsyncTrackListQueries, true);
     addBool(cube::prefs::keys::DisableRatingColumn, false);
     addBool(cube::prefs::keys::ShowFilenameForUntitledTracks, false);
     addBool(cube::prefs::keys::DisableWindowTitleUpdates, cube::prefs::defaults::DisableWindowTitleUpdates);
     addText(cube::prefs::keys::RatingPositiveChar, kFilledStar);
     addText(cube::prefs::keys::RatingNegativeChar, kEmptyStar);
-    addBool(MC_SETTING_KEY_INDEXER_LOG_ENABLED, false);
-    addInt(MC_SETTING_KEY_INDEXER_THREAD_COUNT, DEFAULT_MAX_INDEXER_THREADS);
-    addInt(MC_SETTING_KEY_INDEXER_TRANSACTION_INTERVAL, 300);
-    addText(MC_SETTING_KEY_AUDDIO_API_TOKEN, "");
-    addBool(MC_SETTING_KEY_RESUME_PLAYBACK_ON_STARTUP, false);
+    addBool(setting::IndexerLogEnabled, false);
+    addInt(setting::IndexerThreadCount, DEFAULT_MAX_INDEXER_THREADS);
+    addInt(setting::IndexerTransactionInterval, 300);
+    addText(setting::AuddioApiToken, "");
+    addBool(setting::ResumePlaybackOnStartup, false);
 
     if (DaemonAvailable()) {
         fields.push_back({
-            .key = MC_SETTING_KEY_DAEMON_RESCAN_INTERVAL_SECONDS,
-            .value = std::max(0, prefs.GetInt(MC_SETTING_KEY_DAEMON_RESCAN_INTERVAL_SECONDS, 0)),
+            .key = setting::DaemonRescanIntervalSeconds,
+            .value = std::max(0, prefs.GetInt(setting::DaemonRescanIntervalSeconds, 0)),
             .minimum = 0,
             .maximum = std::numeric_limits<int32_t>::max(),
         });
-        const auto& key = cube::prefs::keys::DaemonExecutablePath;
+        const auto& key = setting::DaemonExecutablePath;
         api::SettingField field { key, prefs.GetString(key) };
         field.allowEmpty = true;
         fields.push_back(std::move(field));
@@ -174,7 +171,7 @@ SettingsLayout::~SettingsLayout() {
 
 void SettingsLayout::OnCheckboxChanged(cursespp::Checkbox* cb, bool checked) {
     if (cb == this->saveSessionCheckbox.get()) {
-        this->prefs.SetBool(MC_SETTING_KEY_SAVE_SESSION_ON_EXIT, checked);
+        this->prefs.SetBool(setting::SaveSessionOnExit, checked);
     }
 #ifdef ENABLE_UNIX_TERMINAL_OPTIONS
     else if (cb == this->paletteCheckbox.get()) {
@@ -305,7 +302,7 @@ void SettingsLayout::Arrange(const IWindowPtr& target) {
     const int width = this->GetContentWidth();
     const int height = this->GetContentHeight();
     auto left = this->leftColumn;
-    if (this->serverDropdown && this->prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL)) {
+    if (this->serverDropdown && this->prefs.GetBool(setting::RemoteLibraryConnectLocal)) {
         this->serverDropdown->Hide();
         std::erase(left, this->serverDropdown);
     }
@@ -445,7 +442,7 @@ void SettingsLayout::InitializeWindows() {
     }
     group(this->leftColumn,
         {
-            action(_TSTR("settings_configure_local_library"), &SettingsLayout::OnConfigureLocalLibrary),
+            action(_TSTR("settings_configure_local_libraries"), &SettingsLayout::OnConfigureLocalLibrary),
             this->serverDropdown,
             action(_TSTR("settings_configure_remote_libraries"), &SettingsLayout::OnConfigureRemoteLibraries),
         });
@@ -559,7 +556,7 @@ void SettingsLayout::LoadSettings() {
     this->enableTransparencyCheckbox->SetChecked(this->prefs.GetBool(cube::prefs::keys::InheritBackgroundColor, false));
 #endif
 
-    this->saveSessionCheckbox->SetChecked(this->prefs.GetBool(MC_SETTING_KEY_SAVE_SESSION_ON_EXIT, true));
+    this->saveSessionCheckbox->SetChecked(this->prefs.GetBool(setting::SaveSessionOnExit, true));
 
     /* output driver */
     const auto output = api::ReadOutputConfiguration(this->musikcore);

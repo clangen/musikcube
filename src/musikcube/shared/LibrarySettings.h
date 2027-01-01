@@ -1,10 +1,12 @@
 #pragma once
 
+#include <musikcore/paths.hpp>
 #include <musikcore/settings.hpp>
 #include <algorithm>
 #include <cstdint>
 #include <exception>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -104,8 +106,50 @@ namespace musik { namespace cube {
             return std::move(*result);
         }
 
+        /* forgetting an entry leaves its database intact. never derive a
+        new directory from a name or ID that could be reused. */
+        SavedLocalLibrary NewLocal(std::string name) const {
+            const auto id = this->NextId();
+            if (id == INT32_MAX) {
+                throw core::api::Error(MC_ERROR_INVALID_ARGUMENT);
+            }
+            auto directory = core::api::ReadPath(MC_PATH_DATA);
+            if (directory.empty()) {
+                throw core::api::Error(MC_ERROR_IO);
+            }
+            try {
+                std::random_device random;
+                directory += "libraries/" + std::to_string(random()) + "-" + std::to_string(random()) + "-" +
+                    std::to_string(random()) + "-" + std::to_string(random());
+            }
+            catch (const std::runtime_error&) {
+                throw core::api::Error(MC_ERROR_IO);
+            }
+            return { id, std::move(name), std::move(directory) };
+        }
+
+        bool IsLocal(LibraryId id) const {
+            return id == DefaultLocalLibrary || std::any_of(this->locals.begin(), this->locals.end(),
+                [id](const auto& local) { return local.id == id; });
+        }
+
         bool IsOpen(LibraryId id) const {
             return std::find(this->order.begin(), this->order.end(), id) != this->order.end();
+        }
+
+        void SetOpen(LibraryId id, bool open) {
+            const auto tab = std::find(this->order.begin(), this->order.end(), id);
+            if (open) {
+                if (tab == this->order.end()) {
+                    this->order.push_back(id);
+                }
+            }
+            else if (tab != this->order.end()) {
+                this->order.erase(tab);
+                if (this->order.empty()) {
+                    this->order.push_back(DefaultLocalLibrary);
+                }
+            }
         }
 
         bool TitleInUse(std::string_view title, LibraryId except = DefaultLocalLibrary) const {
@@ -147,7 +191,17 @@ namespace musik { namespace cube {
         /* use `Save()` for edits. selecting the current tab does no work. */
         mc_result Select(LibraryId id) { return this->selected == id ? MC_OK : this->Save(id); }
 
-        mc_result Save() { return this->Save(this->selected); }
+        /* choose a fallback only after the final edit. hiding and reopening
+        a tab before saving must leave the selection intact. */
+        mc_result Save() {
+            if (this->IsOpen(this->selected)) {
+                return this->Save(this->selected);
+            }
+            if (this->order.empty()) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            return this->Save(this->IsOpen(DefaultLocalLibrary) ? DefaultLocalLibrary : this->order.front());
+        }
 
         std::vector<SavedLocalLibrary> locals;
         std::vector<SavedRemoteLibrary> remotes;

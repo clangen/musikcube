@@ -14,7 +14,7 @@ endif()
 configure_file("musikcubed.in" "musikcubed" @ONLY)
 add_executable(musikcubed ${DAEMON_SRCS})
 
-target_include_directories(musikcubed BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES})
+target_include_directories(musikcubed BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES} "${PROJECT_SOURCE_DIR}/src/musikcube")
 
 if (${BUILD_STANDALONE} MATCHES "true")
   find_vendor_library(EVLIB libev.a)

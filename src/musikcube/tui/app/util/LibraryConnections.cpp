@@ -1,7 +1,8 @@
 #include "LibraryConnections.h"
 #include "AsyncCallbackScope.h"
 #include "Locale.h"
-#include <musikcore/common/InternalSettingKeys.h>
+#include <shared/LocalDaemon.h>
+#include <shared/SettingKeys.h>
 #include <musikcore/library/remote-session.hpp>
 #include <musikcore/log.hpp>
 #include <musikcore/playback.hpp>
@@ -9,11 +10,12 @@
 #include <utility>
 
 namespace api = musik::core::api;
+namespace setting = musik::appprefs::keys;
 using namespace musik::cube;
 
 struct LibraryConnections::Connection {
-    explicit Connection(const SavedRemoteLibrary& profile)
-    : session(profile.Options()) {}
+    explicit Connection(const SavedRemoteLibrary& remote)
+    : session(remote.Options()) {}
 
     mc_result Disconnect() {
         const auto result = this->session.Disconnect();
@@ -34,39 +36,62 @@ struct LibraryConnections::Connection {
     std::string detail;
 };
 
-LibraryConnections::LibraryConnections(api::Context& context, std::function<void(bool libraryChanged)> changed)
+LibraryConnections::LibraryConnections(api::Context& context, std::function<void(bool libraryChanged)> changed,
+    std::function<void(LibraryId, const mc_indexer_event&)> indexed)
 : context(context)
-, changed(std::move(changed)) {
+, changed(std::move(changed))
+, indexed(std::move(indexed))
+{
 }
 
 LibraryConnections::~LibraryConnections() = default;
 
-bool LibraryConnections::HasRemoteTabs() const {
+bool LibraryConnections::HasMultipleTabs() const {
     return this->TabOrder().size() > 1;
 }
 
-const SavedRemoteLibrary* LibraryConnections::FindTab(ServerId id) const {
-    const auto found = std::ranges::find(this->Profiles(), id, &SavedRemoteLibrary::id);
-    return found == this->Profiles().end() || !found->showTab ? nullptr : &*found;
+const SavedRemoteLibrary* LibraryConnections::FindTab(LibraryId id) const {
+    const auto found = std::ranges::find(this->Remotes(), id, &SavedRemoteLibrary::id);
+    return found == this->Remotes().end() || !this->TabVisible(id) ? nullptr : &*found;
 }
 
 mc_result LibraryConnections::Restore() {
     try {
         const api::Settings prefs(MC_SETTINGS_APPLICATION);
-        *this->settings = RemoteLibrarySettings::Read();
-        const auto selected = this->settings->selected;
-        if (!prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL) && this->FindTab(selected)) {
-            this->active = selected;
+        auto& primary = this->OpenLocal(DefaultLocalLibrary);
+        *this->settings = LibrarySettings::Read();
+        const bool useDaemon = daemon::Enabled(prefs);
+        const bool scan = prefs.GetBool(setting::SyncOnStartup, true);
+        if (useDaemon) {
+            this->settings->SetOpen(DefaultLocalLibrary, true);
+        }
+        this->active = useDaemon ? DefaultLocalLibrary : this->settings->selected;
+        if (scan && !useDaemon && this->TabVisible(DefaultLocalLibrary)) {
+            primary.view.ScheduleScan(this->context, MC_INDEXER_SCAN_ALL);
+        }
+        for (const auto& local : this->Locals()) {
+            if (!this->TabVisible(local.id)) {
+                continue;
+            }
+            try {
+                auto& opened = this->OpenLocal(local.id);
+                if (scan) {
+                    opened.view.ScheduleScan(this->context, MC_INDEXER_SCAN_ALL);
+                }
+            }
+            catch (const api::Error& error) {
+                api::WriteLog(MC_LOG_ERROR, "LibraryConnections", "could not open " + local.name + ": " + error.what());
+            }
         }
 
         /* background sessions can restore queued tracks without changing the
         selected library or leaving daemon mode. */
-        for (const auto& profile : this->Profiles()) {
-            if (profile.showTab && profile.id != this->active) {
-                this->Connect(profile);
+        for (const auto& remote : this->Remotes()) {
+            if (this->TabVisible(remote.id) && remote.id != this->active) {
+                this->Connect(remote);
             }
         }
-        if (this->active != LocalLibrary) {
+        if (useDaemon || this->active != DefaultLocalLibrary) {
             return this->Activate();
         }
         this->changed(false);
@@ -77,67 +102,185 @@ mc_result LibraryConnections::Restore() {
     }
 }
 
-bool LibraryConnections::WouldReopenLibrary(const SavedRemoteLibrary& profile) const {
-    if (profile.id == LocalLibrary || profile.id != this->active) {
-        return false;
-    }
-    const auto* current = this->FindTab(profile.id);
-    return current &&
-        (!profile.showTab || current->controlPlayback != profile.controlPlayback || !current->SameConnection(profile));
+const SavedLocalLibrary* LibraryConnections::FindLocal(LibraryId id) const {
+    const auto found = std::ranges::find(this->Locals(), id, &SavedLocalLibrary::id);
+    return found == this->Locals().end() ? nullptr : &*found;
 }
 
-mc_result LibraryConnections::Save(SavedRemoteLibrary profile) {
-    const bool adding = profile.id == LocalLibrary;
+bool LibraryConnections::IsIndexing(LibraryId id) const {
+    const auto found = this->locals.find(id);
+    return found != this->locals.end() && found->second.view.IndexerState(this->context) == MC_INDEXER_INDEXING;
+}
+
+LibraryConnections::Local LibraryConnections::WatchLocal(LibraryId id, api::Library view) {
+    /* a symlink or case variant may point at another tab's writer. */
+    for (const auto& [otherId, local] : this->locals) {
+        if (view.SameLibrary(local.view)) {
+            throw api::Error(MC_ERROR_INVALID_ARGUMENT);
+        }
+    }
+    api::Listener listener;
+    if (this->indexed) {
+        listener = view.RegisterIndexerListener(this->context, [this, id](const mc_indexer_event& event) {
+            switch (event.type) {
+                case MC_INDEXER_STARTED:
+                case MC_INDEXER_PROGRESS:
+                case MC_INDEXER_FINISHED:
+                case MC_INDEXER_CANCELLED:
+                case MC_INDEXER_FAILED:
+                    this->indexed(id, event);
+                    break;
+                default:
+                    break;
+            }
+        });
+    }
+    return {
+        .view = std::move(view),
+        .listener = std::move(listener),
+    };
+}
+
+LibraryConnections::Local& LibraryConnections::OpenLocal(LibraryId id) {
+    const auto found = this->locals.find(id);
+    if (found != this->locals.end()) {
+        return found->second;
+    }
+
+    const auto* local = this->FindLocal(id);
+    if (!local && id != DefaultLocalLibrary) {
+        throw api::Error(MC_ERROR_NOT_FOUND);
+    }
+    auto view = local
+        ? api::Library::OpenLocal(this->context, local->directory, api::LibraryAccess::ReadWrite)
+        : this->context.GetDefaultLocalLibrary();
+    return this->locals.emplace(id, this->WatchLocal(id, std::move(view))).first->second;
+}
+
+std::vector<std::string> LibraryConnections::LocalPaths(LibraryId id) {
+    return this->OpenLocal(id).view.IndexerPaths(this->context);
+}
+
+mc_result LibraryConnections::SaveLocalLibraries(LibrarySettings& draft, const MusicPaths& paths) {
+    try {
+        /* open new databases before saving so a failed open leaves the editor usable. */
+        std::map<LibraryId, Local> opened;
+        for (const auto& local : draft.locals) {
+            const bool opening = draft.IsOpen(local.id) && !this->TabVisible(local.id);
+            if (this->locals.contains(local.id) || (!opening && !paths.contains(local.id))) {
+                continue;
+            }
+            auto view = api::Library::OpenLocal(this->context, local.directory, api::LibraryAccess::ReadWrite);
+            for (const auto& [id, other] : opened) {
+                if (view.SameLibrary(other.view)) {
+                    return MC_ERROR_INVALID_ARGUMENT;
+                }
+            }
+            opened.emplace(local.id, this->WatchLocal(local.id, std::move(view)));
+        }
+        if (const auto result = draft.Save(); result != MC_OK) {
+            return result;
+        }
+
+        for (const auto& previous : this->Locals()) {
+            if (!draft.IsLocal(previous.id)) {
+                this->locals.erase(previous.id);
+                if (LayoutSettings::Remove(previous.id) != MC_OK) {
+                    api::WriteLog(MC_LOG_WARNING, "LibraryConnections", "could not remove the library layout");
+                }
+            }
+        }
+        this->locals.merge(opened);
+        *this->settings = draft;
+        if (!this->TabVisible(this->active)) {
+            this->active = this->settings->selected;
+            this->Activate();
+        }
+        else {
+            this->changed(false);
+        }
+        for (const auto& [id, directories] : paths) {
+            if (!draft.IsLocal(id)) {
+                continue;
+            }
+            const auto result = this->OpenLocal(id).view.SetIndexerPaths(this->context, directories);
+            if (result != MC_OK) {
+                return result;
+            }
+        }
+        return MC_OK;
+    }
+    catch (const api::Error& error) {
+        return error.Result();
+    }
+}
+
+bool LibraryConnections::WouldReopenLibrary(const SavedRemoteLibrary& remote, bool visible) const {
+    if (remote.id == DefaultLocalLibrary || remote.id != this->active) {
+        return false;
+    }
+    const auto* current = this->FindTab(remote.id);
+    return current &&
+        (!visible || current->controlPlayback != remote.controlPlayback || !current->SameConnection(remote));
+}
+
+mc_result LibraryConnections::Save(SavedRemoteLibrary remote, bool visible) {
+    const bool adding = remote.id == DefaultLocalLibrary;
     auto draft = *this->settings;
-    const auto prior = std::ranges::find(draft.profiles, profile.id, &SavedRemoteLibrary::id);
-    if (!adding && prior == draft.profiles.end()) {
+    const auto prior = std::ranges::find(draft.remotes, remote.id, &SavedRemoteLibrary::id);
+    if (!adding && prior == draft.remotes.end()) {
         return MC_ERROR_NOT_FOUND;
     }
-    const bool reopen = this->WouldReopenLibrary(profile);
-    const bool replace = !adding && !prior->SameConnection(profile);
-    const bool connect = profile.showTab && (adding || replace || !prior->showTab);
+    const bool reopen = this->WouldReopenLibrary(remote, visible);
+    const bool replace = !adding && !prior->SameConnection(remote);
+    const bool connect = visible && (adding || replace || !draft.IsOpen(remote.id));
     if (adding) {
-        profile.id = draft.NextId();
-        draft.profiles.push_back(profile);
+        remote.id = draft.NextId();
+        draft.remotes.push_back(remote);
     }
     else {
-        *prior = profile;
+        *prior = remote;
     }
+    draft.SetOpen(remote.id, visible);
     const auto result = draft.Save();
     if (result != MC_OK) {
         return result;
     }
     *this->settings = std::move(draft);
     if (replace) {
-        this->connections.erase(profile.id);
+        this->connections.erase(remote.id);
     }
-    else if (!profile.showTab && this->IsOpen(profile.id)) {
+    else if (!visible && this->IsOpen(remote.id)) {
         /* release the session if it cannot stop retrying while hidden. */
-        if (this->connections.at(profile.id)->Disconnect() != MC_OK) {
+        if (this->connections.at(remote.id)->Disconnect() != MC_OK) {
             api::WriteLog(MC_LOG_ERROR, "LibraryConnections",
-                "releasing session after disconnect failed for profile " + std::to_string(profile.id));
-            this->connections.erase(profile.id);
+                "releasing session after disconnect failed for remote " + std::to_string(remote.id));
+            this->connections.erase(remote.id);
         }
     }
 
     if (reopen) {
-        if (!profile.showTab) {
-            this->active = LocalLibrary;
+        if (!visible) {
+            this->active = this->settings->selected;
         }
         return this->Activate();
     }
     if (connect) {
-        this->Connect(profile, true);
+        this->Connect(remote, true);
     }
     this->changed(false);
     return MC_OK;
 }
 
-mc_result LibraryConnections::Remove(ServerId id) {
+mc_result LibraryConnections::Remove(LibraryId id) {
     auto draft = *this->settings;
-    if (!std::erase_if(draft.profiles, [id](const auto& row) { return row.id == id; })) {
+    const auto matches = [id](const auto& row) {
+        return row.id == id;
+    };
+    if (!std::erase_if(draft.remotes, matches)) {
         return MC_ERROR_NOT_FOUND;
     }
+    draft.SetOpen(id, false);
     const auto result = draft.Save();
     if (result != MC_OK) {
         return result;
@@ -148,19 +291,24 @@ mc_result LibraryConnections::Remove(ServerId id) {
     }
     this->connections.erase(id);
     if (this->active == id) {
-        this->active = LocalLibrary;
+        this->active = this->settings->selected;
         return this->Activate();
     }
     this->changed(false);
     return MC_OK;
 }
 
-mc_result LibraryConnections::Select(ServerId id) {
-    if (id == this->active) {
+mc_result LibraryConnections::Select(LibraryId id) {
+    if (!this->TabVisible(id)) {
+        return MC_ERROR_NOT_FOUND;
+    }
+    const bool useDaemon = id == DefaultLocalLibrary && daemon::Enabled(api::Settings(MC_SETTINGS_APPLICATION));
+    const bool switching = useDaemon != this->connections.contains(DefaultLocalLibrary);
+    if (!switching && id == this->active) {
         return this->Retry();
     }
-    if (id != LocalLibrary && !this->FindTab(id)) {
-        return MC_ERROR_NOT_FOUND;
+    if (!useDaemon) {
+        this->connections.erase(DefaultLocalLibrary);
     }
     if (this->settings->Select(id) != MC_OK) {
         api::WriteLog(MC_LOG_WARNING, "LibraryConnections", "could not save the selected library");
@@ -188,17 +336,26 @@ mc_result LibraryConnections::SwapTabs(size_t first, size_t second) {
 mc_result LibraryConnections::Activate(bool retry) {
     this->ready = false;
     const auto id = this->active;
-    if (id == LocalLibrary) {
+    const bool useDaemon = id == DefaultLocalLibrary && daemon::Enabled(api::Settings(MC_SETTINGS_APPLICATION));
+    if (this->IsLocal(id) && !useDaemon) {
         auto result = this->context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL);
         if (result == MC_OK) {
-            result = this->context.SelectLibrary(MC_LIBRARY_LOCAL);
+            try {
+                this->context.SetLibrary(this->OpenLocal(id).view);
+            }
+            catch (const api::Error& error) {
+                api::WriteLog(MC_LOG_ERROR, "LibraryConnections", error.what());
+                result = error.Result();
+            }
         }
         this->ready = result == MC_OK;
         this->changed(true);
         return result;
     }
 
-    const auto result = this->Connect(*this->FindTab(id), retry);
+    const auto result = useDaemon
+        ? this->Connect(daemon::Connection(this->context), retry)
+        : this->Connect(*this->FindTab(id), retry);
     if (result == MC_OK) {
         this->Refresh(id);
     }
@@ -208,11 +365,20 @@ mc_result LibraryConnections::Activate(bool retry) {
     return result;
 }
 
-mc_result LibraryConnections::Connect(const SavedRemoteLibrary& profile, bool retry) {
-    const auto id = profile.id;
+mc_result LibraryConnections::Connect(const SavedRemoteLibrary& remote, bool retry) {
+    const auto id = remote.id;
     try {
         if (!this->connections.contains(id)) {
-            auto connection = std::make_unique<Connection>(profile);
+            /* saved local-server entries use live plugin credentials. keep
+            the user's transcoding choices independent of the endpoint. */
+            auto endpoint = remote;
+            if (remote.connectLocal) {
+                endpoint = daemon::Connection(this->context);
+                endpoint.transcodeMode = remote.transcodeMode;
+                endpoint.encoder = remote.encoder;
+                endpoint.bitrate = remote.bitrate;
+            }
+            auto connection = std::make_unique<Connection>(endpoint);
             connection->listener =
                 connection->session.RegisterListener(this->context, [this, id](const mc_remote_session_event& event) {
                     auto& current = *this->connections.at(id);
@@ -241,15 +407,15 @@ mc_result LibraryConnections::Connect(const SavedRemoteLibrary& profile, bool re
         }
     }
     catch (const api::Error& error) {
-        /* failure to start one login must not block the remaining profiles. */
+        /* failure to start one login must not block the remaining remotes. */
         api::WriteLog(MC_LOG_ERROR, "LibraryConnections",
-            "could not start connection for profile " + std::to_string(id) + ": " + error.what());
+            "could not start connection for remote " + std::to_string(id) + ": " + error.what());
         return error.Result();
     }
     return MC_OK;
 }
 
-void LibraryConnections::Refresh(ServerId id) {
+void LibraryConnections::Refresh(LibraryId id) {
     if (this->active != id) {
         /* update the tab without changing the selected library or playback destination. */
         this->changed(false);
@@ -257,7 +423,7 @@ void LibraryConnections::Refresh(ServerId id) {
     }
 
     auto& connection = *this->connections.at(id);
-    const bool control = this->FindTab(id)->controlPlayback;
+    const bool control = id == DefaultLocalLibrary || this->FindTab(id)->controlPlayback;
     if (connection.pending || connection.disconnected || connection.session.State() != MC_REMOTE_CONNECTED) {
         this->ready = false;
         if (!control && this->context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) != MC_OK) {
@@ -297,17 +463,17 @@ void LibraryConnections::Refresh(ServerId id) {
     this->changed(true);
 }
 
-bool LibraryConnections::IsOpen(ServerId id) const {
+bool LibraryConnections::IsOpen(LibraryId id) const {
     const auto found = this->connections.find(id);
     return found != this->connections.end() && !found->second->disconnected;
 }
 
-bool LibraryConnections::IsConnected(ServerId id) const {
-    if (id == LocalLibrary) {
-        return true;
-    }
+bool LibraryConnections::IsConnected(LibraryId id) const {
     const auto found = this->connections.find(id);
-    return found != this->connections.end() && !found->second->disconnected && !found->second->pending &&
+    if (found == this->connections.end()) {
+        return this->locals.contains(id);
+    }
+    return !found->second->disconnected && !found->second->pending &&
         found->second->session.State() == MC_REMOTE_CONNECTED;
 }
 
@@ -339,8 +505,8 @@ bool LibraryConnections::CanControlPlayback() const {
     if (this->Ready()) {
         return true;
     }
-    const auto* profile = this->FindTab(this->active);
-    return profile && !profile->controlPlayback &&
+    const auto* remote = this->FindTab(this->active);
+    return remote && !remote->controlPlayback &&
         this->context.GetPlayback().Status().destination == MC_PLAYBACK_DESTINATION_LOCAL;
 }
 
@@ -370,7 +536,7 @@ mc_result LibraryConnections::Retry() {
     return this->Activate(true);
 }
 
-mc_result LibraryConnections::Disconnect(ServerId id) {
+mc_result LibraryConnections::Disconnect(LibraryId id) {
     if (!this->IsOpen(id)) {
         return MC_ERROR_NOT_FOUND;
     }
@@ -382,7 +548,8 @@ mc_result LibraryConnections::Disconnect(ServerId id) {
 }
 
 void LibraryConnections::Shutdown() {
-    this->active = LocalLibrary;
+    this->active = DefaultLocalLibrary;
     this->ready = false;
     this->connections.clear();
+    this->locals.clear();
 }

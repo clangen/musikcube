@@ -34,7 +34,7 @@
 
 #include <stdafx.h>
 
-#include <musikcore/common/InternalSettingKeys.h>
+#include <shared/SettingKeys.h>
 #include <musikcore/log.hpp>
 #include <musikcore/settings.hpp>
 
@@ -57,6 +57,7 @@
 
 #include "LibraryLayout.h"
 
+namespace setting = musik::appprefs::keys;
 using namespace musik;
 using namespace musik::core;
 using namespace musik::cube;
@@ -205,15 +206,16 @@ void LibraryLayout::InitializeWindows(musik::core::api::Context& musikcore) {
 }
 
 void LibraryLayout::LoadLayoutSettings() {
-    if (!this->layoutSettings || !this->prefs.GetBool(MC_SETTING_KEY_SAVE_SESSION_ON_EXIT, true)) {
+    if (!this->layoutSettings || !this->prefs.GetBool(setting::SaveSessionOnExit, true)) {
         this->ShowBrowse();
         return;
     }
 
     const auto& settings = *this->layoutSettings;
     if (settings.view == LibraryView::Directory) {
-        const auto paths = this->musikcore.GetLibraryStatus().kind == MC_LIBRARY_LOCAL
-            ? api::Indexer(this->musikcore).Paths()
+        const auto selected = this->musikcore.GetLibrary();
+        const auto paths = selected && (selected->GetStatus().capabilities & MC_LIBRARY_CAPABILITY_INDEX)
+            ? selected->IndexerPaths(this->musikcore)
             : std::vector<std::string> {};
         for (const auto& path : paths) {
             if (path == settings.directoryRoot) {
@@ -242,7 +244,7 @@ void LibraryLayout::LoadLayoutSettings() {
 }
 
 void LibraryLayout::SaveLayoutSettings() {
-    if (!this->layoutSettings || !this->prefs.GetBool(MC_SETTING_KEY_SAVE_SESSION_ON_EXIT, true)) {
+    if (!this->layoutSettings || !this->prefs.GetBool(setting::SaveSessionOnExit, true)) {
         return;
     }
 
@@ -424,7 +426,7 @@ void LibraryLayout::OnPlaylistChanged(const mc_playlist_event& event) {
 }
 
 void LibraryLayout::OnIndexerEvent(mc_indexer_event_type event, int updates) {
-    const bool scanEnded = event == MC_INDEXER_FINISHED || event == MC_INDEXER_CANCELLED;
+    const bool scanEnded = event == MC_INDEXER_FINISHED || event == MC_INDEXER_CANCELLED || event == MC_INDEXER_FAILED;
     if (event == MC_INDEXER_PROGRESS || scanEnded) {
         this->browseLayout->OnIndexerProgress(updates);
         this->directoryLayout->OnIndexerProgress(updates);

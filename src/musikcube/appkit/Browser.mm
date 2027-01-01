@@ -1,5 +1,5 @@
 #import "Browser.h"
-#include "../shared/LocalDaemon.h"
+#include <shared/LocalDaemon.h>
 #import <QuartzCore/CATransaction.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
@@ -141,7 +141,7 @@ id TrackRow::Value(NSString *column) const {
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         auto path = runtimePath().string();
         options.plugin_directory = path.c_str();
-        options.flags = MC_CONTEXT_START_LOCAL | MC_CONTEXT_ENABLE_LOGGING;
+        options.flags = MC_CONTEXT_ENABLE_LOGGING;
         options.log_user_data = (__bridge void *)self;
         options.log = [](void *p, mc_log_level level, mc_string_view tag, mc_string_view message) {
             if (level < MC_LOG_WARNING) {
@@ -171,7 +171,6 @@ id TrackRow::Value(NSString *column) const {
         });
         rows = [[TrackResults alloc] initWithContext:*core table:tracks status:status owner:self];
         playback = std::make_unique<api::Playback>(core->GetPlayback());
-        indexer = std::make_unique<api::Indexer>(*core);
         void *owner = (__bridge void *)self;
         playbackListener =
             playback->RegisterListener([owner](const mc_playback_event &notification) {
@@ -205,19 +204,6 @@ id TrackRow::Value(NSString *column) const {
                 [app refreshQueue];
             }
         });
-        indexerListener = indexer->RegisterListener(
-            [owner](const mc_indexer_event& notification) {
-                Browser *app = host(owner);
-                if (app->closing) {
-                    return;
-                }
-                if (notification.type == MC_INDEXER_FINISHED || notification.type == MC_INDEXER_CANCELLED) {
-                    [app refreshSidebar];
-                    [app refresh];
-                } else if (notification.type == MC_INDEXER_STARTED || notification.type == MC_INDEXER_PROGRESS) {
-                    app->status.stringValue = [NSString stringWithFormat:@"Indexing · %d tracks", notification.payload.updates];
-                }
-            });
         playlistListener = core->RegisterPlaylistListener([owner](const mc_playlist_event& notification) {
             Browser *app = host(owner);
             if (app->closing || notification.type > MC_PLAYLIST_DELETED) {
@@ -230,12 +216,15 @@ id TrackRow::Value(NSString *column) const {
                 [app refreshTracks];
             }
         });
+        auto &initial = localTabs.emplace(musik::cube::DefaultLocalLibrary,
+            LocalTab { core->GetDefaultLocalLibrary(), {} }).first->second;
+        core->SetLibrary(initial.origin);
         [self displayLibrary:core->GetLibrary()];
         [self startSpectrum];
 
         [self updateTransport];
         [self updateArt];
-        [self restoreConnections];
+        [self restoreLibraryTabs];
     } catch (const std::exception &error) {
         [self presentError:Text(error.what())];
     }
@@ -299,9 +288,9 @@ id TrackRow::Value(NSString *column) const {
     indexerListener.UnregisterListener();
     playlistListener.UnregisterListener();
     equalizerListener.UnregisterListener();
-    indexer.reset();
     library.reset();
-    [self shutdownConnections];
+    localTabs.clear();
+    [self shutdownRemoteLibraries];
     if (core) {
         api::Settings settings(MC_SETTINGS_APPLICATION);
         musik::cube::daemon::WithoutLocalSession(settings, [&] { return core->Shutdown(); });
@@ -353,6 +342,8 @@ id TrackRow::Value(NSString *column) const {
     [sidebar resetAnimations];
     searchOrigin.reset();
     ++libraryGeneration;
+    /* a background scan must never refresh a different tab. */
+    indexerListener.UnregisterListener();
     library = std::move(selection);
     revealSavedPlaylist = false;
     libraryCapabilities = 0;
@@ -361,6 +352,27 @@ id TrackRow::Value(NSString *column) const {
         try {
             auto details = library->GetStatus();
             libraryCapabilities = details.capabilities;
+            if ([self canScanLibrary]) {
+                indexerListener = library->RegisterIndexerListener(*core, [self, generation = libraryGeneration](
+                    const mc_indexer_event &notification)
+                {
+                    if (closing || generation != libraryGeneration) {
+                        return;
+                    }
+                    if (notification.type == MC_INDEXER_FINISHED || notification.type == MC_INDEXER_CANCELLED ||
+                        notification.type == MC_INDEXER_FAILED)
+                    {
+                        [self refreshSidebar];
+                        [self refresh];
+                        if (notification.type == MC_INDEXER_FAILED) {
+                            [self report:notification.payload.result];
+                        }
+                    }
+                    else if (notification.type == MC_INDEXER_STARTED || notification.type == MC_INDEXER_PROGRESS) {
+                        status.stringValue = [NSString stringWithFormat:@"Indexing · %d tracks", notification.payload.updates];
+                    }
+                });
+            }
             auto &view = [self libraryView];
             if (view.uuid != details.uuid) {
                 view = {};
@@ -1079,7 +1091,13 @@ the keys for every matching value, including those outside the visible page. */
         auto origin = rows.list->Ref(index).GetLibrary();
         auto state = origin.GetStatus();
         if (state.kind == MC_LIBRARY_LOCAL) {
-            return {@"Local"};
+            for (const auto &local : appkit::SavedLibraries().locals) {
+                const auto found = localTabs.find(local.id);
+                if (found != localTabs.end() && found->second.origin.SameLibrary(origin)) {
+                    return { Text(local.name) };
+                }
+            }
+            return { @"Local" };
         }
         bool offline = state.state != MC_LIBRARY_CONNECTED;
         NSString *label = [self serverName:origin] ?: (offline ? @"offline" : @"Remote");

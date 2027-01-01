@@ -1,5 +1,8 @@
 #pragma once
 
+#include "LibrarySettings.h"
+#include "SettingKeys.h"
+#include "ServerSettings.h"
 #include <musikcore/log.hpp>
 #include <musikcore/plugins.hpp>
 #include <musikcore/settings.hpp>
@@ -21,7 +24,7 @@ namespace musik { namespace cube { namespace daemon {
 
     inline mc_result Run(const core::api::Settings& settings, const std::string& runtime, const char* action) {
         constexpr char executableName[] = "musikcubed";
-        auto program = settings.GetString("DaemonExecutablePath");
+        auto program = settings.GetString(appprefs::keys::DaemonExecutablePath);
         bool searchPath = false;
         if (program.empty()) {
             const auto sibling = std::filesystem::path(runtime) / executableName;
@@ -80,11 +83,34 @@ namespace musik { namespace cube { namespace daemon {
 #endif
 
 namespace musik { namespace cube { namespace daemon {
-    inline constexpr char modeKey[] = "RemoteLibraryConnectLocal";
-    inline constexpr char sessionKey[] = "SaveSessionOnExit";
-    inline constexpr char PluginGuid[] = "9fc897a3-dfd5-4524-a0fc-b02f46aea4a9";
-    inline constexpr char MetadataEnabled[] = "websocket_server_enabled";
-    inline constexpr char AudioEnabled[] = "http_server_enabled";
+    inline constexpr auto modeKey = appprefs::keys::RemoteLibraryConnectLocal;
+    inline constexpr auto sessionKey = appprefs::keys::SaveSessionOnExit;
+    using serverprefs::PluginGuid;
+    using serverprefs::MetadataEnabled;
+    using serverprefs::AudioEnabled;
+
+    inline SavedRemoteLibrary Connection(core::api::Context& context) {
+        SavedRemoteLibrary server;
+        server.host = "127.0.0.1";
+        server.controlPlayback = true;
+        if (const auto settings = core::api::ReadPluginSettings(context, PluginGuid)) {
+            for (const auto& field : *settings) {
+                if (field.key == serverprefs::UseIpv6 && std::get<bool>(field.value)) {
+                    server.host = "localhost";
+                }
+                else if (field.key == serverprefs::Password) {
+                    server.password = std::get<std::string>(field.value);
+                }
+                else if (field.key == serverprefs::MetadataPort) {
+                    server.websocketPort = std::get<int32_t>(field.value);
+                }
+                else if (field.key == serverprefs::AudioPort) {
+                    server.httpPort = std::get<int32_t>(field.value);
+                }
+            }
+        }
+        return server;
+    }
 
     inline bool Enabled(const core::api::Settings& settings) {
         return available && settings.GetBool(modeKey);

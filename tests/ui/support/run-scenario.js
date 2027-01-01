@@ -169,7 +169,7 @@ async function checkWorkflow(
       [server.metadata_port] = await require('../scenarios/local-daemon').daemonPorts();
     }
     fs.writeFileSync(
-      join(fixture, 'musikcube', 'remote-libraries.json'),
+      join(fixture, 'musikcube', 'libraries.json'),
       JSON.stringify({
         servers: [server],
         tabs: [0, 1],
@@ -203,7 +203,7 @@ async function checkWorkflow(
   }
   if (remotePort) {
     fs.writeFileSync(
-      join(fixture, 'musikcube', 'remote-libraries.json'),
+      join(fixture, 'musikcube', 'libraries.json'),
       JSON.stringify({
         servers: [{ id: 1, name: '127.0.0.1', host: '127.0.0.1', metadata_port: remotePort }],
         tabs: [0, 1],

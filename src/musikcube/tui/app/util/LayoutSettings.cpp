@@ -1,6 +1,6 @@
 #include "LayoutSettings.h"
-#include "../../../shared/RemoteLibrarySettings.h"
-#include "../../../shared/LibrarySessionLayouts.h"
+#include <shared/LibrarySettings.h>
+#include <shared/LibrarySessionLayouts.h>
 
 #include <algorithm>
 #include <utility>
@@ -34,7 +34,7 @@ namespace {
     constexpr int regex = 2;
 }
 
-LayoutSettings::LayoutSettings(std::shared_ptr<RemoteLibrarySettings> libraries, int32_t id, std::string uuid)
+LayoutSettings::LayoutSettings(std::shared_ptr<LibrarySettings> libraries, int32_t id, std::string uuid)
 : libraries(std::move(libraries))
 , id(id)
 , uuid(std::move(uuid)) {
@@ -70,10 +70,10 @@ LayoutSettings::LayoutSettings(std::shared_ptr<RemoteLibrarySettings> libraries,
 }
 
 mc_result LayoutSettings::Save() const {
-    if (this->id != LocalLibrary) {
-        const auto& profiles = this->libraries->profiles;
-        if (std::ranges::find(profiles, this->id, &SavedRemoteLibrary::id) == profiles.end()) {
-            /* removing the selected profile also closes its layout. */
+    /* removing the selected library also closes its layout. */
+    if (this->id != DefaultLocalLibrary && !this->libraries->IsLocal(this->id)) {
+        const auto& remotes = this->libraries->remotes;
+        if (std::ranges::find(remotes, this->id, &SavedRemoteLibrary::id) == remotes.end()) {
             return MC_OK;
         }
     }

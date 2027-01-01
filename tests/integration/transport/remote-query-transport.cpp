@@ -59,7 +59,7 @@
 
 #ifdef MUSIKCUBE_TEST_TUI_LIBRARIES
 #include <musikcube/tui/app/util/LibraryConnections.h>
-#include <musikcore/common/InternalSettingKeys.h>
+#include <shared/SettingKeys.h>
 #endif
 
 void TestFailNextAllocation();
@@ -3844,7 +3844,7 @@ namespace {
         if (std::filesystem::exists(file)) {
             return failure(__LINE__);
         }
-        auto saved = RemoteLibrarySettings::Read();
+        auto saved = LibrarySettings::Read();
         uint64_t revision = 0;
         auto remember = [](void* data, const mc_library_settings* settings) {
             *static_cast<uint64_t*>(data) = settings->revision;
@@ -3875,12 +3875,11 @@ namespace {
         if (mc_library_settings_save(&invalidSettings) != MC_ERROR_INVALID_ARGUMENT) {
             return failure(__LINE__);
         }
-        saved.profiles.push_back({
+        saved.remotes.push_back({
             .id = 1,
             .name = "A",
             .host = "a",
             .password = "fixture-secret",
-            .showTab = false,
         });
         if (saved.Save() != MC_OK) {
             return failure(__LINE__);
@@ -3926,25 +3925,24 @@ namespace {
             return failure(__LINE__);
         }
 #endif
-        auto other = RemoteLibrarySettings::Read();
-        if (other.profiles.front().password != "fixture-secret") {
+        auto other = LibrarySettings::Read();
+        if (other.remotes.front().password != "fixture-secret") {
             return failure(__LINE__);
         }
-        other.profiles.front().name = "Edited";
+        other.remotes.front().name = "Edited";
         if (other.Save() != MC_OK || saved.Save() != MC_ERROR_STALE_SNAPSHOT) {
             return failure(__LINE__);
         }
-        auto fresh = RemoteLibrarySettings::Read();
-        other.profiles.clear();
+        auto fresh = LibrarySettings::Read();
+        other.remotes.clear();
         if (other.Save() != MC_OK || fresh.Save() != MC_ERROR_STALE_SNAPSHOT ||
-            !RemoteLibrarySettings::Read().profiles.empty())
+            !LibrarySettings::Read().remotes.empty())
         {
             return failure(__LINE__);
         }
         const SavedRemoteLibrary added {
             .name = "New",
             .host = "new.local",
-            .showTab = false,
         };
         for (const auto* invalid : { "[", "{}",
                  R"({"servers":[{"id":1,"host":"a","audio_port":4294967297}],"tabs":[0],"selected":0})",
@@ -3955,7 +3953,7 @@ namespace {
             LibraryConnections broken(context, [](bool) {
             });
             if (broken.Restore() != MC_ERROR_INVALID_ARGUMENT || broken.Save(added) == MC_OK ||
-                !broken.Profiles().empty())
+                !broken.Remotes().empty())
             {
                 return failure(__LINE__);
             }
@@ -3965,13 +3963,13 @@ namespace {
                 return failure(__LINE__);
             }
         }
-        /* editing a remote profile leaves egui's selected daemon alone. */
+        /* editing a remote library leaves egui's selected daemon alone. */
         std::ofstream(file) << R"({"servers":[{"id":7,"host":"","connect_local":true},{"id":8,"host":"other"}],)"
                                R"("tabs":[0,7,8],"selected":7})";
-        auto native = RemoteLibrarySettings::Read();
-        native.profiles.front().name = "Office";
-        if (native.VisibleSelection() != LocalLibrary || native.Save() != MC_OK ||
-            RemoteLibrarySettings::Read().selected != 7)
+        auto native = LibrarySettings::Read();
+        native.remotes.back().name = "Office";
+        if (native.selected != 7 || !native.remotes.front().connectLocal || native.Save() != MC_OK ||
+            LibrarySettings::Read().selected != 7)
         {
             return failure(__LINE__);
         }
@@ -3997,7 +3995,7 @@ namespace {
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         Context context(options);
         Settings prefs(MC_SETTINGS_APPLICATION);
-        prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, true);
+        prefs.SetBool(musik::appprefs::keys::RemoteLibraryConnectLocal, false);
         const auto directory = musik::core::sdk::fs::pathFromUtf8(musik::core::GetDataDirectory());
         const auto file = directory / "libraries.json";
         const auto layouts = directory / "library-session-layouts.json";
@@ -4007,7 +4005,7 @@ namespace {
         {
             LibraryConnections initial(context, [](bool) {
             });
-            if (initial.Restore() != MC_OK || !initial.Profiles().empty()) {
+            if (initial.Restore() != MC_OK || !initial.Remotes().empty()) {
                 return failure(__LINE__);
             }
             auto local = initial.OpenLayoutSettings();
@@ -4023,12 +4021,12 @@ namespace {
             std::ofstream(layouts) << R"({"other":{"0":{"db":{"view":"tracks"}}}})";
             if (local->Save() != MC_OK || std::filesystem::exists(file) ||
                 Json::parse(std::ifstream(layouts)).at("other").at("0").at("db").at("view") != "tracks" ||
-                std::filesystem::exists(directory / "libraries.json") || std::filesystem::exists(directory / "apps"))
+                std::filesystem::exists(directory / "apps"))
             {
                 return failure(__LINE__);
             }
             local.reset();
-            const LayoutSettings other({}, LocalLibrary, "another-database");
+            const LayoutSettings other({}, DefaultLocalLibrary, "another-database");
             if (!other.browse.filter.empty() || other.browse.categoryId != -1) {
                 return failure(__LINE__);
             }
@@ -4040,9 +4038,39 @@ namespace {
             }
         }
 
-        prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false);
-        auto savedProfiles = RemoteLibrarySettings::Read();
-        savedProfiles.profiles.push_back({
+        {
+            LibraryConnections localTabs(context, [](bool) {});
+            if (localTabs.Restore() != MC_OK) {
+                return failure(__LINE__);
+            }
+            auto draft = localTabs.EditLibraries();
+            auto studio = draft.NewLocal("Local studio");
+            draft.locals.push_back(studio);
+            draft.SetOpen(studio.id, true);
+            if (localTabs.SaveLocalLibraries(draft, {}) != MC_OK || localTabs.Select(studio.id) != MC_OK ||
+                !localTabs.Ready() || context.GetLibrary()->SameLibrary(context.GetDefaultLocalLibrary()))
+            {
+                return failure(__LINE__);
+            }
+            /* only the final visibility should affect the selected library. */
+            draft = localTabs.EditLibraries();
+            draft.SetOpen(studio.id, false);
+            draft.SetOpen(studio.id, true);
+            if (localTabs.SaveLocalLibraries(draft, {}) != MC_OK || localTabs.Active() != studio.id ||
+                LibrarySettings::Read().selected != studio.id)
+            {
+                return failure(__LINE__);
+            }
+            draft.SetOpen(studio.id, false);
+            draft.locals.clear();
+            if (localTabs.SaveLocalLibraries(draft, {}) != MC_OK || localTabs.Active() != DefaultLocalLibrary ||
+                !context.GetLibrary()->SameLibrary(context.GetDefaultLocalLibrary()))
+            {
+                return failure(__LINE__);
+            }
+        }
+        auto savedLibraries = LibrarySettings::Read();
+        savedLibraries.remotes.push_back({
             .id = 1,
             .name = "Studio",
             .host = "127.0.0.1",
@@ -4050,7 +4078,8 @@ namespace {
             .websocketPort = studio.Port(),
             .controlPlayback = true,
         });
-        if (savedProfiles.Save() != MC_OK) {
+        savedLibraries.SetOpen(savedLibraries.remotes.front().id, true);
+        if (savedLibraries.Save() != MC_OK) {
             return failure(__LINE__);
         }
         unsigned refreshes = 0;
@@ -4065,36 +4094,36 @@ namespace {
         });
         /* hold the saved server's login while local stays selected. */
         studio.HoldNextReply();
-        if (tabs.Restore() != MC_OK || tabs.Profiles().size() != 1 || !tabs.Profiles()[0].controlPlayback ||
-            tabs.Profiles()[0].password != "test password" || tabs.Active() != LocalLibrary ||
-            !tabs.IsOpen(tabs.Profiles()[0].id) || !studio.WaitForHeldReply())
+        if (tabs.Restore() != MC_OK || tabs.Remotes().size() != 1 || !tabs.Remotes()[0].controlPlayback ||
+            tabs.Remotes()[0].password != "test password" || tabs.Active() != DefaultLocalLibrary ||
+            !tabs.IsOpen(tabs.Remotes()[0].id) || !studio.WaitForHeldReply())
         {
             return failure(__LINE__);
         }
 
-        const auto first = tabs.Profiles()[0].id;
-        SavedRemoteLibrary profile {
+        const auto first = tabs.Remotes()[0].id;
+        SavedRemoteLibrary remote {
             .name = "home",
             .host = "127.0.0.1",
             .websocketPort = home.Port(),
         };
-        auto invalid = profile;
+        auto invalid = remote;
         invalid.name = "two\nlines";
         if (tabs.Save(invalid) != MC_ERROR_INVALID_ARGUMENT || !tabs.Ready()) {
             return failure(__LINE__);
         }
-        invalid = profile;
+        invalid = remote;
         invalid.websocketPort = UINT16_MAX + 1;
-        if (tabs.Save(invalid) != MC_ERROR_INVALID_ARGUMENT || tabs.WouldReopenLibrary(profile) ||
-            tabs.Save(profile) != MC_OK || tabs.Save(profile) != MC_ERROR_INVALID_ARGUMENT ||
-            tabs.Profiles().size() != 2 || !tabs.IsOpen(tabs.Profiles()[1].id) || tabs.Active() != LocalLibrary ||
+        if (tabs.Save(invalid) != MC_ERROR_INVALID_ARGUMENT || tabs.WouldReopenLibrary(remote) ||
+            tabs.Save(remote) != MC_OK || tabs.Save(remote) != MC_ERROR_INVALID_ARGUMENT ||
+            tabs.Remotes().size() != 2 || !tabs.IsOpen(tabs.Remotes()[1].id) || tabs.Active() != DefaultLocalLibrary ||
             !tabs.Ready() || refreshes || attempts != 1)
         {
             return failure(__LINE__);
         }
 
         /* keep the first login pending while the user chooses a different library. */
-        const auto second = tabs.Profiles()[1].id;
+        const auto second = tabs.Remotes()[1].id;
         if (tabs.Select(first) != MC_OK || !tabs.Connecting() || tabs.OpenLayoutSettings() ||
             tabs.CanControlPlayback() || tabs.Select(first) != MC_OK || tabs.Select(second) != MC_OK)
         {
@@ -4133,7 +4162,7 @@ namespace {
         const auto beforeMove = refreshes;
         if (tabs.SwapTabs(1, 2) != MC_OK || tabs.Active() != second || refreshes != beforeMove ||
             !retained->SameLibrary(*context.GetLibrary()) || !tabs.IsConnected(first) || !tabs.IsConnected(second) ||
-            RemoteLibrarySettings::Read().order != std::vector<ServerId> { LocalLibrary, second, first } ||
+            LibrarySettings::Read().order != std::vector<LibraryId> { DefaultLocalLibrary, second, first } ||
             tabs.SwapTabs(1, 2) != MC_OK)
         {
             return failure(__LINE__);
@@ -4153,24 +4182,24 @@ namespace {
             .matchType = MC_TRACK_SEARCH_REGEX,
         };
         const auto studioSettings = tabs.OpenLayoutSettings();
-        auto unchanged = RemoteLibrarySettings::Read();
+        auto unchanged = LibrarySettings::Read();
         if (homeSettings->Save() != MC_OK || !studioSettings || !studioSettings->trackSearch.filter.empty() ||
             unchanged.Save() != MC_OK)
         {
             return failure(__LINE__);
         }
         homeSettings.reset();
-        const auto entries = RemoteLibrarySettings::Read();
+        const auto entries = LibrarySettings::Read();
         const auto views = Json::parse(std::ifstream(layouts)).at("tui");
         const auto& homeView = views.at(std::to_string(second)).at("12345678-1234-4123-8123-123456789abc");
-        if (entries.profiles.size() != 2 || entries.selected != first || !views.contains("0") ||
+        if (entries.remotes.size() != 2 || entries.selected != first || !views.contains("0") ||
             homeView.at("LastTrackFilter") != "home filter" ||
             std::filesystem::exists(directory / "apps"))
         {
             return failure(__LINE__);
         }
 
-        auto renamed = tabs.Profiles()[0];
+        auto renamed = tabs.Remotes()[0];
         renamed.name = "studio";
         auto rerouted = renamed;
         rerouted.controlPlayback = !renamed.controlPlayback;
@@ -4251,10 +4280,9 @@ namespace {
         }
 
         /* hiding the active tab switches to local and stops its session. */
-        auto hidden = restarted.Profiles()[1];
-        hidden.showTab = false;
-        if (!restarted.WouldReopenLibrary(hidden) || restarted.Save(hidden) != MC_OK ||
-            restarted.Active() != LocalLibrary || !restarted.Ready() || restarted.IsOpen(second) ||
+        auto hidden = restarted.Remotes()[1];
+        if (!restarted.WouldReopenLibrary(hidden, false) || restarted.Save(hidden, false) != MC_OK ||
+            restarted.Active() != DefaultLocalLibrary || !restarted.Ready() || restarted.IsOpen(second) ||
             restarted.Select(second) != MC_ERROR_NOT_FOUND || !restarted.IsConnected(first))
         {
             return failure(__LINE__);
@@ -4262,14 +4290,13 @@ namespace {
         restarted.Shutdown();
         LibraryConnections visible(context, [](bool) {
         });
-        if (visible.Restore() != MC_OK || visible.Active() != LocalLibrary || !visible.HasRemoteTabs() ||
-            !visible.IsOpen(first) || visible.IsOpen(second) || visible.Profiles().size() != 2 ||
-            visible.Profiles()[1].showTab || visible.Select(second) != MC_ERROR_NOT_FOUND)
+        if (visible.Restore() != MC_OK || visible.Active() != DefaultLocalLibrary || !visible.HasMultipleTabs() ||
+            !visible.IsOpen(first) || visible.IsOpen(second) || visible.Remotes().size() != 2 ||
+            visible.TabVisible(second) || visible.Select(second) != MC_ERROR_NOT_FOUND)
         {
             return failure(__LINE__);
         }
-        hidden.showTab = true;
-        if (visible.Save(hidden) != MC_OK || !visible.IsOpen(second) || visible.Active() != LocalLibrary ||
+        if (visible.Save(hidden) != MC_OK || !visible.IsOpen(second) || visible.Active() != DefaultLocalLibrary ||
             visible.Select(second) != MC_OK)
         {
             return failure(__LINE__);
@@ -4281,8 +4308,8 @@ namespace {
         }
         auto closing = visible.OpenLayoutSettings();
         if (!closing || closing->trackSearch.filter != "home filter" || visible.Remove(second) != MC_OK ||
-            visible.Active() != LocalLibrary || closing->Save() != MC_OK || visible.Remove(first) != MC_OK ||
-            visible.HasRemoteTabs() || Json::parse(std::ifstream(layouts)).at("tui").contains(std::to_string(second)))
+            visible.Active() != DefaultLocalLibrary || closing->Save() != MC_OK || visible.Remove(first) != MC_OK ||
+            visible.HasMultipleTabs() || Json::parse(std::ifstream(layouts)).at("tui").contains(std::to_string(second)))
         {
             return failure(__LINE__);
         }
@@ -4290,28 +4317,28 @@ namespace {
         LibraryConnections restored(context, [&](bool) {
             ++refreshes;
         });
-        if (restored.Restore() != MC_OK || !restored.Profiles().empty() ||
-            !RemoteLibrarySettings::Read().profiles.empty())
+        if (restored.Restore() != MC_OK || !restored.Remotes().empty() ||
+            !LibrarySettings::Read().remotes.empty())
         {
             return failure(__LINE__);
         }
 
         /* closing the app can dispatch pending completions after the UI has gone away. */
         home.HoldNextReply();
-        if (restored.Save(profile) != MC_OK || restored.Select(restored.Profiles()[0].id) != MC_OK ||
+        if (restored.Save(remote) != MC_OK || restored.Select(restored.Remotes()[0].id) != MC_OK ||
             !home.WaitForHeldReply(3))
         {
             return failure(__LINE__);
         }
         /* a competing edit must not trap the user on a remote tab. */
-        auto external = RemoteLibrarySettings::Read();
-        external.profiles.front().name = "Changed elsewhere";
+        auto external = LibrarySettings::Read();
+        external.remotes.front().name = "Changed elsewhere";
         const auto originalOrder = restored.TabOrder();
         if (external.Save() != MC_OK || restored.SwapTabs(0, 1) != MC_ERROR_STALE_SNAPSHOT ||
-            restored.TabOrder() != originalOrder || restored.Select(LocalLibrary) != MC_OK ||
-            restored.Active() != LocalLibrary ||
-            !restored.Ready() || restored.Save(restored.Profiles().front()) != MC_ERROR_STALE_SNAPSHOT ||
-            RemoteLibrarySettings::Read().profiles.front().name != "Changed elsewhere")
+            restored.TabOrder() != originalOrder || restored.Select(DefaultLocalLibrary) != MC_OK ||
+            restored.Active() != DefaultLocalLibrary ||
+            !restored.Ready() || restored.Save(restored.Remotes().front()) != MC_ERROR_STALE_SNAPSHOT ||
+            LibrarySettings::Read().remotes.front().name != "Changed elsewhere")
         {
             return failure(__LINE__);
         }

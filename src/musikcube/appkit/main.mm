@@ -542,7 +542,7 @@ static NSVisualEffectView *addBackdrop(NSView *pane, NSView *content, NSString *
     reconnectButton.hidden = YES;
     editConnectionButton = [NSButton buttonWithTitle:@"Edit Connection…"
                                               target:self
-                                              action:@selector(showConnections:)];
+                                              action:@selector(showRemoteLibraries:)];
     editConnectionButton.identifier = @"editConnectionButton";
     editConnectionButton.hidden = YES;
     NSStackView *actions = [NSStackView stackViewWithViews:@[ reconnectButton, editConnectionButton ]];

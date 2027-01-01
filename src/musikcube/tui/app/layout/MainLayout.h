@@ -43,7 +43,6 @@
 #include <musikcore/playback.hpp>
 #include <musikcore/settings.hpp>
 #include <musikcore/message.hpp>
-#include <musikcore/indexer.hpp>
 
 #include <app/util/ConsoleLogger.h>
 #include <app/util/LibraryConnections.h>
@@ -82,14 +81,14 @@ namespace musik {
                 void ProcessMessage(musik::core::runtime::IMessage &message) override;
 
             private:
-                void OnIndexerEvent(mc_indexer_event_type event, int updates);
+                void OnIndexerEvent(LibraryId id, mc_indexer_event_type event, int updates);
                 void CancelIndexerRefresh();
                 void RefreshIndexerViews(mc_indexer_event_type event, int updates);
                 void UpdateWindowTitle();
                 void TogglePause(std::optional<mc_playback_transport_state> retryState = std::nullopt);
                 void OnLibraryChanged(bool libraryChanged);
                 void ConfirmPendingPlaylistEdits(std::function<void()> next);
-                void SelectLibrary(ServerId id);
+                void SelectLibrary(LibraryId id);
                 void SetDaemonMode(bool enabled);
 
                 bool IsLibraryConnected();
@@ -118,9 +117,7 @@ namespace musik {
                 int syncUpdateCount;
                 std::optional<int> pendingIndexerProgress;
                 musik::core::api::Context& musikcore;
-                musik::core::api::Listener libraryListener;
                 musik::core::api::Listener playlistListener;
-                musik::core::api::Listener indexerListener;
                 musik::core::api::Listener playbackListener;
                 UpdateCheck updateCheck;
         };

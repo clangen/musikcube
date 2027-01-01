@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix='musikcube-appkit-') as root:
     # enable queue restoration from AppKit before the two relaunch checks.
     preferences = settings / 'settings.json'
     preferences.write_text(json.dumps({'SaveSessionOnExit': False, 'ResumePlaybackOnStartup': False}))
-    shared = settings / 'remote-libraries.json'
+    shared = settings / 'libraries.json'
     shared.write_text(json.dumps({
         'servers': [dict(id=1, name='127.0.0.1', host='127.0.0.1', metadata_port=1, password='test-only')],
         'tabs': [0], 'selected': 0,
@@ -117,20 +117,20 @@ with tempfile.TemporaryDirectory(prefix='musikcube-appkit-') as root:
             env.pop('MUSIKCUBE_GUI_CONFIG', None)
             subprocess.run([str(executable), str(music)], env=env, check=True, timeout=50)
         ui = json.loads((settings / 'appkit.json').read_text())
-        profiles = json.loads(shared.read_text())
+        libraries = json.loads(shared.read_text())
         if not ui.get('TabsAtBottom') or not ui.get('WindowFrame') or not ui.get('TrackColumns'):
             raise RuntimeError('AppKit did not save its layout in the active profile')
         if 'Connections' in ui or shared.stat().st_mode & 0o077:
-            raise RuntimeError('Connection settings must stay in the private profile file')
-        if not any(s['id'] == profiles['selected'] and s['name'] == 'Office' for s in profiles['servers']):
-            raise RuntimeError('The shared profile lost the selected remote tab')
+            raise RuntimeError('Connection settings must stay in the private library settings file')
+        if not any(s['id'] == libraries['selected'] and s['name'] == 'Office' for s in libraries['servers']):
+            raise RuntimeError('The shared library settings lost the selected remote tab')
         # egui can resolve a daemon from its plugin settings. AppKit should leave that tab alone.
         daemon = dict(id=77, name='Daemon', host='', password='', tls=False, allow_untrusted=False,
                       connect_local=True, control_playback_on_server=True, metadata_port=7905,
                       audio_port=7906, streaming='Original', encoder='Mp3', bitrate=128)
-        profiles['servers'].append(daemon)
-        profiles['tabs'].insert(1, daemon['id'])
-        shared.write_text(json.dumps(profiles))
+        libraries['servers'].append(daemon)
+        libraries['tabs'].insert(1, daemon['id'])
+        shared.write_text(json.dumps(libraries))
         saved = json.loads(preferences.read_text())
         if saved.get('SaveSessionOnExit') is not True or saved.get('ResumePlaybackOnStartup') is not False:
             raise RuntimeError('AppKit did not persist the selected queue settings')

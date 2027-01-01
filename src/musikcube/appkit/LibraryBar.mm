@@ -4,8 +4,6 @@
 #include <cmath>
 #include <numeric>
 
-static NSString *const tabOrderKey = @"LibraryTabOrder";
-
 namespace {
 constexpr CGFloat toolbarButtonSize = 24;
 constexpr CGFloat toolbarGap = 3;
@@ -252,7 +250,16 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
             NSMutableArray *order = [self.identifiers mutableCopy];
             [order removeObjectAtIndex:source];
             [order insertObject:self.identifiers[source] atIndex:destination];
-            appkit::SetPreference(tabOrderKey, order);
+            auto draft = appkit::SavedLibraries();
+            /* keep entries only visible in other clients in their original slots. */
+            NSUInteger next = 0;
+            for (auto &identity : draft.order) {
+                NSString *key = identity ? @(identity).stringValue : appkit::defaultLocalTabID;
+                if ([order containsObject:key]) {
+                    identity = [order[next++] intValue];
+                }
+            }
+            [(Browser *)self.target report:appkit::SaveLibraries(draft)];
             [(Browser *)self.target syncTabs];
         }
     } else if (source == destination && self.window) {
@@ -382,7 +389,7 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
     viewport.clipsToBounds = YES;
     [strip addSubview:viewport];
 
-    add = MakeAddButton(@"Connections (⌘K)", browser, @selector(showConnections:));
+    add = MakeAddButton(@"Manage libraries", browser, @selector(addLibrary:));
     previous = [[RoundButton alloc] initWithSymbol:ButtonSymbol::Previous
                                              label:@"Scroll tabs left"
                                             target:self
@@ -413,7 +420,7 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
         [button.widthAnchor constraintEqualToConstant:toolbarButtonSize].active = YES;
         [button.heightAnchor constraintEqualToConstant:toolbarButtonSize].active = YES;
     }
-    std::vector<LibraryTab> initial{{@"local", @"Local"}};
+    std::vector<LibraryTab> initial{{appkit::defaultLocalTabID, @"Local"}};
     [self displayTabs:initial selected:0];
     return self;
 }
@@ -529,11 +536,15 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
 }
 - (void)displayTabs:(const std::vector<LibraryTab> &)items selected:(NSInteger)selected {
     /* tags refer to the browser's original positions. new tabs follow the saved order. */
-    NSArray *order = appkit::Preferences()[tabOrderKey];
+    const auto &order = appkit::SavedLibraries().order;
     std::vector<NSInteger> indices(items.size());
     std::iota(indices.begin(), indices.end(), 0);
+    if (selected && !appkit::SavedLibraries().IsOpen(musik::cube::DefaultLocalLibrary)) {
+        indices.erase(indices.begin());
+    }
     std::stable_sort(indices.begin(), indices.end(), [&](NSInteger a, NSInteger b) {
-        return [order indexOfObject:items[a].identifier] < [order indexOfObject:items[b].identifier];
+        return std::find(order.begin(), order.end(), items[a].identifier.intValue) <
+            std::find(order.begin(), order.end(), items[b].identifier.intValue);
     });
     NSMutableArray *labels = [NSMutableArray array];
     NSMutableArray *identifiers = [NSMutableArray array];
@@ -579,7 +590,7 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
                     [[RoundButton alloc] initWithSymbol:ButtonSymbol::Close
                                                   label:[@"Close " stringByAppendingString:labels[i]]
                                                  target:target
-                                                 action:@selector(closeConnection:)];
+                                                 action:@selector(closeLibraryTab:)];
                 close.tag = indices[i];
                 close.frame = NSMakeRect(NSMaxX(rect) - buttonSize - closeInset,
                                          ceil((tabHeight - buttonSize) / 2), buttonSize, buttonSize);
@@ -598,7 +609,19 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
         }
         const auto &item = items[indices[i]];
         NSString *reason = item.offlineReason;
-        NSString *name = !indices[i] ? @"computer" : item.controlsServer ? @"network-server" : @"network-live";
+        NSString *name = nil;
+        switch (item.kind) {
+            case TabKind::Local:
+            case TabKind::LocalDaemon:
+                name = @"computer";
+                break;
+            case TabKind::RemoteStream:
+                name = @"network-live";
+                break;
+            case TabKind::RemoteControl:
+                name = @"network-server";
+                break;
+        }
         NSImage *icon = reason ? offlineIcon(name) : ThemeIcon(name);
         NSString *hint = labels[i];
         if (reason) {

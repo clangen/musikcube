@@ -78,6 +78,7 @@ add_remote_transport_test(musikcore_remote_query_transport_test)
 # only the library tabs scenario needs the terminal frontend.
 if(TARGET musikcube)
   add_remote_transport_test(musikcube_tui_libraries_test)
+  target_include_directories(musikcube_tui_libraries_test PRIVATE "${PROJECT_SOURCE_DIR}/src/musikcube")
   target_sources(musikcube_tui_libraries_test PRIVATE
     "${PROJECT_SOURCE_DIR}/src/musikcube/tui/app/util/LibraryConnections.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcube/tui/app/util/LayoutSettings.cpp")

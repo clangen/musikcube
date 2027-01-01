@@ -53,7 +53,7 @@ namespace musik { namespace cube {
     public:
         using BeforeLibraryChange = std::function<void(std::function<void()>)>;
 
-        static void Show(LibraryConnections& connections, ServerId editId, BeforeLibraryChange beforeLibraryChange);
+        static void Show(LibraryConnections& connections, LibraryId editId, BeforeLibraryChange beforeLibraryChange);
 
         void Layout() override;
         bool KeyPress(const std::string& key) override;
@@ -76,7 +76,7 @@ namespace musik { namespace cube {
         void LeaveEditor(std::optional<size_t> next = {});
         void Save(std::optional<size_t> next = {});
         void ToggleTab(size_t index);
-        void SaveProfile(SavedRemoteLibrary profile, size_t selected);
+        void SaveRemote(SavedRemoteLibrary remote, bool visible, size_t selected);
         void ApplyChange(bool closesLibrary, std::function<void()> change, const std::string& prompt = {});
         void UpdateShortcuts(int width);
 

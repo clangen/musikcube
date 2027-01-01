@@ -1,6 +1,7 @@
 #import "Browser.h"
-#include "../shared/advanced-settings.h"
-#include "../shared/LocalDaemon.h"
+#include <shared/ServerSettings.h>
+#include <shared/advanced-settings.h>
+#include <shared/LocalDaemon.h>
 #include <algorithm>
 #include <cmath>
 
@@ -452,15 +453,15 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
     incoming = check(@"Allow incoming remote connections");
     incoming.identifier = @"allowIncoming";
     editors = @{
-        @"websocket_server_enabled" : incoming,
-        @"websocket_server_port" : number(@"Metadata port"),
-        @"http_server_enabled" : incoming,
-        @"http_server_port" : number(@"Audio port"),
-        @"password" : password,
-        @"use_ipv6" : check(@"Use IPv6"),
-        @"transcoder_cache_count" : number(cache),
-        @"transcoder_max_active_count" : number(limit),
-        @"transcoder_synchronous" : check(@"Finish transcoding before streaming")
+        @(musik::serverprefs::MetadataEnabled) : incoming,
+        @(musik::serverprefs::MetadataPort) : number(@"Metadata port"),
+        @(musik::serverprefs::AudioEnabled) : incoming,
+        @(musik::serverprefs::AudioPort) : number(@"Audio port"),
+        @(musik::serverprefs::Password) : password,
+        @(musik::serverprefs::UseIpv6) : check(@"Use IPv6"),
+        @(musik::serverprefs::CacheCount) : number(cache),
+        @(musik::serverprefs::ActiveTranscodeLimit) : number(limit),
+        @(musik::serverprefs::SynchronousTranscoding) : check(@"Finish transcoding before streaming")
     };
     int listeners = 0;
     for (NSString *key in editors) {
@@ -493,15 +494,15 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
     [self addArrangedSubview:incoming];
 
     NSGridView *grid = SettingsGrid(@[
-        @[ SettingsLabel(@"Metadata port"), editors[@"websocket_server_port"] ],
-        @[ SettingsLabel(@"Audio port"), editors[@"http_server_port"] ],
+        @[ SettingsLabel(@"Metadata port"), editors[@(musik::serverprefs::MetadataPort)] ],
+        @[ SettingsLabel(@"Audio port"), editors[@(musik::serverprefs::AudioPort)] ],
         @[ SettingsLabel(@"Password"), password ],
-        @[ SettingsLabel(cache), editors[@"transcoder_cache_count"] ],
-        @[ SettingsLabel(limit), editors[@"transcoder_max_active_count"] ]
+        @[ SettingsLabel(cache), editors[@(musik::serverprefs::CacheCount)] ],
+        @[ SettingsLabel(limit), editors[@(musik::serverprefs::ActiveTranscodeLimit)] ]
     ]);
     [self addArrangedSubview:grid];
     NSStackView *options =
-        [NSStackView stackViewWithViews:@[ editors[@"use_ipv6"], editors[@"transcoder_synchronous"] ]];
+        [NSStackView stackViewWithViews:@[ editors[@(musik::serverprefs::UseIpv6)], editors[@(musik::serverprefs::SynchronousTranscoding)] ]];
     options.orientation = NSUserInterfaceLayoutOrientationVertical;
     options.alignment = NSLayoutAttributeLeading;
     options.spacing = 8;
@@ -540,9 +541,9 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
         }
     }
     if (incoming.state == NSControlStateValueOn &&
-        editors[@"websocket_server_port"].intValue == editors[@"http_server_port"].intValue) {
+        editors[@(musik::serverprefs::MetadataPort)].intValue == editors[@(musik::serverprefs::AudioPort)].intValue) {
         [self showError:@"Choose different ports for metadata and audio streaming."
-                  field:editors[@"http_server_port"]];
+                  field:editors[@(musik::serverprefs::AudioPort)]];
         return;
     }
     if (!changes.empty()) {

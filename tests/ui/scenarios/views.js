@@ -44,7 +44,7 @@ async function checkTabOrder(terminal, active, panes) {
 
 async function checkSettingsFocus(terminal) {
   const { screen } = terminal;
-  const first = 'configure local library';
+  const first = 'configure local libraries';
   const advanced = 'advanced settings';
   const color = label => {
     const y = screen.cells.findIndex(row => row.join('').includes(label));

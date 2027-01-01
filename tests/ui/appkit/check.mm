@@ -94,6 +94,7 @@ static NSMutableArray<NSEvent *> *mouseEvents;
 
 @interface Browser (TransportTests)
 - (NSMenu *)settingsMenu;
+- (NSMenu *)addLibraryMenu;
 - (NSMenu *)menuBarCommands;
 - (void)displayArtwork:(NSImage *)image;
 - (void)displayTrack:(mc_playback_transport_state)state stream:(mc_playback_stream_state)stream;
@@ -1002,8 +1003,8 @@ static void checkSmartPlaylists(Browser *app, bool interactive) {
     closed();
 
     auto directory = api::ReadPath(MC_PATH_DATA) + "/read-only-test";
-    api::Library::OpenLocal(directory, api::LibraryAccess::ReadWrite);
-    [app displayLibrary:api::Library::OpenLocal(directory, api::LibraryAccess::ReadOnly)];
+    api::Library::OpenLocal(*app->core, directory, api::LibraryAccess::ReadWrite);
+    [app displayLibrary:api::Library::OpenLocal(*app->core, directory, api::LibraryAccess::ReadOnly)];
     check(![app canWritePlaylists] && ![app canEditSmartPlaylists] && !app->sidebar.globalPlaylistAdd.enabled,
           "read-only view suppresses playlist mutations");
     [app newSmartPlaylist:nil];
@@ -1119,9 +1120,9 @@ static void checkLibraryTabs(Browser *app) {
     NSSegmentedControl *tabs = libraryTabs(app);
     [app->window layoutIfNeeded];
     NSButton *add = toolbarButton(app, @"addTab");
-    check(!toolbarButton(app, @"connectionsButton") && add.action == @selector(showConnections:) &&
+    check(!toolbarButton(app, @"connectionsButton") && add.action == @selector(addLibrary:) &&
               add.toolTip.length && add.accessibilityLabel.length,
-          "the tab strip opens Connections and replaces the toolbar shortcut");
+          "the tab strip opens the library menu and replaces the toolbar shortcut");
     check([tabs imageForSegment:1] == ThemeIcon(@"network-server") &&
               [tabs imageForSegment:0] == ThemeIcon(@"computer"),
           "remote tabs and Local retain their distinct icons");
@@ -1192,7 +1193,7 @@ static void checkTransportButton(Browser *app, BOOL glass) {
     check(changed > 0, "only the mouse press displaces the icon");
 }
 
-static NSEvent *mouseEvent(NSView *view, NSEventType type, NSPoint point) {
+static NSEvent *mouseEvent(NSView *view, NSEventType type, NSPoint point, NSInteger clicks = 1) {
     return [NSEvent mouseEventWithType:type
                               location:[view convertPoint:point toView:nil]
                          modifierFlags:0
@@ -1200,15 +1201,15 @@ static NSEvent *mouseEvent(NSView *view, NSEventType type, NSPoint point) {
                           windowNumber:view.window.windowNumber
                                context:nil
                            eventNumber:1
-                            clickCount:1
+                            clickCount:clicks
                               pressure:1];
 }
 
-static void click(NSView *view, NSPoint point) {
+static void click(NSView *view, NSPoint point, NSInteger clicks = 1) {
     [view.window layoutIfNeeded];
     [view.window displayIfNeeded];
-    [mouseEvents insertObject:mouseEvent(view, NSEventTypeLeftMouseUp, point) atIndex:0];
-    [view.window sendEvent:mouseEvent(view, NSEventTypeLeftMouseDown, point)];
+    [mouseEvents insertObject:mouseEvent(view, NSEventTypeLeftMouseUp, point, clicks) atIndex:0];
+    [view.window sendEvent:mouseEvent(view, NSEventTypeLeftMouseDown, point, clicks)];
     if (NSEvent *up = [NSApp nextEventMatchingMask:NSEventMaskLeftMouseUp
                                          untilDate:nil
                                             inMode:NSDefaultRunLoopMode
@@ -2190,21 +2191,22 @@ static void checkSettingsMenu(Browser *app) {
     }
     check([entries isEqual:@[
         @"Audio…", @"Appearance…", @"Layout", NSNull.null,
-        @"Music Folders…", @"Rescan Library", @"Stop Scan", NSNull.null,
-        @"Connections…", @"Use Local Daemon", @"Local Server…", NSNull.null,
+        @"Local Libraries…", @"Remote Libraries…", @"Rescan Library", @"Stop Scan", NSNull.null,
+        @"Use Local Daemon", @"Local Server…", NSNull.null,
         @"Plugins…", @"Advanced…", @"Activity Log"
     ]], "the gear menu groups player, library, network and maintenance commands");
 
-    check([menu itemWithTitle:@"Music Folders…"].action == @selector(folders:) &&
-              [[menu itemWithTitle:@"Music Folders…"].keyEquivalent isEqual:@"o"],
-          "Settings opens the music folder editor");
-    for (NSString *name in @[ @"Music Folders…", @"Rescan Library", @"Stop Scan" ]) {
+    check([menu itemWithTitle:@"Local Libraries…"].enabled &&
+              [menu itemWithTitle:@"Local Libraries…"].action == @selector(librarySettings:) &&
+              [[menu itemWithTitle:@"Local Libraries…"].keyEquivalent isEqual:@"o"],
+          "Settings opens the local library editor");
+    for (NSString *name in @[ @"Rescan Library", @"Stop Scan" ]) {
         NSMenuItem *entry = [menu itemWithTitle:name];
         check(entry && entry.enabled == ![app browsingRemote], "library commands follow the selected library");
     }
-    check([menu itemWithTitle:@"Local Server…"].enabled && [menu itemWithTitle:@"Connections…"].enabled &&
-              [[menu itemWithTitle:@"Connections…"].keyEquivalent isEqual:@"k"],
-          "local server settings and Connections are available from any library");
+    check([menu itemWithTitle:@"Local Server…"].enabled && [menu itemWithTitle:@"Remote Libraries…"].enabled &&
+              [[menu itemWithTitle:@"Remote Libraries…"].keyEquivalent isEqual:@"k"],
+          "local server settings and Remote Libraries are available from any library");
     if ([app browsingRemote]) {
         return;
     }
@@ -2483,9 +2485,204 @@ static void closeTab(Browser *app, NSInteger index) {
     check(app->window.attachedSheet != nil, "clicking the close button asks for confirmation");
 }
 
+static bool centeredLibraryLabel(NSTableView *table, NSInteger column, NSInteger row) {
+    NSTableCellView *cell = [table viewAtColumn:column row:row makeIfNecessary:YES];
+    if (![cell isKindOfClass:NSTableCellView.class] || !cell.textField) {
+        return false;
+    }
+    auto *text = cell.textField;
+    const auto bounds = [text convertRect:text.bounds toView:table];
+    return std::abs(NSMidY(bounds) - NSMidY([table rectOfRow:row])) <= 1;
+}
+
+static void checkLocalLibraries(Browser *app, const char *fixture) {
+    auto editor = [&] { return app->window.attachedSheet; };
+    auto field = [&](NSString *key) {
+        auto *control = findControl(editor().contentView, key);
+        check(control != nil, key.UTF8String);
+        return control;
+    };
+    auto list = [&] { return (NSTableView *)field(@"localLibraries"); };
+    auto press = [&](NSString *key) { [field(key) performClick:nil]; };
+    auto finish = [&](NSString *key) {
+        press(key);
+        waitFor(app, "close local library editor", ^bool {
+            return !app->window.attachedSheet;
+        });
+    };
+    auto nameField = [&] {
+        NSTableCellView *cell = [list() viewAtColumn:1 row:list().selectedRow makeIfNecessary:YES];
+        return cell.textField;
+    };
+    auto rename = [&](NSString *title) {
+        NSTextView *text = (NSTextView *)nameField().currentEditor;
+        check(text && editor().firstResponder == text, "the selected library row has keyboard focus");
+        [text insertText:title replacementRange:NSMakeRange(0, text.string.length)];
+        check(nameField().currentEditor == text, "validation keeps the inline field editor active");
+    };
+    auto open = [&] {
+        NSMenuItem *entry = [[app addLibraryMenu] itemWithTitle:@"Local Libraries…"];
+        check([NSApp sendAction:entry.action to:entry.target from:entry], "open local library editor");
+        [editor() layoutIfNeeded];
+        check([editor().title isEqual:@"Local Libraries"] && centered(editor(), app->window),
+            "local library sheet opens over the browser");
+    };
+    open();
+    check(!findControl(editor().contentView, @"name"), "there is no separate name field");
+    check(list().numberOfRows == 1 && !field(@"remove").enabled && !nameField().editable &&
+        ![[list() viewAtColumn:0 row:0 makeIfNecessary:YES] isEnabled], "default local library is permanent");
+    NSURL *url = [NSURL fileURLWithPath:Text(fixture) isDirectory:YES];
+    check([NSApp sendAction:@selector(addPaths:) to:editor() from:@[ url ]] && field(@"removePath").enabled,
+        "music folders on the default library can be edited");
+    press(@"removePath");
+    check(((NSTableView *)field(@"paths")).numberOfRows == 0 && !field(@"removePath").enabled,
+        "the last music folder can be removed without removing the default library");
+    press(@"new");
+    check(!field(@"apply").enabled, "new libraries require a name");
+    rename(@"LOCAL");
+    check(!field(@"apply").enabled && showsEntireMessage((NSTextField *)field(@"message")),
+        "duplicate names are rejected and the error is readable");
+    rename(@"127.0.0.1");
+    check(!field(@"apply").enabled, "local names cannot shadow a saved remote");
+    finish(@"cancel");
+    check(appkit::SavedLibraries().locals.empty(), "cancel does not save a new local library");
+
+    open();
+    press(@"new");
+    NSString *title = @"Recordings from the very long concert tour";
+    rename(title);
+    sendKey(editor(), @"\r", 0, kVK_Return);
+    check(editor() && editor().firstResponder == list() && !nameField().currentEditor &&
+        [nameField().stringValue isEqual:title], "Return finishes the inline name without applying the sheet");
+    sendKey(editor(), @"\r", 0, kVK_Return);
+    check(nameField().currentEditor, "Return starts a rename on the selected library");
+    sendKey(editor(), @"\e", 0, kVK_Escape);
+    check(editor() && editor().firstResponder == list() && !nameField().currentEditor,
+        "Escape before typing leaves the library sheet open");
+    sendKey(editor(), @"\r", 0, kVK_Return);
+    rename(@"Temporary");
+    sendKey(editor(), @"\e", 0, kVK_Escape);
+    check(editor() && !nameField().currentEditor && [nameField().stringValue isEqual:title],
+        "Escape restores the previous name and keeps the sheet open");
+    auto *sheet = editor();
+    auto *paths = (NSTableView *)field(@"paths");
+    check([NSApp sendAction:@selector(addPaths:) to:sheet from:@[ url, url ]] && paths.numberOfRows == 1,
+        "the directory picker deduplicates music folders");
+    [sheet layoutIfNeeded];
+    captureWindow(sheet, getenv("APPKIT_LOCAL_PNG"), false);
+    check(centeredLibraryLabel(list(), 1, 0) && centeredLibraryLabel(list(), 1, 1) &&
+        centeredLibraryLabel(paths, 0, 0),
+        "library names and music folders are vertically centered in their rows");
+    auto frame = [&](NSView *view) { return [view convertRect:view.bounds toView:sheet.contentView]; };
+    const auto libraryPane = frame(list().enclosingScrollView);
+    const auto pathPane = frame(paths.enclosingScrollView);
+    check(NSMinY(libraryPane) == NSMinY(pathPane) && NSMaxY(libraryPane) == NSMaxY(pathPane) &&
+        NSMinX(libraryPane) == NSWidth(sheet.contentView.bounds) - NSMaxX(pathPane) &&
+        NSMidY(frame(field(@"new"))) == NSMidY(frame(field(@"addPath"))),
+        "both lists and their actions line up with matching outer margins");
+    check(std::abs(NSMaxX(frame(field(@"apply"))) - NSMaxX(pathPane)) <= 1,
+        "Apply lines up with the music folders pane when there is no message");
+    auto *expanded = (NSButton *)field(@"addPath");
+    expanded.title = @"Add several music directories at once…";
+    NSString *detail = [@"An expanded message must leave room for the action buttons. "
+        stringByAppendingString:@"A second sentence should wrap onto another line without clipping."];
+    check([NSApp sendAction:@selector(showMessage:) to:sheet from:detail], "show a long validation message");
+    [sheet layoutIfNeeded];
+    captureWindow(sheet, getenv("APPKIT_LOCAL_WIDE_PNG"), false);
+    check(NSWidth(expanded.frame) >= expanded.intrinsicContentSize.width &&
+        NSMaxX(expanded.frame) <= NSMinX(field(@"removePath").frame) &&
+        NSMaxX(frame(field(@"message"))) <= NSMinX(frame(field(@"cancel"))) &&
+        std::abs(NSMaxX(frame(field(@"apply"))) - NSMaxX(frame(paths.enclosingScrollView))) <= 1 &&
+        showsEntireMessage((NSTextField *)field(@"message")), "expanded messages and folder actions fit together");
+    for (NSString *key in @[ @"addPath", @"removePath", @"new", @"remove", @"apply" ]) {
+        NSControl *button = field(key);
+        check(NSContainsRect(sheet.contentView.bounds, [button convertRect:button.bounds toView:nil]),
+            "local library controls fit the sheet with a long name");
+    }
+    finish(@"apply");
+    waitFor(app, "new tab alongside Local", ^bool {
+        return libraryTabs(app).segmentCount == 2 && [[libraryTabs(app) labelForSegment:1] isEqual:title];
+    });
+    check(app->library->IndexerPaths(*app->core).empty() && libraryTabs(app).selectedSegment == 0,
+        "editing another library leaves the active library and its music folders unchanged");
+    libraryTabs(app).selectedSegment = 1;
+    [app chooseLibrary:libraryTabs(app)];
+    waitFor(app, "named local library indexes its own music", ^bool {
+        return app->activeLocal && [app canScanLibrary] && app->tracks.numberOfRows == 150;
+    });
+    check(app->library->IndexerPaths(*app->core).size() == 1 && [libraryTabs(app) imageForSegment:1] == ThemeIcon(@"computer"),
+        "named local tab selects the indexed database and uses the local icon");
+    appkit::SavePreferences();
+    auto saved = musik::cube::LibrarySettings::Read();
+    check(saved.selected == app->activeLocal && saved.locals.size() == 1 && saved.IsOpen(saved.locals[0].id) &&
+        saved.remotes.size() == 1, "save mixed libraries and the selected local tab together");
+
+    open();
+    check(list().selectedRow == 1, "the sheet opens to the selected local library");
+    for (int i = 0; i < 2; ++i) {
+        [(NSButton *)[list() viewAtColumn:0 row:1 makeIfNecessary:YES] performClick:nil];
+    }
+    finish(@"apply");
+    check(musik::cube::LibrarySettings::Read().selected == saved.selected && app->activeLocal == saved.selected,
+        "closing and reopening the active local tab in one edit keeps the selection");
+    open();
+    const auto cell = [list() frameOfCellAtColumn:1 row:1];
+    const auto point = NSMakePoint(NSMidX(cell), NSMidY(cell));
+    click(list(), point);
+    click(list(), point, 2);
+    check(nameField().currentEditor, "double-click begins inline naming");
+    rename(@"Concert tapes");
+    check(((NSTableView *)field(@"paths")).numberOfRows == 1, "inline editing preserves the selected folders");
+    finish(@"apply");
+    check([Text(appkit::SavedLibraries().locals.front().name) isEqual:@"Concert tapes"] &&
+        appkit::SavedLibraries().locals.front().id == saved.locals.front().id,
+        "Apply commits the active inline edit without replacing the library");
+    open();
+    auto *primary = (NSButton *)[list() viewAtColumn:0 row:0 makeIfNecessary:YES];
+    check(primary.enabled, "another tab allows hiding the default library");
+    [primary performClick:nil];
+    finish(@"apply");
+    waitFor(app, "hide only the default tab", ^bool {
+        return app->activeLocal && libraryTabs(app).segmentCount == 1 &&
+            !appkit::SavedLibraries().IsOpen(musik::cube::DefaultLocalLibrary);
+    });
+    /* the explicit menu command also reopens the hidden default tab for the next launch. */
+    [app defaultLocalLibrary:NSApp.mainMenu];
+    const auto restored = musik::cube::LibrarySettings::Read();
+    check(!app->activeLocal && restored.IsOpen(musik::cube::DefaultLocalLibrary) &&
+            restored.selected == musik::cube::DefaultLocalLibrary,
+        "choosing the default library persists the reopened tab and selection");
+    libraryTabs(app).selectedSegment = 0;
+    [app chooseLibrary:libraryTabs(app)];
+    waitFor(app, "return to the named tab after reopening the default", ^bool {
+        return app->activeLocal == saved.locals.front().id && app->tracks.numberOfRows == 150;
+    });
+    open();
+    auto *toggle = (NSButton *)[list() viewAtColumn:0 row:1 makeIfNecessary:YES];
+    [toggle performClick:nil];
+    finish(@"apply");
+    waitFor(app, "hiding the active library returns to Local", ^bool {
+        return !app->activeLocal && libraryTabs(app).segmentCount == 1 && app->tracks.numberOfRows == 0;
+    });
+    check(!appkit::SavedLibraries().IsOpen(saved.locals[0].id) && app->library->IndexerPaths(*app->core).empty(),
+        "the hidden library remains editable and Local still has no music folders");
+    open();
+    [list() selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+    check(((NSTableView *)field(@"paths")).numberOfRows == 1, "hidden library retains its folder");
+    press(@"remove");
+    check(editor().attachedSheet != nil, "forgetting a library asks for confirmation");
+    [editor() endSheet:editor().attachedSheet returnCode:NSAlertFirstButtonReturn];
+    waitFor(app, "remove just the named library", ^bool {
+        return ((NSTableView *)findControl(app->window.attachedSheet.contentView, @"localLibraries")).numberOfRows == 1;
+    });
+    finish(@"apply");
+    NSString *file = [Text(saved.locals.front().directory) stringByAppendingPathComponent:@"musik.db"];
+    check(appkit::SavedLibraries().locals.empty() && [NSFileManager.defaultManager fileExistsAtPath:file],
+        "forgetting the library preserves the database");
+}
+
 static void checkConnections(TestBrowser *test, bool interactive) {
     Browser *app = test;
-    NSDictionary *prefs = appkit::Preferences();
     auto field = [&](NSString *key) {
         NSControl *control = findControl(app->window.attachedSheet.contentView, key);
         check(control != nil, key.UTF8String);
@@ -2493,11 +2690,12 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     };
     auto list = [&] { return (NSTableView *)field(@"connections"); };
     auto openEditor = [&] {
-        [toolbarButton(app, @"addTab") performClick:nil];
+        NSMenuItem *entry = [[app addLibraryMenu] itemWithTitle:@"Remote Libraries…"];
+        check([NSApp sendAction:entry.action to:entry.target from:entry], "open remote connections");
         NSWindow *sheet = app->window.attachedSheet;
         [sheet layoutIfNeeded];
-        check([sheet.title isEqual:@"Connections"] && centered(sheet, app->window),
-              "open the Connections editor");
+        check([sheet.title isEqual:@"Remote Libraries"] && centered(sheet, app->window),
+              "open the Remote Libraries editor");
         check(interactive || sheet.alphaValue == 0, "background sheet stays invisible");
         auto bounds = [&](NSView *view) { return [view convertRect:view.bounds toView:nil]; };
         CGFloat gap = NSMinY(bounds(field(@"playback"))) - NSMaxY(bounds(field(@"apply")));
@@ -2546,16 +2744,17 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     check(libraryTabs(app).selectedSegment == 0 && libraryTabs(app).segmentCount == 1 &&
               !app->window.attachedSheet,
           "a saved server does not override Local on startup");
-    NSArray *saved = prefs[@"Connections"];
+    NSArray *saved = appkit::RemoteConnections();
     check(saved.count == 1 && [saved[0][@"password"] isEqual:@"test-only"],
-          "load the closed profile and password from the shared library settings");
+          "load the closed connection and password from the shared library settings");
     openEditor();
     check(list().numberOfRows == 1 && [field(@"password").stringValue isEqual:@"test-only"],
           "the saved server can be edited without connecting");
+    check(centeredLibraryLabel(list(), 1, 0), "remote library titles line up with the tab checkboxes");
     check(NSWidth(field(@"ws").frame) >= 64 && NSWidth(field(@"http").frame) == NSWidth(field(@"ws").frame),
           "both port fields have usable widths");
     check(popup(@"transcode").selectedTag == MC_REMOTE_TRANSCODE_ORIGINAL && !field(@"format").enabled,
-          "existing profiles stream original files by default");
+          "existing connections stream original files by default");
     choose(@"transcode", @"Transcode unrecognized formats");
     choose(@"bitrate", @"96 kbps");
     choose(@"format", @"Opus");
@@ -2565,24 +2764,24 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     type(@"password", @"discard");
     toggle(0);
     finish(@"cancel");
-    check(!app->remoteTabs.count && [saved isEqual:prefs[@"Connections"]],
+    check(!app->remoteTabs.count && [saved isEqual:appkit::RemoteConnections()],
           "cancel discards connection and credential changes");
     openEditor();
     toggle(0);
     NSString *root = NSProcessInfo.processInfo.environment[@"XDG_CONFIG_HOME"];
-    NSString *path = [root stringByAppendingPathComponent:@"musikcube/remote-libraries.json.lock"];
+    NSString *path = [root stringByAppendingPathComponent:@"musikcube/libraries.json.lock"];
     FILE *lock = fopen(path.fileSystemRepresentation, "a");
     check(lock && !flock(fileno(lock), LOCK_EX | LOCK_NB), "hold the shared settings writer lock");
     press(@"apply");
     fclose(lock);
     check(app->window.attachedSheet && [field(@"message").stringValue containsString:@"Try again"] &&
-              !app->remoteTabs.count && ![prefs[@"OpenConnectionIDs"] count],
+              !app->remoteTabs.count && ![appkit::OpenRemoteIDs() count],
           "a failed save keeps the draft open and leaves live tabs alone");
     finish(@"apply");
     waitFor(app, "failed attempt completes", ^bool {
         return !app->pendingRemote;
     });
-    check(!app->window.attachedSheet && !prefs[@"SelectedConnectionID"] && libraryTabs(app).segmentCount == 2 &&
+    check(!app->window.attachedSheet && !appkit::SavedLibraries().selected && libraryTabs(app).segmentCount == 2 &&
               libraryTabs(app).selectedSegment == 0,
           "a failed connection keeps its tab and leaves Local usable");
     auto offline = [&](NSInteger index) {
@@ -2664,11 +2863,11 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     click(editButton, NSMakePoint(NSMidX(editButton.bounds), NSMidY(editButton.bounds)));
     check(showsEntireMessage((NSTextField *)field(@"message")),
           "expanded server errors fit the connection sheet");
-    check([field(@"password").stringValue isEqual:@"test-only"], "failed profile remains editable");
+    check([field(@"password").stringValue isEqual:@"test-only"], "failed connection remains editable");
     toggle(0);
     type(@"password", @"");
     finish(@"apply");
-    check([[prefs[@"Connections"] firstObject][@"password"] length] == 0 && !app->remoteTabs.count,
+    check([[appkit::RemoteConnections() firstObject][@"password"] length] == 0 && !app->remoteTabs.count,
           "save credentials without connecting");
     check(message.hidden && reconnect.hidden && !app->sidebar.hiddenOrHasHiddenAncestor &&
               !app->tracks.hiddenOrHasHiddenAncestor,
@@ -2681,7 +2880,7 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     respond(app->window.attachedSheet, NSAlertFirstButtonReturn);
     check(list().numberOfRows == 0 && !field(@"host").enabled, "removing the last row clears the editor");
     finish(@"apply");
-    check(![prefs[@"Connections"] count], "apply removes the saved profile");
+    check(![appkit::RemoteConnections() count], "apply removes the saved connection");
 
     auto configure = [&](NSString *name, const char *portKey, const char *passwordKey) {
         type(@"name", name);
@@ -2702,7 +2901,7 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     type(@"name", @"Home");
     type(@"http", Text(getenv("APPKIT_TEST_HOME_AUDIO_PORT")));
     check(field(@"transcode").enabled && popup(@"transcode").selectedTag == MC_REMOTE_TRANSCODE_ORIGINAL,
-          "new profiles default to streaming original files");
+          "new connections default to streaming original files");
     toggle(1);
     select(0);
     check([field(@"name").stringValue isEqual:@"Studio"] &&
@@ -2712,7 +2911,7 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     waitFor(app, "connect only the checked server", ^bool {
         return !app->pendingRemote && [app browsingRemote] && app->rows.list && !app->sources.empty();
     });
-    check(app->remoteTabs.count == 1 && [prefs[@"Connections"] count] == 2 &&
+    check(app->remoteTabs.count == 1 && [appkit::RemoteConnections() count] == 2 &&
               app->playback->Status().destination == MC_PLAYBACK_DESTINATION_REMOTE,
           "Studio controls its server");
     for (NSString *name in @[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]) {
@@ -2900,9 +3099,9 @@ static void checkConnections(TestBrowser *test, bool interactive) {
         NSInteger index = [menu indexOfItemWithTitle:@"Edit Connection…"];
         check(menu && index >= 0, "remote tab menu offers Edit Connection");
         [menu performActionForItemAtIndex:index];
-        check([app->window.attachedSheet.title isEqual:@"Connections"] &&
+        check([app->window.attachedSheet.title isEqual:@"Remote Libraries"] &&
                   [field(@"name").stringValue isEqual:name],
-              "Edit Connection selects the right-clicked profile");
+              "Edit Connection selects the right-clicked connection");
     };
     /* editing the background stream must leave the controlling server selected. */
     libraryTabs(app).selectedSegment = 1;
@@ -2942,7 +3141,7 @@ static void checkConnections(TestBrowser *test, bool interactive) {
           "clicking Office restores its playback destination");
     click(libraryTabs(app), NSMakePoint(NSMaxX(libraryTabs(app).bounds) - 70, 13));
     check(libraryTabs(app).segmentCount == 3 && libraryTabs(app).selectedSegment == 2,
-          "choosing an open profile focuses the existing tab");
+          "choosing an open connection focuses the existing tab");
     auto middleClick = [&](CGFloat x) {
         MiddleClick *click = [MiddleClick new];
         click.locationInWindow = [libraryTabs(app) convertPoint:NSMakePoint(x, 13) toView:nil];
@@ -2988,7 +3187,7 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     closeTab(app, 1);
     respond(app->window, NSAlertFirstButtonReturn);
     check(![app browsingRemote] && libraryTabs(app).segmentCount == 1 &&
-              [prefs[@"Connections"] count] == 2,
+              [appkit::RemoteConnections() count] == 2,
           "closing the active tab returns to Local and preserves saved servers");
     openEditor();
     toggle(0);
@@ -3022,10 +3221,10 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     NSString *sourceTitle = sidebarTitle(app, sourceRow);
     NSInteger count = app->sidebar.numberOfRows;
     test.sidebarReloads = 0;
-    [app localLibrary:nil];
+    [app defaultLocalLibrary:nil];
     check(session && libraryTabs(app).selectedSegment == 0 && libraryTabs(app).segmentCount == 2,
           "browsing Local keeps the remote session alive without selecting Remote");
-    check(!prefs[@"SelectedConnectionID"], "choosing Local saves the library selection");
+    check(!appkit::SavedLibraries().selected, "choosing Local saves the library selection");
     for (const auto &entry : app->sourcePaneRows) {
         check(entry.kind != SourcePaneRow::Source && entry.kind != SourcePaneRow::Playlist,
               "switching libraries retires old source and playlist actions immediately");
@@ -3041,7 +3240,7 @@ static void checkConnections(TestBrowser *test, bool interactive) {
           "browsing Local restores local playback");
     closeTab(app, 1);
     respond(app->window, NSAlertFirstButtonReturn);
-    check(![prefs[@"OpenConnectionIDs"] count], "closing a tab also unchecks it for startup");
+    check(![appkit::OpenRemoteIDs() count], "closing a tab also unchecks it for startup");
     check(!app->remoteTabs.count && !app->playbackRemote &&
               app->playback->Status().destination == MC_PLAYBACK_DESTINATION_LOCAL,
           "closing a tab releases its playback destination");
@@ -3158,8 +3357,18 @@ static void checkTerminalArguments() {
             });
             [menu update];
             check(!app->remoteTabs.count && toggle.state == NSControlStateValueOn &&
-                      ![menu itemWithTitle:@"Local Server…"].enabled && ![menu itemWithTitle:@"Music Folders…"].enabled,
+                      ![menu itemWithTitle:@"Local Server…"].enabled && ![menu itemWithTitle:@"Rescan Library"].enabled,
                   "the daemon owns the local library and server without adding a connection");
+            [app librarySettings:nil];
+            NSView *editor = app->window.attachedSheet.contentView;
+            check(editor && !findControl(editor, @"addPath").enabled && !findControl(editor, @"removePath").enabled,
+                "the daemon protects the default library's music folders");
+            [findControl(editor, @"new") performClick:nil];
+            check(findControl(editor, @"addPath").enabled, "independent local libraries can still manage music folders");
+            [findControl(editor, @"cancel") performClick:nil];
+            waitFor(app, "close the library editor before changing daemon mode", ^bool {
+                return !app->window.attachedSheet;
+            });
             if (!enableDaemon) {
                 [NSApp sendAction:toggle.action to:toggle.target from:toggle];
                 check(!app->daemonTab && !app->activeRemote && app->library &&
@@ -3261,7 +3470,7 @@ static void checkTerminalArguments() {
                   "stop remote streaming");
 
             if (restoreRemote) {
-                [app showConnections:nil];
+                [app showRemoteLibraries:nil];
                 NSWindow *sheet = app->window.attachedSheet;
                 auto *mode = (NSPopUpButton *)findControl(sheet.contentView, @"transcode");
                 check(mode && mode.selectedTag == MC_REMOTE_TRANSCODE_UNRECOGNIZED,
@@ -3368,10 +3577,10 @@ static void checkTerminalArguments() {
                            [trackCell(app, @"Title", 1) isEqual:@"Song 123"];
                 });
                 checkDisconnectedRow(test, 0);
-                [app showConnections:nil];
+                [app showRemoteLibraries:nil];
                 NSView *editor = app->window.attachedSheet.contentView;
-                NSTableView *profiles = (NSTableView *)findControl(editor, @"connections");
-                NSButton *home = [profiles viewAtColumn:0 row:1 makeIfNecessary:YES];
+                NSTableView *connections = (NSTableView *)findControl(editor, @"connections");
+                NSButton *home = [connections viewAtColumn:0 row:1 makeIfNecessary:YES];
                 check([home.accessibilityLabel isEqual:@"Connect to Home"] && !home.state,
                       "disconnect keeps the saved server unchecked");
                 [home performClick:nil];
@@ -3417,6 +3626,7 @@ static void checkTerminalArguments() {
         }
         checkDockIcon();
         checkDocking(app);
+        checkLocalLibraries(app, fixture);
         checkConnections(test, interactive);
         NSMenu *settings = [app settingsMenu];
         NSMenuItem *appearance = [settings itemWithTitle:@"Appearance…"];
@@ -3483,7 +3693,7 @@ static void checkTerminalArguments() {
             if ([tool isKindOfClass:NSButton.class]) {
                 check(((NSButton *)tool).action != app->visualizerButton.action,
                       "toolbar does not duplicate the transport visualizer");
-                check(((NSButton *)tool).action != @selector(folders:),
+                check(((NSButton *)tool).action != @selector(librarySettings:),
                       "toolbar does not duplicate Music Folders in Settings");
                 NSRect frame = tool.frame;
                 check(NSEqualSizes(frame.size, NSMakeSize(24, 24)),
@@ -3558,9 +3768,6 @@ static void checkTerminalArguments() {
         [app plugins:nil];
         check([app->settingsPanel.title isEqual:@"Plugin Settings"], "plugin dialog opens");
         checkPluginSettings(app);
-        [app librarySettings:nil];
-        check(centered(app->settingsPanel, app->window), "reused settings panel centers after resizing");
-        check([app->settingsPanel.title isEqual:@"Library Settings"], "library dialog opens");
         [app->settingsPanel close];
         [app showActivity:nil];
         check(centered(app->activityPanel, app->window), "activity log centers over the library");
@@ -3588,8 +3795,7 @@ static void checkTerminalArguments() {
         [toolbarButton(app, @"equalizerButton") performClick:nil];
         check(!app->equalizer, "equalizer pane closes");
         check(app->core && app->library, "local library opens");
-        check(app->indexer->AddPath(fixture) == MC_OK, "folder accepted");
-        check(app->indexer->Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK, "scan scheduled");
+        check(app->library->SetIndexerPaths(*app->core, { fixture }) == MC_OK, "schedule initial scan");
         waitFor(app, "150 indexed tracks", ^{
             return app->tracks.numberOfRows == 150;
         });
@@ -4233,8 +4439,8 @@ static void checkTerminalArguments() {
         /* append a different song so a title sort moves it ahead of both Song 123 occurrences. */
         app->search.stringValue = @"Song 000";
         test.sidebarReloads = 0;
-        [app localLibrary:nil];
-        [app localLibrary:nil];
+        [app defaultLocalLibrary:nil];
+        [app defaultLocalLibrary:nil];
         check(app->sidebar.numberOfRows > playlistRow && [sidebarTitle(app, playlistRow) isEqual:@"Encore"] &&
                   [app playlistIndexAtRow:playlistRow] == -1 && app->playlists.empty(),
               "rapid library switches preserve playlist labels without keeping old drop targets");
@@ -4708,7 +4914,7 @@ static void checkTerminalArguments() {
         [findControl(app->settingsPanel.contentView, @"flipTransportControls") performClick:nil];
         [app->settingsPanel close];
         check(app->window.visible && (!interactive || onScreen()), "the library window is open before quit");
-        [app showConnections:nil];
+        [app showRemoteLibraries:nil];
         NSTableView *servers =
             (NSTableView *)findControl(app->window.attachedSheet.contentView, @"connections");
         check(![(NSButton *)[servers viewAtColumn:0 row:0 makeIfNecessary:YES] state] &&
@@ -4725,7 +4931,7 @@ static void checkTerminalArguments() {
         waitFor(app, "save Office as the active server", ^bool {
             return !app->pendingRemote && libraryTabs(app).selectedSegment == 1;
         });
-        [app localLibrary:nil];
+        [app defaultLocalLibrary:nil];
         waitFor(app, "local playlists and albums are ready after leaving Office", ^bool {
             return visible(@"Encore") && !app->playlists.empty() && !app->rows.pending &&
                    app->panes[2].numberOfRows > 1 && app->categoryStates[2].pages.count(0);
@@ -4792,17 +4998,17 @@ int main(int argc, const char **argv) {
         if ((argc == 3 || argc == 4) && std::string_view(argv[1]) == "--serve") {
             mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
             options.plugin_directory = argv[2];
-            options.flags = MC_CONTEXT_START_LOCAL;
+
             api::Context context(options);
             if (argc == 4) {
-                api::Indexer indexer(context);
+                auto local = context.GetDefaultLocalLibrary();
                 bool scanned = false;
-                auto listener = indexer.RegisterListener([&](const mc_indexer_event &event) {
+                auto listener = local.RegisterIndexerListener(context, [&](const mc_indexer_event &event) {
                     if (event.type == MC_INDEXER_FINISHED) {
                         scanned = true;
                     }
                 });
-                check(indexer.AddPath(argv[3]) == MC_OK && indexer.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK,
+                check(local.SetIndexerPaths(context, { argv[3] }) == MC_OK,
                       "scan the remote fixture");
                 auto library = context.GetLibrary();
                 check(library.has_value(), "remote test library available");

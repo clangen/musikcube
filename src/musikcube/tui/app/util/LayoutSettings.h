@@ -5,7 +5,7 @@
 #include <string>
 
 namespace musik { namespace cube {
-    struct RemoteLibrarySettings;
+    struct LibrarySettings;
 
     struct LayoutSettings {
         enum class View { Browse, Directory, CategorySearch, TrackSearch, NowPlaying };
@@ -22,7 +22,7 @@ namespace musik { namespace cube {
             mc_track_search_mode matchType = MC_TRACK_SEARCH_SUBSTRING;
         };
 
-        LayoutSettings(std::shared_ptr<RemoteLibrarySettings> libraries, int32_t id, std::string uuid);
+        LayoutSettings(std::shared_ptr<LibrarySettings> libraries, int32_t id, std::string uuid);
 
         mc_result Save() const;
         static mc_result Remove(int32_t id);
@@ -35,7 +35,7 @@ namespace musik { namespace cube {
 
     private:
         /* a tab can close after the active library changes. save to the original database. */
-        std::shared_ptr<RemoteLibrarySettings> libraries;
+        std::shared_ptr<LibrarySettings> libraries;
         int32_t id;
         std::string uuid;
     };

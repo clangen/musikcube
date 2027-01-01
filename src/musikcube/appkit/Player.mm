@@ -26,6 +26,12 @@ static NSMenuItem *item(NSMenu *menu, NSString *title, id target, SEL action, NS
     entry.tag = tag;
     return entry;
 }
+
+static void addLibraryEditors(NSMenu *menu, Browser *browser) {
+    item(menu, @"Local Libraries…", browser, @selector(librarySettings:), @"o");
+    item(menu, @"Remote Libraries…", browser, @selector(showRemoteLibraries:), @"k");
+}
+
 static NSMenu *submenu(NSMenu *parent, NSString *title) {
     NSMenuItem *entry = item(parent, title, nil, nil);
     entry.submenu = [[NSMenu alloc] initWithTitle:title];
@@ -184,11 +190,10 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     item(app, @"Quit musikcube", NSApp, @selector(terminate:), @"q");
     NSMenu *file = submenu(main, @"Library");
     item(file, @"Open Audio File or URL…", self, @selector(openURI:));
-    item(file, @"Local Library", self, @selector(localLibrary:));
+    item(file, @"Default Local Library", self, @selector(defaultLocalLibrary:));
     item(file, @"Use Local Daemon", self, @selector(toggleLocalDaemon:));
-    item(file, @"Connections…", self, @selector(showConnections:), @"k");
     item(file, @"Local Server Settings…", self, @selector(serverSettings:));
-    item(file, @"Music Folders…", self, @selector(folders:), @"o");
+    addLibraryEditors(file, self);
     item(file, @"Rescan Library", self, @selector(rescan:));
     [file addItem:NSMenuItem.separatorItem];
     item(file, @"New Playlist…", self, @selector(newPlaylist:), @"n");
@@ -399,6 +404,14 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     item(layout, @"Reset Layout", self, @selector(resetLayout:));
 }
 
+- (NSMenu *)addLibraryMenu {
+    NSMenu *menu = [NSMenu new];
+    addLibraryEditors(menu, self);
+    return menu;
+}
+- (void)addLibrary:(NSButton *)sender {
+    [[self addLibraryMenu] popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSMaxY(sender.bounds)) inView:sender];
+}
 - (NSMenu *)settingsMenu {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Settings"];
     item(menu, @"Audio…", self, @selector(configureOutput:));
@@ -406,12 +419,11 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     [self addLayoutMenuTo:menu];
 
     [menu addItem:NSMenuItem.separatorItem];
-    item(menu, @"Music Folders…", self, @selector(folders:), @"o");
+    addLibraryEditors(menu, self);
     item(menu, @"Rescan Library", self, @selector(rescan:));
     item(menu, @"Stop Scan", self, @selector(cancelScan:));
 
     [menu addItem:NSMenuItem.separatorItem];
-    item(menu, @"Connections…", self, @selector(showConnections:), @"k");
     item(menu, @"Use Local Daemon", self, @selector(toggleLocalDaemon:));
     item(menu, @"Local Server…", self, @selector(serverSettings:));
 
@@ -450,14 +462,17 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     }
     if (entry.action == @selector(toggleLocalDaemon:)) {
         entry.state = daemonTab ? NSControlStateValueOn : NSControlStateValueOff;
-        return core && !closing && !window.attachedSheet;
+        return core && !closing && !window.attachedSheet &&
+            (daemonTab || appkit::SavedLibraries().IsOpen(musik::cube::DefaultLocalLibrary));
     }
     if (entry.action == @selector(serverSettings:)) {
         return core && !daemonTab;
     }
-    if (entry.action == @selector(folders:) || entry.action == @selector(rescan:) ||
-        entry.action == @selector(cancelScan:)) {
-        return indexer && !daemonTab && ![self browsingRemote];
+    if (entry.action == @selector(librarySettings:)) {
+        return core && !closing && !window.attachedSheet;
+    }
+    if (entry.action == @selector(rescan:) || entry.action == @selector(cancelScan:)) {
+        return [self canScanLibrary];
     }
     return YES;
 }
@@ -468,9 +483,12 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     NSPoint origin = NSMakePoint(NSMaxX(button) - menu.size.width, y);
     [menu popUpMenuPositioningItem:nil atLocation:origin inView:nil];
 }
+- (BOOL)canScanLibrary {
+    return library && (libraryCapabilities & MC_LIBRARY_CAPABILITY_INDEX) && (activeLocal || !daemonTab);
+}
 - (void)cancelScan:(id)sender {
-    if (indexer && ![self browsingRemote]) {
-        [self report:indexer->Cancel()];
+    if ([self canScanLibrary]) {
+        [self report:library->CancelScan(*core)];
     }
 }
 - (void)command:(id)sender {
@@ -716,31 +734,9 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     }
 }
 - (void)rescan:(id)sender {
-    if (indexer && ![self browsingRemote]) {
-        [self report:indexer->Schedule(MC_INDEXER_SCAN_LOCAL)];
+    if ([self canScanLibrary]) {
+        [self report:library->ScheduleScan(*core, MC_INDEXER_SCAN_ALL)];
     }
-}
-- (void)folders:(id)sender {
-    [self librarySettings:sender];
-}
-- (void)addFolders:(id)sender {
-    NSOpenPanel *panel = NSOpenPanel.openPanel;
-    panel.canChooseFiles = NO;
-    panel.canChooseDirectories = YES;
-    panel.allowsMultipleSelection = YES;
-    [panel beginSheetModalForWindow:settingsPanel.visible ? settingsPanel : window
-                  completionHandler:^(NSModalResponse r) {
-                      if (r != NSModalResponseOK || [self browsingRemote]) {
-                          return;
-                      }
-                      for (NSURL *url in panel.URLs) {
-                          [self report:indexer->AddPath(url.fileSystemRepresentation)];
-                      }
-                      [self rescan:nil];
-                      if (settingsPanel.visible && [settingsPanel.title isEqual:@"Library Settings"]) {
-                          [self librarySettings:nil];
-                      }
-                  }];
 }
 - (void)visualize:(id)sender {
     bool visible = false;

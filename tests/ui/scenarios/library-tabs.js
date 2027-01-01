@@ -176,6 +176,123 @@ async function checkUnsavedPlaylist(terminal) {
   await terminal.press(HOME + DOWN + '\r', 'artists', { absent: 'unsaved playlist changes' });
 }
 
+async function checkLocalTabs(terminal, restart, dataDir, unfocusedSelection) {
+  const root = join(dataDir, '..', 'JazzFiles');
+  fs.mkdirSync(root);
+  fs.copyFileSync(
+    join(dataDir, '..', 'media', 'Artist 001', 'Artist 001 - Album 01', '01.wav'),
+    join(root, '01.wav'),
+  );
+
+  await terminal.click('> configure local libraries');
+  await terminal.expect('local library (default)', { absent: ['r  remove', 'SPACE  hide tab'] });
+  await terminal.press('a', ['name:', '[x] show tab']);
+  await terminal.press('Jazz', 'name: Jazz');
+  await terminal.press('\x1bs', ['> Jazz', 'music paths', '│JazzFiles'], { absent: 'name:' });
+  await terminal.waitFor(() => {
+    const { cells, styles } = terminal.screen;
+    const y = cells.findIndex(row => row.join('').includes('─ browse '));
+    const x = cells[y]?.join('').indexOf('─ browse ');
+    const paths = cells[y]?.join('').indexOf('─ music paths ');
+    return x > 0 && paths > x && styles[y][x]?.[0] !== styles[y][paths]?.[0];
+  }, 'directory browser focused');
+
+  terminal.send(DOWN);
+  await terminal.waitFor(() => {
+    const { cells, styles } = terminal.screen;
+    const y = cells.findIndex(row => row.join('').includes('│JazzFiles'));
+    const x = cells[y]?.join('').indexOf('JazzFiles');
+    return x > 0 && styles[y][x]?.[1] !== styles[y][x - 1]?.[1];
+  }, 'selected directory in the new local library');
+
+  await terminal.click('SPACE  add');
+  await terminal.waitFor(
+    () =>
+      terminal.screen
+        .text()
+        .split('\n')
+        .some(line => /││[^│\s][^│]+││/.test(line) && !line.includes('─')),
+    'new music path staged',
+  );
+
+  const { cells, styles } = terminal.screen;
+  const y = cells.findIndex(row => row.join('').includes('│JazzFiles'));
+  const x = cells[y].join('').indexOf('JazzFiles');
+  const focused = styles[y][x];
+  terminal.send('\t');
+  await terminal.waitFor(
+    () => terminal.screen.styles[y][x]?.[1] !== focused[1],
+    'directory selection loses focus when moving to music paths',
+  );
+  assert.deepEqual(terminal.screen.styles[y][x].slice(0, 2), unfocusedSelection);
+
+  /* a failed database open must leave the draft editable and keep the saved tabs intact. */
+  const storage = join(dataDir, 'libraries');
+  const settings = join(dataDir, 'libraries.json');
+  const before = fs.readFileSync(settings);
+  fs.writeFileSync(storage, 'blocked', { flag: 'wx' });
+  const failure = 'Could not save the changes to this library.';
+  await terminal.press('\x1bs', failure);
+  assert.deepEqual(fs.readFileSync(settings), before);
+  fs.renameSync(storage, storage + '.blocked');
+  await terminal.press('\r', ['> Jazz', 'M-s  save'], { absent: failure });
+  await terminal.press('\x1bs', '> configure local libraries', { absent: 'M-s  save' });
+  await expectLibraryTab(terminal, 'local library');
+  await terminal.click('● Jazz');
+  await expectLibraryTab(terminal, 'Jazz');
+  await terminal.press('a', FIRST_TRACK, { absent: [SECOND_TRACK, FILTERED_FIRST] });
+
+  /* a scan on the secondary tab must leave the default library's saved search alone. */
+  fs.copyFileSync(
+    join(dataDir, '..', 'media', 'Artist 001', 'Artist 001 - Album 01', '02.wav'),
+    join(root, '02.wav'),
+  );
+  await terminal.press('\x12', 'scan for changes');
+  await terminal.press('\r', SECOND_TRACK, { absent: 'scan for changes' });
+  terminal = await restart(() => {
+    fs.renameSync(storage, storage + '.offline');
+    fs.renameSync(storage + '.blocked', storage);
+  });
+  await expectLibraryTab(terminal, 'Jazz');
+  const offline = 'Could not open Jazz.';
+  await terminal.expect([offline, 'F5  retry'], { absent: FILTERED_FIRST });
+  fs.renameSync(storage, storage + '.blocked');
+  fs.renameSync(storage + '.offline', storage);
+  /* Ctrl+R on an offline tab must leave F5 available to retry the open. */
+  terminal.send('\x12');
+  await terminal.press('\x1b[15~', [FIRST_TRACK, SECOND_TRACK], {
+    absent: [offline, FILTERED_FIRST, 'scan for changes'],
+  });
+
+  await terminal.click('s  settings');
+  await terminal.click('> configure local libraries');
+  await terminal.expect(['> Jazz', 'music paths']);
+  await terminal.click('> Jazz');
+  await terminal.expect('local library (default)');
+  await terminal.press(UP + '\r', '> local library (default)', { absent: 'r  remove' });
+  await terminal.press('e', '[x] show tab');
+  await terminal.press(' ', '[ ] show tab');
+  await terminal.press('\x1bs', ['> local library (default)', 'M-s  save'], { absent: 'show tab' });
+  await terminal.press('\x1bs', '> configure local libraries', { absent: 'M-s  save' });
+  await expectLibraryTab(terminal, 'Jazz');
+  assert.equal(terminal.screen.cells[0].filter(cell => cell === '●').length, 2);
+  await terminal.press('\r', ['> Jazz', 'music paths']);
+  await terminal.press('a', ['name:', '[x] show tab']);
+  await terminal.press('jazz\x1bs', 'Enter a unique library name.');
+  await terminal.press('\r', 'name:', { absent: 'Enter a unique library name.' });
+  await terminal.press('\x1b', '> Jazz', { absent: 'name:' });
+  await terminal.press('e', 'name: Jazz');
+  await terminal.press(END + ' Archive\x1bs', '> Jazz Archive', { absent: 'name:' });
+  await terminal.press('r', 'Remove this library');
+  await terminal.press('\r', '> local library (default)', { absent: 'Remove this library' });
+  await terminal.press('e', '[ ] show tab');
+  await terminal.press(' ', '[x] show tab');
+  await terminal.press('\x1bs', ['> local library (default)', 'M-s  save'], { absent: 'show tab' });
+  await terminal.press('\x1bs', '> configure local libraries', { absent: 'M-s  save' });
+  await terminal.press('a', FILTERED_FIRST, { absent: FIRST_TRACK });
+  assert(fs.existsSync(join(root, '01.wav')));
+}
+
 async function checkLibraryTabs(terminal, restart, dataDir) {
   await terminal.expect('─ artists ', { absent: 'legacy filter' });
   await terminal.expect(FIRST_TRACK, { absent: 'legacy filter' });
@@ -241,7 +358,7 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
       await terminal.press('\x7f', 'hostname: 127.0.0.1', { absent: 'unsaved changes' });
       await terminal.press('\x1b', 'e  edit', { absent: 'M-s  save' });
     }
-    assert.equal(sockets.length, 2, 'saving each profile starts one login');
+    assert.equal(sockets.length, 2, 'saving each remote library starts one login');
 
     await terminal.press('a', 'M-s  save', { absent: 'name: Studio' });
     await terminal.press('Discarded', 'name: Discarded');
@@ -275,6 +392,9 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
 
     await terminal.expect('name: Studio', { absent: 'Discarded' });
     await terminal.press('e', 'M-s  save');
+    const serverRow = terminal.screen.cells.findIndex(row => row.join('').includes('[x] Studio'));
+    const serverName = terminal.screen.cells[serverRow].join('').indexOf('Studio');
+    const unfocusedSelection = terminal.screen.styles[serverRow][serverName].slice(0, 2);
     await terminal.press(END + ' One\x1bs', 'name: Studio One', { absent: 'M-s  save' });
     await terminal.press('\x1b', 'musikcube version', { absent: 'a  add' });
     await terminal.resize(
@@ -299,7 +419,7 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     assert.equal(row().trim(), movedOrder, 'moving the first tab left stops at the edge');
     assert.equal(sockets.length, 2, 'renaming and reordering preserve live connections');
     terminal = await restart(() => {
-      const libraries = JSON.parse(fs.readFileSync(join(dataDir, 'remote-libraries.json'), 'utf8'));
+      const libraries = JSON.parse(fs.readFileSync(join(dataDir, 'libraries.json'), 'utf8'));
       if (process.platform === 'win32') {
         assert(libraries.dpapi);
       } else {
@@ -465,7 +585,7 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     assert(row().includes('Studio One') && !row().includes('音楽'));
     await terminal.press('\r', 'SPACE  hide tab');
     assert.equal(sockets.length, 5, 'rechecking a hidden library starts one login');
-    /* changing the password on an open profile should save immediately and start one new login. */
+    /* changing the password on an open remote library should save immediately and start one new login. */
     await terminal.press('e', 'M-s  save');
     await terminal.press('\t\t\t\tfixture-secret\x1bs', 'e  edit', { absent: 'M-s  save' });
     await connections.next();
@@ -485,7 +605,7 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     await terminal.expect('no remote libraries');
     await terminal.press('\x1b', 'musikcube version', { absent: 'no remote libraries' });
     terminal = await restart(() => {
-      const document = JSON.parse(fs.readFileSync(join(dataDir, 'remote-libraries.json'), 'utf8'));
+      const document = JSON.parse(fs.readFileSync(join(dataDir, 'libraries.json'), 'utf8'));
       if (process.platform === 'win32') assert(document.dpapi);
       else assert.deepEqual(document.servers, []);
     });
@@ -518,7 +638,7 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     /* another frontend may use the translated Local label as a server name. */
     terminal = await restart(() => {
       fs.writeFileSync(
-        join(dataDir, 'remote-libraries.json'),
+        join(dataDir, 'libraries.json'),
         JSON.stringify({
           servers: [
             { id: 1, name: 'local library', host: '127.0.0.1', metadata_port: Number(port) },
@@ -540,6 +660,7 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
       row().includes('local library (127.0.0.1)'),
       'disambiguate the remote tab with its host',
     );
+    await checkLocalTabs(terminal, restart, dataDir, unfocusedSelection);
   } finally {
     await connections.return();
     server.close();

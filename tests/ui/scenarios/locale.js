@@ -11,7 +11,7 @@ const {
 } = require('../support/library');
 
 const SORT_OVERLAY_WIDTH = 60;
-const local = 'configure the local music library and folders';
+const local = 'configure local music libraries and directories';
 const integrated = 'visualizers built into this terminal';
 const remote = 'configure your remote music library connections';
 
@@ -23,9 +23,12 @@ function stageLocale(runtime) {
       : join(runtime, 'locales');
   const resource = JSON.parse(fs.readFileSync(join(locales, 'en_US.json'), 'utf8'));
   resource.integers.track_search_sort_order_width = SORT_OVERLAY_WIDTH;
-  resource.strings.settings_configure_local_library = local;
+  resource.strings.settings_configure_local_libraries = local;
+  resource.strings.settings_configure_local_library = 'configure this local music library';
+  resource.strings.settings_local_default = 'local music library (default on this device)';
+  resource.strings.settings_library_name = 'display name for this library:';
   resource.strings.settings_configure_remote_libraries = remote;
-  resource.strings.settings_library_paths = 'selected music folders';
+  resource.strings.settings_library_paths = 'selected music paths';
   resource.strings.settings_library_add = 'add a connection';
   resource.strings.settings_library_hide_tab = 'hide this library from the tab bar';
   resource.strings.settings_library_show_tab = 'show this library in the tab bar';
@@ -127,9 +130,26 @@ async function checkLocale(terminal) {
   await terminal.press('\t'.repeat(visible.length + 1), '> ' + local, {
     absent: '> advanced settings',
   });
-  await terminal.press('\r', 'selected music folders');
-  await terminal.expect('M-s  save');
-  await terminal.press('\x1b', '> ' + local, { absent: 'M-s  save' });
+  const pinned = 'local music library (default on this device)';
+  const selector = '> ' + pinned + ' [l]';
+  await terminal.press('\r', [
+    selector,
+    'a  add a connection',
+    'selected music paths',
+    'M-s  save',
+  ]);
+  await terminal.press('a', ['display name for this library:', 'show this library in the tab bar']);
+  await terminal.press('Jazz', 'display name for this library: Jazz');
+  await terminal.press('\x1bs', ['> Jazz [l]', 'r  remove'], {
+    absent: 'display name for this library:',
+  });
+
+  /* switch the staged selection twice before discarding the whole edit. */
+  await terminal.press('l', pinned);
+  await terminal.press(UP + '\r', selector, { absent: 'r  remove' });
+  await terminal.press('l', 'Jazz');
+  await terminal.press(DOWN + '\r', '> Jazz [l]', { absent: pinned });
+  await terminal.press('\x1b', '> ' + local, { absent: '> Jazz [l]' });
   await terminal.press('\t\r', 'terminal too small');
   await terminal.resize(
     18,
@@ -143,6 +163,19 @@ async function checkLocale(terminal) {
   await terminal.press(' ', 'SPACE  show this library in the tab bar', { absent: 'ENTER  select' });
   await terminal.expect('ESC  close');
   await terminal.press('\x1b', '> ' + remote, { absent: 'ESC  close' });
+
+  /* after closing the remote tab, the default is the only remaining tab. */
+  await terminal.press(UP + '\r', selector);
+  const firstRow = '│ ' + pinned;
+  await terminal.press('l', firstRow, { absent: 'Jazz' });
+  await terminal.press('\r', selector, { absent: firstRow });
+  const show = 'show this library in the tab bar';
+  await terminal.press('e', '[x] ' + show);
+  await terminal.press(' ', '[ ] ' + show);
+  await terminal.press('\x1bs', 'Show another tab before hiding');
+  await terminal.press('\r', '[ ] ' + show, { absent: 'Show another tab' });
+  await terminal.press('\x1b', selector, { absent: show });
+  await terminal.press('\x1b', '> ' + local, { absent: selector });
 }
 
 module.exports = { stageLocale, checkLocale };

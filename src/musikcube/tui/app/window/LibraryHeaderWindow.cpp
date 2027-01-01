@@ -8,7 +8,7 @@
 using namespace cursespp;
 using namespace musik::cube;
 
-LibraryHeaderWindow::LibraryHeaderWindow(LibraryConnections& connections, std::function<void(ServerId)> select)
+LibraryHeaderWindow::LibraryHeaderWindow(LibraryConnections& connections, std::function<void(LibraryId)> select)
 : connections(connections)
 , select(std::move(select)) {
     this->SetFrameVisible(false);
@@ -19,7 +19,7 @@ void LibraryHeaderWindow::Update(LocalState state, int tracksProcessed) {
     this->tabs.clear();
     this->buttons.clear();
     this->banner.clear();
-    if (this->connections.HasRemoteTabs()) {
+    if (this->connections.HasMultipleTabs()) {
         this->UpdateTabs(state);
     }
     else if (state == LocalState::Syncing) {
@@ -56,16 +56,26 @@ void LibraryHeaderWindow::UpdateTabs(LocalState state) {
         if (id == this->connections.Active()) {
             this->selected = this->tabs.size();
         }
-        const auto& profiles = this->connections.Profiles();
-        const auto profile = std::ranges::find(profiles, id, &SavedRemoteLibrary::id);
-        auto label = profile != profiles.end() ? profile->Title() : localLabel;
-        if (profile != profiles.end() && (label == local || label == localLabel)) {
-            label += " (" + profile->host + ")";
+        const auto& remotes = this->connections.Remotes();
+        const auto remote = std::ranges::find(remotes, id, &SavedRemoteLibrary::id);
+        auto label = localLabel;
+        if (const auto* named = this->connections.FindLocal(id)) {
+            label = this->connections.IsIndexing(id)
+                ? u8fmt(_TSTR("library_tab_syncing"), named->name.c_str())
+                : named->name;
+        }
+        else if (remote != remotes.end()) {
+            label = remote->Title();
+            if (label == local || label == localLabel) {
+                label += " (" + remote->host + ")";
+            }
         }
         this->tabs.push_back({
             .id = id,
             .label = std::move(label),
-            .connected = id == LocalLibrary ? state != LocalState::DaemonOffline : this->connections.IsConnected(id),
+            .connected = id == DefaultLocalLibrary
+                ? state != LocalState::DaemonOffline
+                : this->connections.IsConnected(id),
         });
     }
     if (!this->IsFocused() || this->cursor >= this->tabs.size()) {
@@ -178,7 +188,7 @@ void LibraryHeaderWindow::OnRedraw() {
         mvwaddstr(window, 0, x, text.c_str());
         wattroff(window, attributes);
     };
-    const auto button = [&](ServerId id, int left, int right) {
+    const auto button = [&](LibraryId id, int left, int right) {
         this->buttons.push_back({
             .id = id,
             .left = left,

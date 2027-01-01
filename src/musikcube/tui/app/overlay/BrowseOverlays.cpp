@@ -37,7 +37,7 @@
 
 #include "BrowseOverlays.h"
 #include <app/util/MagicConstants.h>
-#include <musikcore/indexer.hpp>
+#include <app/util/WindowUtil.h>
 #include <musikcore/library.hpp>
 #include <app/util/Locale.h>
 #include <cursespp/SimpleScrollAdapter.h>
@@ -120,9 +120,11 @@ void BrowseOverlays::ShowDirectoryChooser(
     using StringList = std::vector<std::string>;
     using Adapter = cursespp::SimpleScrollAdapter;
 
-    const auto paths = std::make_shared<StringList>(musikcore.GetLibraryStatus().kind == MC_LIBRARY_LOCAL
-        ? api::Indexer(musikcore).Paths()
-        : StringList {});
+    const auto selected = musikcore.GetLibrary();
+    const auto paths = std::make_shared<StringList>(
+        selected && (selected->GetStatus().capabilities & MC_LIBRARY_CAPABILITY_INDEX)
+            ? selected->IndexerPaths(musikcore)
+            : StringList {});
 
     if (paths->size() == 0) {
         showNoPathsError();
@@ -165,6 +167,11 @@ void BrowseOverlays::ShowDirectoryChooser(
 }
 
 void BrowseOverlays::ShowIndexer(api::Context& musikcore) {
+    auto selected = musikcore.GetLibrary();
+    if (!selected || !(selected->GetStatus().capabilities & MC_LIBRARY_CAPABILITY_INDEX)) {
+        return;
+    }
+    auto target = std::make_shared<api::Library>(std::move(*selected));
     using Adapter = cursespp::SimpleScrollAdapter;
     std::shared_ptr<Adapter> adapter(new Adapter());
     adapter->AddEntry(_TSTR("indexer_overlay_reindex"));
@@ -178,16 +185,12 @@ void BrowseOverlays::ShowIndexer(api::Context& musikcore) {
         .SetWidth(_DIMEN("indexer_overlay_width", 28))
         .SetSelectedIndex(0)
         .SetItemSelectedCallback(
-        [&musikcore](ListOverlay*, IScrollAdapterPtr, size_t index) {
-            if (musikcore.GetLibraryStatus().kind != MC_LIBRARY_LOCAL) {
-                return;
-            }
-
-            switch (index) {
-                case 0: api::Indexer(musikcore).Schedule(MC_INDEXER_SCAN_LOCAL); break;
-                case 1: api::Indexer(musikcore).Schedule(MC_INDEXER_REBUILD); break;
-            }
-        });
+            [&musikcore, target](ListOverlay*, IScrollAdapterPtr, size_t index) {
+                const auto scan = index == 0 ? MC_INDEXER_SCAN_ALL : MC_INDEXER_REBUILD;
+                if (target->ScheduleScan(musikcore, scan) != MC_OK) {
+                    windowutil::ShowMessage(_TSTR("settings_library_save_failed"));
+                }
+            });
 
     cursespp::App::Overlays().Push(dialog);
 }

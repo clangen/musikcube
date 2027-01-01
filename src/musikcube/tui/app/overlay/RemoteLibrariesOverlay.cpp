@@ -71,16 +71,16 @@ namespace {
 }
 
 void RemoteLibrariesOverlay::Show(
-    LibraryConnections& connections, ServerId editId, BeforeLibraryChange beforeLibraryChange)
+    LibraryConnections& connections, LibraryId editId, BeforeLibraryChange beforeLibraryChange)
 {
     auto overlay = std::shared_ptr<RemoteLibrariesOverlay>(
         new RemoteLibrariesOverlay(connections, std::move(beforeLibraryChange)));
-    const auto& profiles = connections.Profiles();
-    const auto id = editId == LocalLibrary ? connections.Active() : editId;
-    const auto selected = std::ranges::find(profiles, id, &SavedRemoteLibrary::id);
-    overlay->Refresh(selected == profiles.end() ? 0 : selected - profiles.begin());
+    const auto& remotes = connections.Remotes();
+    const auto id = editId == DefaultLocalLibrary ? connections.Active() : editId;
+    const auto selected = std::ranges::find(remotes, id, &SavedRemoteLibrary::id);
+    overlay->Refresh(selected == remotes.end() ? 0 : selected - remotes.begin());
     App::Overlays().Push(overlay);
-    if (editId != LocalLibrary && selected != profiles.end()) {
+    if (editId != DefaultLocalLibrary && selected != remotes.end()) {
         overlay->BeginEdit(false);
     }
 }
@@ -97,7 +97,7 @@ RemoteLibrariesOverlay::RemoteLibrariesOverlay(LibraryConnections& connections, 
     this->SetFrameTitle(_TSTR("settings_configure_remote_libraries"));
     style(*this->list);
     this->rows->SetItemDecorator([this](ScrollableWindow*, size_t index, size_t, auto) -> Color {
-        if (index != this->list->GetSelectedIndex() || (this->connections.Profiles().empty() && !this->editingFrom)) {
+        if (index != this->list->GetSelectedIndex() || (this->connections.Remotes().empty() && !this->editingFrom)) {
             return Color::OverlayContent;
         }
         return this->editingFrom ? Color::TabDefault : Color::ButtonHighlighted;
@@ -118,17 +118,21 @@ RemoteLibrariesOverlay::RemoteLibrariesOverlay(LibraryConnections& connections, 
 }
 
 void RemoteLibrariesOverlay::Refresh(size_t index) {
-    const auto& profiles = this->connections.Profiles();
+    const auto& remotes = this->connections.Remotes();
     this->editingFrom.reset();
     this->rows->Clear();
-    for (const auto& profile : profiles) {
-        this->rows->AddEntry(std::string(profile.showTab ? checked : unchecked) + " " + profile.Title());
+    for (const auto& remote : remotes) {
+        const auto mark = this->connections.TabVisible(remote.id) ? checked : unchecked;
+        const auto title = remote.connectLocal
+            ? u8fmt(_TSTR("library_tab_daemon"), remote.Title().c_str())
+            : remote.Title();
+        this->rows->AddEntry(std::string(mark) + " " + title);
     }
-    if (profiles.empty()) {
+    if (remotes.empty()) {
         this->rows->AddEntry(_TSTR("settings_library_empty"));
     }
     index = std::min(index, this->rows->GetEntryCount() - 1);
-    /* a rename or removal can replace the profile without changing the index. */
+    /* a rename or removal can replace the remote without changing the index. */
     if (this->list->GetSelectedIndex() == index) {
         this->Preview(index);
     }
@@ -146,15 +150,15 @@ void RemoteLibrariesOverlay::OnSelectionChanged(ListWindow*, size_t index, size_
 }
 
 void RemoteLibrariesOverlay::Preview(size_t index) {
-    const auto& profiles = this->connections.Profiles();
-    if (index < profiles.size()) {
-        this->editor->Load(profiles[index]);
+    const auto& remotes = this->connections.Remotes();
+    if (index < remotes.size()) {
+        this->editor->Load(remotes[index]);
     }
     this->Layout();
 }
 
 void RemoteLibrariesOverlay::Layout() {
-    const bool empty = this->connections.Profiles().empty() && !this->editingFrom;
+    const bool empty = this->connections.Remotes().empty() && !this->editingFrom;
     const auto hint = u8fmt(_TSTR("settings_library_empty_hint"), addKey);
     const int formWidth = std::max(this->editor->MinimumWidth(), bounded_int(u8cols(hint)));
     const int listWidth = std::max({ 18, bounded_int(u8cols(_TSTR("settings_library_empty"))),
@@ -247,16 +251,16 @@ void RemoteLibrariesOverlay::UpdateShortcuts(int width) {
     }
     else {
         add(addKey, "settings_library_add");
-        const auto& profiles = this->connections.Profiles();
+        const auto& remotes = this->connections.Remotes();
         const auto index = this->list->GetSelectedIndex();
-        if (index < profiles.size()) {
-            const auto id = profiles[index].id;
+        if (index < remotes.size()) {
+            const auto id = remotes[index].id;
             add(editKey, "settings_library_edit");
             if (this->connections.IsOpen(id)) {
                 add(disconnectKey, "settings_library_disconnect");
             }
             add(removeKey, "settings_library_remove");
-            const bool visible = profiles[index].showTab;
+            const bool visible = this->connections.TabVisible(id);
             add(toggleKey, visible ? "settings_library_hide_tab" : "settings_library_show_tab");
             if (visible) {
                 const bool retry =
@@ -280,18 +284,18 @@ void RemoteLibrariesOverlay::UpdateShortcuts(int width) {
 }
 
 void RemoteLibrariesOverlay::BeginEdit(bool add) {
-    const auto& profiles = this->connections.Profiles();
+    const auto& remotes = this->connections.Remotes();
     const auto index = this->list->GetSelectedIndex();
-    if (!add && index >= profiles.size()) {
+    if (!add && index >= remotes.size()) {
         return;
     }
     this->editingFrom = index;
     if (add) {
-        if (profiles.empty()) {
+        if (remotes.empty()) {
             this->rows->Clear();
         }
         this->rows->AddEntry(" " + _TSTR("settings_library_new"));
-        this->list->SetSelectedIndex(profiles.size());
+        this->list->SetSelectedIndex(remotes.size());
         this->editor->Load({});
     }
     this->list->OnAdapterChanged();
@@ -301,9 +305,9 @@ void RemoteLibrariesOverlay::BeginEdit(bool add) {
 }
 
 bool RemoteLibrariesOverlay::HasChanges() const {
-    const auto& profiles = this->connections.Profiles();
+    const auto& remotes = this->connections.Remotes();
     const auto index = this->list->GetSelectedIndex();
-    return index >= profiles.size() || this->editor->Profile() != profiles[index];
+    return index >= remotes.size() || this->editor->Remote() != remotes[index];
 }
 
 void RemoteLibrariesOverlay::LeaveEditor(std::optional<size_t> next) {
@@ -357,23 +361,23 @@ void RemoteLibrariesOverlay::ApplyChange(bool closesLibrary, std::function<void(
 }
 
 void RemoteLibrariesOverlay::Save(std::optional<size_t> next) {
-    auto profile = this->editor->Profile();
-    profile.name = trim(profile.name);
-    profile.host = trim(profile.host);
+    auto remote = this->editor->Remote();
+    remote.name = trim(remote.name);
+    remote.host = trim(remote.host);
     const auto index = this->list->GetSelectedIndex();
-    this->SaveProfile(std::move(profile), next.value_or(index));
+    const bool visible = remote.id == DefaultLocalLibrary || this->connections.TabVisible(remote.id);
+    this->SaveRemote(std::move(remote), visible, next.value_or(index));
 }
 
 void RemoteLibrariesOverlay::ToggleTab(size_t index) {
-    auto profile = this->connections.Profiles()[index];
-    profile.showTab = !profile.showTab;
-    this->SaveProfile(std::move(profile), index);
+    const auto& remote = this->connections.Remotes()[index];
+    this->SaveRemote(remote, !this->connections.TabVisible(remote.id), index);
 }
 
-void RemoteLibrariesOverlay::SaveProfile(SavedRemoteLibrary profile, size_t selected) {
-    const bool reopen = this->connections.WouldReopenLibrary(profile);
-    auto commit = [this, profile = std::move(profile), selected] {
-        const auto result = this->connections.Save(profile);
+void RemoteLibrariesOverlay::SaveRemote(SavedRemoteLibrary remote, bool visible, size_t selected) {
+    const bool reopen = this->connections.WouldReopenLibrary(remote, visible);
+    auto commit = [this, remote = std::move(remote), visible, selected] {
+        const auto result = this->connections.Save(remote, visible);
         if (result == MC_OK) {
             this->Refresh(selected);
         }
@@ -423,7 +427,7 @@ bool RemoteLibrariesOverlay::ProcessMouseEvent(const IMouseHandler::Event& event
         if (event.Button1Clicked() && (this->editingFrom || checkbox)) {
             const auto first = this->list->GetScrollPosition().firstVisibleEntryIndex;
             const auto index = first + (event.y - this->list->GetY());
-            if (index < this->connections.Profiles().size()) {
+            if (index < this->connections.Remotes().size()) {
                 if (!this->editingFrom) {
                     this->ToggleTab(index);
                 }
@@ -470,21 +474,21 @@ bool RemoteLibrariesOverlay::KeyPress(const std::string& key) {
         return true;
     }
     const auto index = this->list->GetSelectedIndex();
-    const auto& profiles = this->connections.Profiles();
+    const auto& remotes = this->connections.Remotes();
     if (key == addKey) {
         this->BeginEdit(true);
     }
-    else if (index >= profiles.size()) {
+    else if (index >= remotes.size()) {
         return false;
     }
     else if (key == " " || key == toggleKey) {
         this->ToggleTab(index);
     }
     else if (key == "ENTER" || key == "KEY_ENTER") {
-        if (!profiles[index].showTab) {
+        if (!this->connections.TabVisible(remotes[index].id)) {
             return true;
         }
-        const auto id = profiles[index].id;
+        const auto id = remotes[index].id;
         this->ApplyChange(id != this->connections.Active(), [this, id] {
             this->Broadcast(message::SelectLibrary, id);
             this->Dismiss();
@@ -493,8 +497,8 @@ bool RemoteLibrariesOverlay::KeyPress(const std::string& key) {
     else if (key == editKey || key == "KEY_RIGHT") {
         this->BeginEdit(false);
     }
-    else if (key == removeKey || (key == disconnectKey && this->connections.IsOpen(profiles[index].id))) {
-        const auto id = profiles[index].id;
+    else if (key == removeKey || (key == disconnectKey && this->connections.IsOpen(remotes[index].id))) {
+        const auto id = remotes[index].id;
         const bool remove = key == removeKey;
         const auto removePrompt =
             this->connections.IsOpen(id) ? "settings_library_confirm_remove_open" : "settings_library_confirm_remove";

@@ -143,10 +143,11 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   await selectLibraryTab(terminal, '127.0.0.1');
   await expectRemoteIndicator(terminal, 'connected');
   terminal.send('s');
-  await terminal.click('> configure local library');
+  await terminal.click('> configure local libraries');
+  await terminal.expect('local library (default)');
   await terminal.expect('music paths');
   await terminal.expect('M-s  save');
-  await terminal.press('\x1bs', 'musikcube version', { absent: 'M-s  save' });
+  await terminal.press('\x1bs', 'musikcube version', { absent: 'local library (default)' });
   await expectLibraryTab(terminal, '127.0.0.1');
   await openRemoteConnection(terminal);
   await toggleRemotePlayback(terminal, false);

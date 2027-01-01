@@ -38,11 +38,11 @@
 #include "SettingsOverlays.h"
 
 #include <app/util/Locale.h>
-#include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/settings.hpp>
 #include <musikcore/common/String.h>
 
 #include <app/util/SettingKeys.h>
+#include <shared/SettingKeys.h>
 #include <app/util/Hotkeys.h>
 
 #include <cursespp/App.h>
@@ -52,6 +52,7 @@
 
 #include <chrono>
 
+namespace setting = musik::appprefs::keys;
 using namespace musik;
 using namespace musik::core;
 using namespace musik::core::sdk;
@@ -145,7 +146,7 @@ void musik::cube::SettingsOverlays::CheckShowFirstRunDialog() {
 void musik::cube::SettingsOverlays::CheckShowTlsWarningDialog() {
     auto prefs = api::Settings { MC_SETTINGS_APPLICATION };
 
-    if (!prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_TLS_WARNING_SUPPRESSED, false)) {
+    if (!prefs.GetBool(setting::RemoteLibraryTlsWarningSuppressed, false)) {
         const int64_t now = duration_cast<milliseconds>(
             system_clock::now().time_since_epoch()).count();
 
@@ -179,7 +180,7 @@ void musik::cube::SettingsOverlays::CheckShowTlsWarningDialog() {
                 "d",
                 _TSTR("button_dont_show_again"),
                 [prefs](std::string key) mutable {
-                    prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_TLS_WARNING_SUPPRESSED, true);
+                    prefs.SetBool(setting::RemoteLibraryTlsWarningSuppressed, true);
                 });
 
         App::Overlays().Push(dialog);

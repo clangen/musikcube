@@ -39,7 +39,8 @@ async function daemonPorts() {
 
 async function toggleDaemon(terminal, enabled) {
   terminal.send('s');
-  await terminal.click('> configure local library');
+  await terminal.click('> configure local libraries');
+  await terminal.expect('local library (default)');
   await terminal.expect(enabled ? 'music paths' : 'Turn this off');
   await terminal.click('local via daemon');
   await terminal.expect(enabled ? '[x] local via daemon' : '[ ] local via daemon');
@@ -57,19 +58,19 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   const original = (await daemon('--running')).stdout;
   assert.match(original, /musikcubed is running with pid/);
   assert.equal(readSettings().RemoteLibraryConnectLocal, true);
-  assert.equal(readSettings().LibraryType, 1);
+  assert.equal(readSettings().LibraryType, undefined);
   const server = JSON.parse(
     readFileSync(join(env.XDG_CONFIG_HOME, 'musikcube', 'plugin_remoteserver.json'), 'utf8'),
   );
   assert.equal(server.websocket_server_enabled, true);
   assert.equal(server.http_server_enabled, false);
   const label = 'local library (daemon)';
-  await terminal.press('\r', 'configure local library', {
+  await terminal.press('\r', 'configure local libraries', {
     absent: ['M-s  save', 'starts the daemon'],
   });
   assert(!terminal.screen.text().includes('configure local server'));
   assert(!terminal.screen.cells.at(-1).join('').includes('daemon'));
-  await terminal.press('a', 'playback is stopped', { absent: 'configure local library' });
+  await terminal.press('a', 'playback is stopped', { absent: 'configure local libraries' });
   await terminal.expect(FIRST_TRACK);
   assert(
     terminal.screen.cells[0].join('').includes('artists'),
@@ -78,10 +79,10 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   await daemon('--command=volume', '35');
   await terminal.expect('35%');
 
-  const profiles = join(env.XDG_CONFIG_HOME, 'musikcube', 'remote-libraries.json');
+  const libraryFile = join(env.XDG_CONFIG_HOME, 'musikcube', 'libraries.json');
   terminal = await restart(() => {
     writeFileSync(
-      profiles,
+      libraryFile,
       JSON.stringify({
         servers: [
           {
@@ -106,11 +107,11 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   await terminal.expect(FIRST_TRACK);
   assert(!terminal.screen.cells.at(-1).join('').includes('daemon'));
   assert.equal((await daemon('--running')).stdout, original);
-  assert.equal(readSettings().LibraryType, 1);
+  assert.equal(readSettings().LibraryType, undefined);
 
   terminal = await restart(async () => {
     /* re-launch with the daemon stopped to exercise cold startup. */
-    unlinkSync(profiles);
+    unlinkSync(libraryFile);
     assert.match((await daemon('--status')).stdout, /volume: 35%/);
     await daemon('--stop');
   });
@@ -211,7 +212,7 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   await terminal.press('\r', 'playlist order', { absent: 'discard unsaved changes' });
 
   await toggleDaemon(terminal, false);
-  await terminal.expect('configure local library', { absent: 'local via daemon' });
+  await terminal.expect('configure local libraries', { absent: 'local via daemon' });
   await terminal.expect('configure local server');
   assert.equal(readSettings().RemoteLibraryConnectLocal, false);
   assert.match((await daemon('--running')).stdout, /is NOT running/);
@@ -237,7 +238,7 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   try {
     terminal = await restart(() => {
       writeFileSync(
-        profiles,
+        libraryFile,
         JSON.stringify({
           servers: [
             {

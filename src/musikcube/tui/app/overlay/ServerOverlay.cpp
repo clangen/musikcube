@@ -32,6 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
+#include <shared/ServerSettings.h>
 #include <stdafx.h>
 
 #include "ServerOverlay.h"
@@ -79,41 +80,42 @@ static int getIntFromTextInput(TextInput* input, int defaultValue = -1) {
     return defaultValue;
 }
 
+namespace serverprefs = musik::serverprefs;
+
 namespace {
-    constexpr std::string_view serverPluginId = "9fc897a3-dfd5-4524-a0fc-b02f46aea4a9";
 
     std::optional<ServerConfiguration> readServerConfiguration(api::Context& musikcore) {
-        const auto settings = api::ReadPluginSettings(musikcore, serverPluginId);
+        const auto settings = api::ReadPluginSettings(musikcore, serverprefs::PluginGuid);
         if (!settings) {
             return std::nullopt;
         }
         ServerConfiguration result { true, true, false, false, 7905, 7906, 50, 4, {} };
         for (const auto& field : *settings) {
-            if (field.key == "websocket_server_enabled") {
+            if (field.key == serverprefs::MetadataEnabled) {
                 result.metadataEnabled = std::get<bool>(field.value);
             }
-            else if (field.key == "http_server_enabled") {
+            else if (field.key == serverprefs::AudioEnabled) {
                 result.audioEnabled = std::get<bool>(field.value);
             }
-            else if (field.key == "use_ipv6") {
+            else if (field.key == serverprefs::UseIpv6) {
                 result.ipv6 = std::get<bool>(field.value);
             }
-            else if (field.key == "transcoder_synchronous") {
+            else if (field.key == serverprefs::SynchronousTranscoding) {
                 result.synchronousTranscoding = std::get<bool>(field.value);
             }
-            else if (field.key == "websocket_server_port") {
+            else if (field.key == serverprefs::MetadataPort) {
                 result.metadataPort = (uint16_t) std::get<int32_t>(field.value);
             }
-            else if (field.key == "http_server_port") {
+            else if (field.key == serverprefs::AudioPort) {
                 result.audioPort = (uint16_t) std::get<int32_t>(field.value);
             }
-            else if (field.key == "transcoder_cache_count") {
+            else if (field.key == serverprefs::CacheCount) {
                 result.cacheCount = std::get<int32_t>(field.value);
             }
-            else if (field.key == "transcoder_max_active_count") {
+            else if (field.key == serverprefs::ActiveTranscodeLimit) {
                 result.activeTranscodeLimit = std::get<int32_t>(field.value);
             }
-            else if (field.key == "password") {
+            else if (field.key == serverprefs::Password) {
                 result.password = std::get<std::string>(field.value);
             }
         }
@@ -122,26 +124,26 @@ namespace {
 
     mc_result configureServer(api::Context& musikcore, const ServerConfiguration& value) {
         const std::pair<const char*, api::SettingValue> fields[] {
-            { "websocket_server_enabled", value.metadataEnabled },
-            { "http_server_enabled", value.audioEnabled },
-            { "use_ipv6", value.ipv6 },
-            { "transcoder_synchronous", value.synchronousTranscoding },
-            { "websocket_server_port", (int32_t) value.metadataPort },
-            { "http_server_port", (int32_t) value.audioPort },
-            { "transcoder_cache_count", value.cacheCount },
-            { "transcoder_max_active_count", value.activeTranscodeLimit },
-            { "password", value.password },
+            { serverprefs::MetadataEnabled, value.metadataEnabled },
+            { serverprefs::AudioEnabled, value.audioEnabled },
+            { serverprefs::UseIpv6, value.ipv6 },
+            { serverprefs::SynchronousTranscoding, value.synchronousTranscoding },
+            { serverprefs::MetadataPort, (int32_t) value.metadataPort },
+            { serverprefs::AudioPort, (int32_t) value.audioPort },
+            { serverprefs::CacheCount, value.cacheCount },
+            { serverprefs::ActiveTranscodeLimit, value.activeTranscodeLimit },
+            { serverprefs::Password, value.password },
         };
         std::vector<mc_setting_entry> entries;
         entries.reserve(std::size(fields));
         for (const auto& [key, setting] : fields) {
             entries.push_back(std::visit([key](const auto& item) { return api::Setting(key, item); }, setting));
         }
-        const auto status = api::WritePluginSettings(musikcore, serverPluginId, entries);
+        const auto status = api::WritePluginSettings(musikcore, serverprefs::PluginGuid, entries);
         if (status != MC_OK) {
             return status;
         }
-        return api::ApplyPluginSettings(musikcore, serverPluginId);
+        return api::ApplyPluginSettings(musikcore, serverprefs::PluginGuid);
     }
 }
 
