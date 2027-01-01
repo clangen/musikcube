@@ -21,7 +21,7 @@ namespace {
 
 @interface Browser (LocalLibraryEdits)
 - (Paths)pathsForLibrary:(LibraryId)identity;
-- (NSString *)saveLocalLibraries:(LibrarySettings &)settings paths:(const MusicPaths &)changes;
+- (NSString *)saveLocalLibraries:(LibrarySettings &)settings paths:(MusicPaths &)changes;
 @end
 
 @implementation Browser (LocalLibraryEdits)
@@ -29,7 +29,7 @@ namespace {
     return [self localSource:identity].IndexerPaths(*core);
 }
 
-- (NSString *)saveLocalLibraries:(LibrarySettings &)settings paths:(const MusicPaths &)changes {
+- (NSString *)saveLocalLibraries:(LibrarySettings &)settings paths:(MusicPaths &)changes {
     /* only publish new tabs after every open and the settings write succeed.
     the same numeric id can be assigned again if the user cancels after an error. */
     std::map<LibraryId, LocalTab> opened;
@@ -37,13 +37,13 @@ namespace {
         const bool opening = settings.IsOpen(local.id) && !appkit::SavedLibraries().IsOpen(local.id);
         if (!localTabs.count(local.id) && (opening || pendingOpen(local) || changes.count(local.id))) {
             try {
-                auto origin = [self openLocalSource:local];
+                auto candidate = [self openLocalSource:local];
                 for (const auto &[identity, tab] : opened) {
-                    if (tab.origin.SameLibrary(origin)) {
+                    if (tab.origin.SameLibrary(candidate.origin)) {
                         return @"Two libraries use the same database.";
                     }
                 }
-                opened.emplace(local.id, LocalTab { std::move(origin), {} });
+                opened.emplace(local.id, std::move(candidate));
             }
             catch (const api::Error &error) {
                 NSString *reason = error.Result() == MC_ERROR_INVALID_ARGUMENT
@@ -65,8 +65,14 @@ namespace {
     for (const auto &[identity, roots] : changes) {
         const auto applied = localTabs.at(identity).origin.SetIndexerPaths(*core, roots);
         if (applied != MC_OK) {
-            return [NSString stringWithFormat:@"Libraries saved. Could not apply music folders. %@",
-                Text(api::Error(applied).what())];
+            NSString *name = appkit::LocalLibraryName(identity);
+            if (applied == MC_ERROR_STALE_SNAPSHOT) {
+                changes.erase(identity);
+                return [NSString stringWithFormat:@"Libraries saved. Directories for %@ changed elsewhere. "
+                    @"Review the updated list.", name];
+            }
+            return [NSString stringWithFormat:@"Libraries saved. Could not save directories for %@. %@",
+                name, Text(api::Error(applied).what())];
         }
     }
     return nil;
@@ -530,6 +536,7 @@ namespace {
 - (void)saveChanges {
     NSString *error = [browser saveLocalLibraries:draft paths:paths];
     if (error) {
+        [self showLibrary];
         [self showMessage:error];
         return;
     }

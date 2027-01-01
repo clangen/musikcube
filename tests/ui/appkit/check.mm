@@ -2665,6 +2665,12 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
         return app->activeLocal && libraryTabs(app).segmentCount == 1 &&
             !appkit::SavedLibraries().IsOpen(musik::cube::DefaultLocalLibrary);
     });
+    [app defaultLocalLibrary:nil];
+    check(libraryTabs(app).segmentCount == 2 && libraryTabs(app).selectedSegment == 1,
+        "a temporary fallback appears after saved tabs");
+    dragLibraryTab(app, 1, 0);
+    check(musik::cube::LibrarySettings::Read().order == std::vector<musik::cube::LibraryId> { saved.selected },
+        "dragging the temporary fallback preserves the saved tab order");
     /* the explicit menu command also reopens the hidden default tab for the next launch. */
     [app defaultLocalLibrary:NSApp.mainMenu];
     const auto restored = musik::cube::LibrarySettings::Read();
@@ -2685,6 +2691,20 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
     });
     check(!appkit::SavedLibraries().IsOpen(saved.locals[0].id) && app->library->IndexerPaths(*app->core).empty(),
         "the hidden library remains editable and Local still has no music folders");
+    NSString *directory = Text(saved.locals.front().directory);
+    NSString *offline = [directory stringByAppendingString:@"-offline"];
+    auto *files = NSFileManager.defaultManager;
+    check([files moveItemAtPath:directory toPath:offline error:nullptr], "take the hidden library offline");
+    auto completed = std::make_shared<bool>(false);
+    app->localTabs.at(saved.locals.front().id).origin.ScheduleScan(*app->core, MC_INDEXER_SCAN_ALL,
+        [completed](mc_result result, std::string_view) {
+            check(result == MC_ERROR_IO, "the offline scan fails");
+            *completed = true;
+        });
+    waitFor(app, "background scan completion", ^bool { return *completed; });
+    check([files moveItemAtPath:offline toPath:directory error:nullptr], "restore the hidden library");
+    check([app->activity.lastObject containsString:@"Concert tapes"], "report the failed background library");
+    check(!app->activeLocal && app->tracks.numberOfRows == 0, "the failure leaves Local selected");
     auto forget = [&] {
         open();
         [list() selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];

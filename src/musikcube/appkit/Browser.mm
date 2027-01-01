@@ -217,7 +217,7 @@ id TrackRow::Value(NSString *column) const {
             }
         });
         auto &initial = localTabs.emplace(musik::cube::DefaultLocalLibrary,
-            LocalTab { core->GetDefaultLocalLibrary(), {} }).first->second;
+            [self localTab:core->GetDefaultLocalLibrary() identity:musik::cube::DefaultLocalLibrary]).first->second;
         core->SetLibrary(initial.origin);
         [self displayLibrary:core->GetLibrary()];
         [self startSpectrum];
@@ -285,7 +285,6 @@ id TrackRow::Value(NSString *column) const {
     playback.reset();
     playbackListener.UnregisterListener();
     queueListener.UnregisterListener();
-    indexerListener.UnregisterListener();
     playlistListener.UnregisterListener();
     equalizerListener.UnregisterListener();
     library.reset();
@@ -342,8 +341,6 @@ id TrackRow::Value(NSString *column) const {
     [sidebar resetAnimations];
     searchOrigin.reset();
     ++libraryGeneration;
-    /* a background scan must never refresh a different tab. */
-    indexerListener.UnregisterListener();
     library = std::move(selection);
     revealSavedPlaylist = false;
     libraryCapabilities = 0;
@@ -352,27 +349,6 @@ id TrackRow::Value(NSString *column) const {
         try {
             auto details = library->GetStatus();
             libraryCapabilities = details.capabilities;
-            if ([self canScanLibrary]) {
-                indexerListener = library->RegisterIndexerListener(*core, [self, generation = libraryGeneration](
-                    const mc_indexer_event &notification)
-                {
-                    if (closing || generation != libraryGeneration) {
-                        return;
-                    }
-                    if (notification.type == MC_INDEXER_FINISHED || notification.type == MC_INDEXER_CANCELLED ||
-                        notification.type == MC_INDEXER_FAILED)
-                    {
-                        [self refreshSidebar];
-                        [self refresh];
-                        if (notification.type == MC_INDEXER_FAILED) {
-                            [self report:notification.payload.result];
-                        }
-                    }
-                    else if (notification.type == MC_INDEXER_STARTED || notification.type == MC_INDEXER_PROGRESS) {
-                        status.stringValue = [NSString stringWithFormat:@"Indexing · %d tracks", notification.payload.updates];
-                    }
-                });
-            }
             auto &view = [self libraryView];
             if (view.uuid != details.uuid) {
                 view = {};

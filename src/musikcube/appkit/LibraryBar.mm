@@ -251,6 +251,12 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
             [order removeObjectAtIndex:source];
             [order insertObject:self.identifiers[source] atIndex:destination];
             auto draft = appkit::SavedLibraries();
+            /* a temporary fallback has no saved slot to move. */
+            for (NSString *key in self.identifiers) {
+                if (!draft.IsOpen(key.intValue)) {
+                    [order removeObject:key];
+                }
+            }
             /* keep entries only visible in other clients in their original slots. */
             NSUInteger next = 0;
             for (auto &identity : draft.order) {

@@ -35,6 +35,7 @@ namespace remoteKey {
 
 NSDictionary *Preferences();
 const musik::cube::LibrarySettings &SavedLibraries();
+NSString *LocalLibraryName(musik::cube::LibraryId identity);
 mc_result SaveLibraries(musik::cube::LibrarySettings &draft);
 mc_result SelectLibrary(musik::cube::LibraryId id);
 NSArray<NSDictionary *> *RemoteConnections();
@@ -194,6 +195,7 @@ struct LibraryView {
 
 struct LocalTab {
     api::Library origin;
+    api::Listener indexerListener;
     LibraryView view;
 };
 
@@ -237,7 +239,6 @@ struct TrackRow {
     std::unique_ptr<api::Playback> playback;
     api::Listener playbackListener;
     api::Listener queueListener;
-    api::Listener indexerListener;
     api::Listener playlistListener;
     api::Listener equalizerListener;
     bool closing;
@@ -416,7 +417,8 @@ struct TrackRow {
 
 @interface Browser (LibraryTabs)
 - (void)restoreLibraryTabs;
-- (api::Library)openLocalSource:(const musik::cube::SavedLocalLibrary &)saved;
+- (LocalTab)localTab:(api::Library)origin identity:(musik::cube::LibraryId)identity;
+- (LocalTab)openLocalSource:(const musik::cube::SavedLocalLibrary &)saved;
 - (const api::Library &)localSource:(musik::cube::LibraryId)identity;
 - (void)updateLocalTabs;
 - (void)defaultLocalLibrary:(id)sender;

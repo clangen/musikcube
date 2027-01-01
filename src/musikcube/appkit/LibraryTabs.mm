@@ -216,14 +216,43 @@ namespace {
     return YES;
 }
 
-- (api::Library)openLocalSource:(const musik::cube::SavedLocalLibrary &)saved {
+- (LocalTab)localTab:(api::Library)origin identity:(musik::cube::LibraryId)identity {
+    LocalTab tab { std::move(origin), {}, {} };
+    if (!(tab.origin.GetStatus().capabilities & MC_LIBRARY_CAPABILITY_INDEX)) {
+        return tab;
+    }
+    __weak Browser *owner = self;
+    tab.indexerListener = tab.origin.RegisterIndexerListener(*core, [owner, identity](const mc_indexer_event &event) {
+        Browser *app = owner;
+        if (!app || app->closing) {
+            return;
+        }
+        if (!app->activeRemote && app->activeLocal == identity && [app canScanLibrary]) {
+            if (event.type == MC_INDEXER_STARTED || event.type == MC_INDEXER_PROGRESS) {
+                app->status.stringValue = [NSString stringWithFormat:@"Indexing · %d tracks", event.payload.updates];
+            }
+            else {
+                [app refreshSidebar];
+                [app refresh];
+            }
+        }
+        if (event.type == MC_INDEXER_FAILED) {
+            NSString *name = appkit::LocalLibraryName(identity);
+            [app presentError:[NSString stringWithFormat:@"%@ · Scan failed. %@", name,
+                Text(api::Error(event.payload.result).what())]];
+        }
+    });
+    return tab;
+}
+
+- (LocalTab)openLocalSource:(const musik::cube::SavedLocalLibrary &)saved {
     auto origin = saved.Open(*core);
     for (const auto &[identity, tab] : localTabs) {
         if (identity != saved.id && tab.origin.SameLibrary(origin)) {
             throw api::Error(MC_ERROR_INVALID_ARGUMENT);
         }
     }
-    return origin;
+    return [self localTab:std::move(origin) identity:saved.id];
 }
 
 - (const api::Library &)localSource:(musik::cube::LibraryId)identity {
@@ -234,8 +263,7 @@ namespace {
 
     for (const auto &saved : appkit::SavedLibraries().locals) {
         if (identity == saved.id) {
-            auto origin = [self openLocalSource:saved];
-            auto tab = localTabs.emplace(identity, LocalTab { std::move(origin), {} });
+            auto tab = localTabs.emplace(identity, [self openLocalSource:saved]);
             return tab.first->second.origin;
         }
     }
@@ -289,6 +317,7 @@ namespace {
     }
     for (auto it = localTabs.begin(); it != localTabs.end();) {
         if (it->first != activeLocal && !saved.IsLocal(it->first)) {
+            [self report:it->second.origin.CancelScan(*core)];
             it = localTabs.erase(it);
         }
         else {
@@ -296,6 +325,9 @@ namespace {
         }
     }
     [self syncTabs];
+    if (showingQueue && [manualSort.key isEqual:@"Library"]) {
+        [rows sortBy:manualSort];
+    }
     tracks.needsDisplay = YES;
 }
 

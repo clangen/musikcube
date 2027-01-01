@@ -241,6 +241,15 @@ const musik::cube::LibrarySettings &SavedLibraries() {
     return saved;
 }
 
+NSString *LocalLibraryName(musik::cube::LibraryId identity) {
+    for (const auto &local : SavedLibraries().locals) {
+        if (local.id == identity) {
+            return Text(local.name);
+        }
+    }
+    return @"Local";
+}
+
 NSArray<NSDictionary *> *RemoteConnections() {
     NSMutableArray *remotes = [NSMutableArray array];
     for (const auto &server : SavedLibraries().remotes) {
