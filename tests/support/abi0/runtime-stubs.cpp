@@ -22,12 +22,12 @@ bool musik::core::library::Library::Matches(const LibraryService*) const {
     return false;
 }
 
-mc_result MC_CALL mc_remote_library_settings_read(mc_remote_library_settings_fn read, void*) {
+mc_result MC_CALL mc_library_settings_read(mc_library_settings_fn read, void*) {
     return read ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_remote_library_settings_save(mc_remote_library_settings* profiles) {
-    return profiles ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+mc_result MC_CALL mc_library_settings_save(mc_library_settings* settings) {
+    return settings ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
 mc_result MC_CALL mc_settings_read(mc_settings_scope scope, const char* key,

@@ -153,10 +153,14 @@ LocalLibraryService::Shared LocalLibraryService::Open(
     return local;
 }
 
+fs::path LocalLibraryService::DefaultDirectory(Settings& settings) {
+    const auto directoryId = std::max(1, settings.GetInt(prefs::keys::DefaultLocalLibraryId, 1));
+    return sdk::fs::pathFromUtf8(GetDataDirectory(false)) / std::to_string(directoryId);
+}
+
 LocalLibraryService::Shared LocalLibraryService::OpenConfigured(DispatcherPtr owner, Scope scope, bool enableIndexer) {
     const auto settings = Settings::ForComponent(prefs::components::Settings);
-    const auto directoryId = std::max(1, settings->GetInt(prefs::keys::DefaultLocalLibraryId, 1));
-    const auto file = databaseFile(sdk::fs::pathFromUtf8(GetDataDirectory()) / std::to_string(directoryId));
+    const auto file = databaseFile(DefaultDirectory(*settings));
     auto local = Shared(new LocalLibraryService("default-local-library", pathToUtf8(file), std::move(owner), scope));
     local->uuid = CreateDatabase(local->db);
     local->Start(enableIndexer);

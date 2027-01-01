@@ -154,7 +154,7 @@ namespace {
 
         mc_settings_store* invalid = nullptr;
         for (const char* name : {"", "../settings", "A", "nul.json", "a/b", "settings", "session", "plugins",
-                                   "playback", "playback-session", "plugin_remoteserver", "remote-libraries"}) {
+                                   "playback", "playback-session", "plugin_remoteserver", "libraries", "remote-libraries"}) {
             if (mc_settings_open_named(name, &invalid) != MC_ERROR_INVALID_ARGUMENT || invalid) {
                 return false;
             }

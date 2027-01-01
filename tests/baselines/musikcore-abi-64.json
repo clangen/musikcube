@@ -446,6 +446,20 @@
         "library": { "offset": 0, "size": 8, "type": "const mc_library*" }
       }
     },
+    "mc_library_settings": {
+      "kind": "struct",
+      "size": 64, "alignment": 8,
+      "fields": {
+        "servers": { "offset": 0, "size": 8, "type": "const mc_saved_remote_library*" },
+        "server_count": { "offset": 8, "size": 8, "type": "size_t" },
+        "locals": { "offset": 16, "size": 8, "type": "const mc_saved_local_library*" },
+        "local_count": { "offset": 24, "size": 8, "type": "size_t" },
+        "tabs": { "offset": 32, "size": 8, "type": "const int32_t*" },
+        "tab_count": { "offset": 40, "size": 8, "type": "size_t" },
+        "selected": { "offset": 48, "size": 4, "type": "int32_t" },
+        "revision": { "offset": 56, "size": 8, "type": "uint64_t" }
+      }
+    },
     "mc_library_source": {
       "kind": "struct",
       "size": 24, "alignment": 8,
@@ -1144,18 +1158,6 @@
         "transcoder_bitrate_kbps": { "offset": 56, "size": 4, "type": "uint32_t" }
       }
     },
-    "mc_remote_library_settings": {
-      "kind": "struct",
-      "size": 48, "alignment": 8,
-      "fields": {
-        "servers": { "offset": 0, "size": 8, "type": "const mc_saved_remote_library*" },
-        "server_count": { "offset": 8, "size": 8, "type": "size_t" },
-        "tabs": { "offset": 16, "size": 8, "type": "const int32_t*" },
-        "tab_count": { "offset": 24, "size": 8, "type": "size_t" },
-        "selected": { "offset": 32, "size": 4, "type": "int32_t" },
-        "revision": { "offset": 40, "size": 8, "type": "uint64_t" }
-      }
-    },
     "mc_remote_session_event": {
       "kind": "struct",
       "size": 16, "alignment": 8,
@@ -1190,6 +1192,15 @@
         "track_peak": { "offset": 8, "size": 8, "type": "mc_replay_gain_value" },
         "album_gain": { "offset": 16, "size": 8, "type": "mc_replay_gain_value" },
         "album_peak": { "offset": 24, "size": 8, "type": "mc_replay_gain_value" }
+      }
+    },
+    "mc_saved_local_library": {
+      "kind": "struct",
+      "size": 24, "alignment": 8,
+      "fields": {
+        "id": { "offset": 0, "size": 4, "type": "int32_t" },
+        "name": { "offset": 8, "size": 8, "type": "const char*" },
+        "directory": { "offset": 16, "size": 8, "type": "const char*" }
       }
     },
     "mc_saved_remote_library": {
@@ -1905,6 +1916,7 @@
     "mc_library_album_list_fn": "void MC_CALL(void*, const mc_library_album*, size_t)",
     "mc_library_changed_fn": "void MC_CALL(void*, const mc_library_event*)",
     "mc_library_completion_fn": "void MC_CALL(mc_result, const mc_error*, void*)",
+    "mc_library_settings_fn": "void MC_CALL(void*, const mc_library_settings*)",
     "mc_library_sources_completion_fn": "void MC_CALL(mc_result, const mc_library_source*, size_t, const mc_error*, void*)",
     "mc_library_status_fn": "void MC_CALL(void*, const mc_library_status*)",
     "mc_library_text_fn": "void MC_CALL(void*, mc_string_view)",
@@ -1929,7 +1941,6 @@
     "mc_plugin_info_fn": "void MC_CALL(void*, const mc_plugin_info*)",
     "mc_plugin_setting_fn": "void MC_CALL(void*, const mc_plugin_setting*)",
     "mc_remote_connect_fn": "void MC_CALL(mc_result, mc_remote_state, const mc_error*, void*)",
-    "mc_remote_library_settings_fn": "void MC_CALL(void*, const mc_remote_library_settings*)",
     "mc_remote_state_fn": "void MC_CALL(void*, const mc_remote_session_event*)",
     "mc_setting_key_fn": "void MC_CALL(void*, const char*)",
     "mc_setting_read_fn": "void MC_CALL(void*, const mc_setting_value*)",
@@ -2019,6 +2030,8 @@
     "mc_library_scope_destroy": "void MC_CALL(mc_library_scope_snapshot**)",
     "mc_library_scope_read": "const mc_library_scope* MC_CALL(const mc_library_scope_snapshot*)",
     "mc_library_set_scope": "mc_result MC_CALL(mc_library*, const mc_library_scope*)",
+    "mc_library_settings_read": "mc_result MC_CALL(mc_library_settings_fn, void*)",
+    "mc_library_settings_save": "mc_result MC_CALL(mc_library_settings*)",
     "mc_library_subscribe_scope": "mc_result MC_CALL(const mc_library*, mc_event_fn, void*, mc_subscription**)",
     "mc_library_update_smart_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, uint64_t, const mc_playlist_create_options*, const mc_track_predicate_query*, mc_playlist_write_completion_fn, void*, mc_request_id*)",
     "mc_locale_list": "mc_result MC_CALL(mc_locale_text_fn, void*)",
@@ -2111,8 +2124,6 @@
     "mc_plugin_write_setting": "mc_result MC_CALL(const mc_context*, const char*, const mc_setting_entry*)",
     "mc_plugin_write_settings": "mc_result MC_CALL(const mc_context*, const char*, const mc_setting_entry*, size_t)",
     "mc_plugins_list": "mc_result MC_CALL(const mc_context*, mc_plugin_info_fn, void*)",
-    "mc_remote_library_settings_read": "mc_result MC_CALL(mc_remote_library_settings_fn, void*)",
-    "mc_remote_library_settings_save": "mc_result MC_CALL(mc_remote_library_settings*)",
     "mc_remote_session_connect_async": "mc_result MC_CALL(mc_context*, mc_remote_session*, mc_remote_connect_fn, void*, mc_request_id*)",
     "mc_remote_session_create": "mc_result MC_CALL(const mc_remote_session_options*, mc_remote_session**)",
     "mc_remote_session_destroy": "void MC_CALL(mc_remote_session**)",

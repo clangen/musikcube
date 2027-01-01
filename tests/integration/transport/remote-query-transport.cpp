@@ -3846,10 +3846,10 @@ namespace {
         }
         auto saved = RemoteLibrarySettings::Read();
         uint64_t revision = 0;
-        auto remember = [](void* data, const mc_remote_library_settings* settings) {
+        auto remember = [](void* data, const mc_library_settings* settings) {
             *static_cast<uint64_t*>(data) = settings->revision;
         };
-        if (mc_remote_library_settings_read(remember, &revision) != MC_OK) {
+        if (mc_library_settings_read(remember, &revision) != MC_OK) {
             return failure(__LINE__);
         }
         mc_remote_session_options options = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
@@ -3859,20 +3859,20 @@ namespace {
             { .id = 2, .name = "studio", .options = nullptr },
         };
         const int32_t order[] { 0, 1, 2 };
-        mc_remote_library_settings invalidSettings {
+        mc_library_settings invalidSettings {
             .servers = rows,
             .server_count = 2,
             .tabs = order,
             .tab_count = 3,
             .revision = revision,
         };
-        if (mc_remote_library_settings_save(&invalidSettings) != MC_ERROR_INVALID_ARGUMENT ||
+        if (mc_library_settings_save(&invalidSettings) != MC_ERROR_INVALID_ARGUMENT ||
             invalidSettings.revision != revision || std::filesystem::exists(file))
         {
             return failure(__LINE__);
         }
         invalidSettings.server_count = SIZE_MAX;
-        if (mc_remote_library_settings_save(&invalidSettings) != MC_ERROR_INVALID_ARGUMENT) {
+        if (mc_library_settings_save(&invalidSettings) != MC_ERROR_INVALID_ARGUMENT) {
             return failure(__LINE__);
         }
         saved.profiles.push_back({
@@ -3890,14 +3890,14 @@ namespace {
         {
             std::binary_semaphore started(0);
             bool readFailed = false;
-            if (mc_remote_library_settings_read(remember, &revision) != MC_OK) {
+            if (mc_library_settings_read(remember, &revision) != MC_OK) {
                 return failure(__LINE__);
             }
             std::jthread reader([&](std::stop_token stop) {
                 started.release();
                 while (!stop.stop_requested()) {
                     uint64_t current = 0;
-                    if (mc_remote_library_settings_read(remember, &current) != MC_OK || current != revision) {
+                    if (mc_library_settings_read(remember, &current) != MC_OK || current != revision) {
                         readFailed = true;
                         return;
                     }
@@ -3999,7 +3999,7 @@ namespace {
         Settings prefs(MC_SETTINGS_APPLICATION);
         prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, true);
         const auto directory = musik::core::sdk::fs::pathFromUtf8(musik::core::GetDataDirectory());
-        const auto file = directory / "remote-libraries.json";
+        const auto file = directory / "libraries.json";
         const auto layouts = directory / "library-session-layouts.json";
         if (!checkLibraryFile(context, file)) {
             return failure(__LINE__);

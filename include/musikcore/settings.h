@@ -27,7 +27,7 @@ typedef struct mc_settings_store mc_settings_store;
  * Open an app-owned store in the data directory as `<name>.json`.
  * Use 1 to 96 lowercase ASCII letters, digits, dots, underscores or hyphens. Start and end with a
  * letter or digit. Reserved names include settings, session, plugins, playback, playback-session,
- * remote-libraries, names starting with plugin_ and Windows device names such as con.
+ * libraries, remote-libraries, names starting with plugin_ and Windows device names such as con.
  * Handles opened with the same name share edits within this process. Save before
  * closing the last handle to persist changes.
  * Pass the address of a null handle. An occupied slot returns MC_ERROR_INVALID_ARGUMENT
@@ -120,49 +120,75 @@ MC_API mc_result MC_CALL mc_settings_store_save(mc_settings_store* store);
  */
 MC_API mc_result MC_CALL mc_settings_store_list_keys(mc_settings_store* store, mc_setting_key_fn read, void* user_data);
 
-/** One saved desktop connection. Strings are NUL-terminated UTF-8. */
+/** The permanent default local library. Use this ID in tabs and selected. */
+#define MC_DEFAULT_LOCAL_LIBRARY_ID 0
+
+/** A saved server connection. All strings are NUL-terminated UTF-8. */
 typedef struct mc_saved_remote_library {
-    int32_t id; /**< Unique positive library ID. Zero is reserved for Local. */
-    const char* name; /**< Display name. Empty uses the host. */
+    int32_t id; /**< Positive ID unique across all saved libraries, less than INT32_MAX. */
+    const char* name; /**< Display name. Empty uses the host or “Local server” for a local connection. */
     /** Required session options. Set struct_size with MC_REMOTE_SESSION_OPTIONS_DEFAULT.
-     * Saved profiles use the same TLS mode for both ports and the default query limit. */
+     * Saved servers use the same TLS mode for both ports and the default query limit. */
     const mc_remote_session_options* options;
     bool connect_local; /**< Resolve the local server settings at connection time. */
     bool control_playback; /**< Control playback on the server. */
 } mc_saved_remote_library;
 
-/** The shared profile list and the subset to reconnect at startup. */
-typedef struct mc_remote_library_settings {
-    const mc_saved_remote_library* servers; /**< Saved profiles, including closed tabs. */
-    size_t server_count; /**< Number of profiles. */
-    const int32_t* tabs; /**< Open IDs in order, including Local (0). */
-    size_t tab_count; /**< Number of open tabs. */
-    int32_t selected; /**< One of the open IDs. */
-    uint64_t revision; /**< Process-local token for detecting concurrent edits. */
-} mc_remote_library_settings;
-
-/** Copy the profiles and any needed fields before returning. */
-typedef void (MC_CALL *mc_remote_library_settings_fn)(void* user_data, const mc_remote_library_settings* profiles);
+/**
+ * One additional local library saved by a desktop application. The default
+ * local library always has ID zero and needs no entry here.
+ */
+typedef struct mc_saved_local_library {
+    int32_t id; /**< Positive ID unique across all saved libraries, less than INT32_MAX. */
+    const char* name; /**< Nonempty NUL-terminated UTF-8 display name. */
+    /** Absolute NUL-terminated UTF-8 path to the database directory.
+     * Must be unique after lexical normalization. Saving does not resolve symlinks. */
+    const char* directory;
+} mc_saved_local_library;
 
 /**
- * Read the desktop remote libraries. A missing file yields only the Local tab.
- * The callback runs synchronously, outside the file lock. The library owns the arrays, options and strings.
- * Copy any data you need before the callback returns.
- * @lifetime_callback{The snapshot, arrays, options and strings}
+ * All desktop libraries and the ordered tabs to open at startup.
+ * Use this snapshot to edit local and remote libraries together. Display names
+ * must be unique, ignoring ASCII case. “Local” is reserved for the default.
+ * A saved library without a tab remains available in the settings editor.
+ */
+typedef struct mc_library_settings {
+    const mc_saved_remote_library* servers; /**< Saved servers, including hidden ones. May be null when empty. */
+    size_t server_count; /**< Number of entries in servers. */
+    const mc_saved_local_library* locals; /**< Additional local libraries. May be null when empty. */
+    size_t local_count; /**< Number of entries in locals. */
+    const int32_t* tabs; /**< Open library IDs in order. Each ID may occur at most once. */
+    size_t tab_count; /**< Number of open tabs. At least one tab must remain open. */
+    int32_t selected; /**< ID of the selected tab. It must be present in tabs. */
+    uint64_t revision; /**< Pass the revision from the last read or successful save to detect conflicts. */
+} mc_library_settings;
+
+/**
+ * Inspect a snapshot. The core owns all arrays, options and strings.
+ * Copy any data you need before returning.
+ * @lifetime_callback{The snapshot and all referenced data}
+ */
+typedef void (MC_CALL *mc_library_settings_fn)(void* user_data, const mc_library_settings* settings);
+
+/**
+ * Read the shared library settings. The callback runs before this call returns,
+ * outside the file lock. A missing file yields only the default local tab.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_remote_library_settings_read(mc_remote_library_settings_fn read, void* user_data);
+MC_API mc_result MC_CALL mc_library_settings_read(mc_library_settings_fn read, void* user_data);
 
 /**
- * Atomically save the edited profiles. Only the revision changes on success.
- * All input remains caller-owned until return.
+ * Save all libraries, open tabs and selection atomically. The caller owns the
+ * arrays, options and strings and must keep them valid until this call returns.
+ * Only the revision changes on success. Removing a library leaves its
+ * database and music files intact. Saving settings never opens a library.
  * @retval MC_ERROR_STALE_SNAPSHOT Reload before editing again.
  * @retval MC_ERROR_BUSY Another writer holds the file lock.
- * @retval MC_ERROR_INVALID_ARGUMENT A profile, tab list or argument was invalid.
+ * @retval MC_ERROR_INVALID_ARGUMENT A library, tab list or argument was invalid.
  * @retval MC_ERROR_IO File access or credential protection failed.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_remote_library_settings_save(mc_remote_library_settings* profiles);
+MC_API mc_result MC_CALL mc_library_settings_save(mc_library_settings* settings);
 
 /** @} */
 

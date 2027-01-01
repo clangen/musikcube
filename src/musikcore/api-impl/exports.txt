@@ -73,6 +73,8 @@ mc_library_save_playlist_from_tracks_async
 mc_library_scope_destroy
 mc_library_scope_read
 mc_library_set_scope
+mc_library_settings_read
+mc_library_settings_save
 mc_library_subscribe_scope
 mc_library_update_smart_playlist_async
 mc_locale_list
@@ -164,8 +166,6 @@ mc_plugin_set_enabled
 mc_plugin_write_setting
 mc_plugin_write_settings
 mc_plugins_list
-mc_remote_library_settings_read
-mc_remote_library_settings_save
 mc_remote_session_connect_async
 mc_remote_session_create
 mc_remote_session_destroy

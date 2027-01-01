@@ -60,6 +60,16 @@ endfunction()
 
 add_indexed_seed(indexed_library 1 indexed_seed)
 
+add_executable(musikcore_library_settings_test "${CMAKE_CURRENT_LIST_DIR}/library-settings.cpp")
+target_include_directories(musikcore_library_settings_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_compile_features(musikcore_library_settings_test PRIVATE cxx_std_20)
+target_link_libraries(musikcore_library_settings_test PRIVATE musikcore)
+add_dependencies(musikcube_integration_tests musikcore_library_settings_test)
+add_test(NAME musikcore.integration.api.library_settings COMMAND ${isolated_test_command}
+  "$<TARGET_FILE:musikcore_library_settings_test>")
+set_tests_properties(musikcore.integration.api.library_settings PROPERTIES
+  LABELS "integration;musikcore;api;library;contract" TIMEOUT 30)
+
 add_executable(musikcore_smart_playlists_test "${CMAKE_CURRENT_LIST_DIR}/smart-playlists.c")
 target_link_libraries(musikcore_smart_playlists_test PRIVATE musikcore musikcore_abi0_sqlite Threads::Threads)
 set_target_properties(musikcore_smart_playlists_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

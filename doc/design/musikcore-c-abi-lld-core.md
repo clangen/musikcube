@@ -455,6 +455,20 @@ service. Plugins use the C provider ABI and are built with the same release.
   `musikcore.integration.api.installed_sdk` still requires the TUI build.
   Linux and Windows acceptance, bindings and application builds remain open.
 
+- [ ] **LIBRARY-SETTINGS** Replace the experimental
+  `mc_remote_library_settings_*` calls with `mc_library_settings_read()` and
+  `mc_library_settings_save()`. The new file starts with the default local
+  tab and leaves `remote-libraries.json` untouched. Verify mixed tabs, hidden
+  entries, stale edits, invalid snapshots and removal without deleting files
+  in `musikcore.integration.api.library_settings`. Verify the reserved store in
+  `musikcore.integration.api.managed_runtime` and the public surface in
+  `musikcore.abi.inventory`, `musikcore.abi.exports` and `musikcore.abi.layout`.
+  The C and shared C++ tests passed on macOS arm64 Release. The Rust
+  `library_settings` integration test passed in isolation against the same
+  library. Re-run it through Cargo after updating the context, library and
+  indexer bindings. Frontend migrations, including checks for open views
+  that alias one database, and Linux and Windows verification remain open.
+
 - [x] **PUB-001** Add setting namespace, typed values, batch updates, and
   persistence contracts.
   Settings and Session support typed reads, atomic in-memory batches, and

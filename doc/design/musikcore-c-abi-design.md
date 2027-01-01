@@ -899,6 +899,24 @@ Batch updates are preferred so a wrapper can make several changes and save
 once. String reads use either caller buffers with required-size semantics or an
 immutable snapshot owned by the setting result.
 
+Desktop clients read and save `mc_library_settings` as one snapshot in
+`libraries.json`. Copy any needed values before the read callback returns. A save
+replaces the file only when its revision matches the last read or successful
+save. Reload before retrying a stale edit.
+
+IDs and display names must be unique across local libraries and saved servers.
+Each additional local entry points to an absolute database directory. The default
+local library has the permanent ID `MC_DEFAULT_LOCAL_LIBRARY_ID` and no saved
+entry. The ordered tab IDs alone determine visibility. Any library can be
+hidden, provided the selected tab remains open. Removing a saved entry leaves
+the database and music intact.
+
+Settings compare paths after lexical normalization, so switching tabs does
+not need to access the library volumes. The writer checks file identity when
+a client opens the database. A client editing multiple libraries can use
+`mc_library_is_same()` to detect two open views of the same database.
+Saving a selection does not switch a live context or start a session.
+
 ### Advanced audio API
 
 Applications use opaque `mc_media_stream`, `mc_media_decoder`, `mc_media_encoder`,

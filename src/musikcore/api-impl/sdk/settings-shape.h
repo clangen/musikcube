@@ -1,7 +1,7 @@
 #pragma once
 
 #include <musikcore/settings.h>
-#include "../common/primitives.h"
+#include <musikcore/api-impl/common/primitives.h>
 
 #include <utf8.h>
 #include <cmath>
@@ -10,6 +10,8 @@
 #include <string_view>
 
 namespace musik { namespace core { namespace ffi {
+    inline constexpr char LibrarySettingsStore[] = "libraries";
+
     inline bool valid_setting_scope(mc_settings_scope scope) {
         return scope == MC_SETTINGS_APPLICATION || scope == MC_SETTINGS_SESSION;
     }
@@ -29,7 +31,7 @@ namespace musik { namespace core { namespace ffi {
         const auto alphanumeric = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); };
         if (!alphanumeric(id.front()) || !alphanumeric(id.back()) || id == "settings" || id == "session" ||
             id == "playback" || id == "playback-session" || id == "plugins" || id.starts_with("plugin_") ||
-            id == "remote-libraries")
+            id == LibrarySettingsStore || id == "remote-libraries")
         {
             return false;
         }

@@ -5,16 +5,17 @@ use crate::{
 };
 use std::{collections::HashSet, ffi::c_void, ptr};
 
-const LOCAL: u64 = 0;
+/// The permanent default local library, even when its tab is hidden.
+pub const DEFAULT_LOCAL_LIBRARY_ID: u64 = ffi::MC_DEFAULT_LOCAL_LIBRARY_ID as u64;
 
 fn invalid(message: &str) -> Error {
-    Error::binding(ErrorKind::InvalidArgument, "remote profiles", message)
+    Error::binding(ErrorKind::InvalidArgument, "library settings", message)
 }
 
 /// A saved server. The password is deliberately excluded from diagnostics.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SavedRemoteLibrary {
-    /// Positive library ID.
+    /// Positive ID unique across all saved libraries.
     pub id: u64,
     /// Optional display name.
     pub name: String,
@@ -51,8 +52,8 @@ impl Default for SavedRemoteLibrary {
             bitrate: 128,
             host: String::new(),
             password: String::new(),
-            metadata_port: 7905,
-            audio_port: 7906,
+            metadata_port: ffi::MC_REMOTE_DEFAULT_WEBSOCKET_PORT as u16,
+            audio_port: ffi::MC_REMOTE_DEFAULT_HTTP_PORT as u16,
             tls: false,
             allow_untrusted: false,
             connect_local: false,
@@ -63,12 +64,12 @@ impl Default for SavedRemoteLibrary {
 impl SavedRemoteLibrary {
     /// Display title with a host fallback.
     pub fn title(&self) -> &str {
-        if !self.name.trim().is_empty() {
-            self.name.trim()
+        if !self.name.is_empty() {
+            &self.name
         } else if self.connect_local {
             "Local server"
         } else {
-            self.host.trim()
+            &self.host
         }
     }
 
@@ -122,11 +123,14 @@ impl SavedRemoteLibrary {
             self.tls
         )
     }
-    /// Check the profile settings before use.
+
+    /// Check the connection settings before use.
     pub fn validate(&self) -> Result<()> {
         if self.host.contains(['\n', '\r', '\0'])
             || (!self.connect_local
-                && (self.host.trim().is_empty() || self.metadata_port == 0 || self.audio_port == 0))
+                && (self.host.trim_matches(' ').is_empty()
+                    || self.metadata_port == 0
+                    || self.audio_port == 0))
         {
             return Err(invalid("Enter a host and valid port numbers."));
         }
@@ -140,83 +144,126 @@ impl SavedRemoteLibrary {
     }
 }
 
-/// All saved servers and the ordered open tabs.
+/// A named local library. The default local library has no entry in this list.
 #[derive(Clone, PartialEq, Eq)]
-pub struct RemoteLibrarySettings {
+pub struct SavedLocalLibrary {
+    /// Positive ID unique across all saved libraries.
+    pub id: u64,
+    /// Unique display name.
+    pub name: String,
+    /// Absolute UTF-8 path to the directory containing musik.db.
+    pub directory: String,
+}
+
+/// Saved local and remote libraries and the ordered open tabs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct LibrarySettings {
     /// All saved servers.
     pub servers: Vec<SavedRemoteLibrary>,
-    /// Ordered open IDs including Local (zero).
+    /// Additional local libraries, including hidden ones.
+    pub locals: Vec<SavedLocalLibrary>,
+    /// Ordered open library IDs. Include [DEFAULT_LOCAL_LIBRARY_ID] to show the default tab.
     pub tabs: Vec<u64>,
     /// The selected open ID.
     pub selected: u64,
 }
-impl Default for RemoteLibrarySettings {
+
+impl Default for LibrarySettings {
     fn default() -> Self {
         Self {
             servers: vec![],
-            tabs: vec![LOCAL],
-            selected: LOCAL,
+            locals: vec![],
+            tabs: vec![DEFAULT_LOCAL_LIBRARY_ID],
+            selected: DEFAULT_LOCAL_LIBRARY_ID,
         }
     }
 }
 
-impl RemoteLibrarySettings {
+impl LibrarySettings {
     /// Look up a remote server by ID.
-    pub fn get(&self, id: u64) -> Option<&SavedRemoteLibrary> {
+    pub fn remote(&self, id: u64) -> Option<&SavedRemoteLibrary> {
         self.servers.iter().find(|s| s.id == id)
     }
-    /// Display title with a host fallback.
-    pub fn title(&self, id: u64) -> &str {
-        self.get(id).map_or("Local", SavedRemoteLibrary::title)
+
+    /// Look up a named local library by ID.
+    pub fn local(&self, id: u64) -> Option<&SavedLocalLibrary> {
+        self.locals.iter().find(|s| s.id == id)
     }
-    /// Show or hide a tab, resetting selection when it closes.
+
+    /// Display title for a library.
+    pub fn title(&self, id: u64) -> &str {
+        self.remote(id)
+            .map(SavedRemoteLibrary::title)
+            .or_else(|| self.local(id).map(|local| local.name.as_str()))
+            .unwrap_or("Local")
+    }
+
+    /// Show or hide a tab. Closing the last tab reopens the default local library.
     pub fn set_open(&mut self, id: u64, open: bool) {
         if open {
             if !self.tabs.contains(&id) {
                 self.tabs.push(id);
             }
-        } else if id != LOCAL {
+        } else {
             self.tabs.retain(|tab| *tab != id);
+            if self.tabs.is_empty() {
+                self.tabs.push(DEFAULT_LOCAL_LIBRARY_ID);
+            }
             if self.selected == id {
-                self.selected = LOCAL;
+                self.selected = if self.tabs.contains(&DEFAULT_LOCAL_LIBRARY_ID) {
+                    DEFAULT_LOCAL_LIBRARY_ID
+                } else {
+                    self.tabs[0]
+                };
             }
         }
     }
-    /// Check the profile settings before use.
+
+    /// Check the library IDs, titles and open tabs before applying edits to live sessions.
     pub fn validate(&self) -> Result<()> {
         let mut names = HashSet::from(["local".to_string()]);
-        let mut ids = HashSet::from([LOCAL]);
+        let mut ids = HashSet::from([DEFAULT_LOCAL_LIBRARY_ID]);
+        let mut register = |id: u64, title: &str| {
+            if id >= i32::MAX as u64 || !ids.insert(id) {
+                return Err(invalid("Invalid or duplicate library ID."));
+            }
+            if title.trim_matches(' ').is_empty() || !names.insert(title.to_ascii_lowercase()) {
+                return Err(invalid("Library names must be nonempty and unique."));
+            }
+            Ok(())
+        };
         for server in &self.servers {
             server.validate()?;
-            if !ids.insert(server.id) || !names.insert(server.title().to_ascii_lowercase()) {
-                return Err(invalid("Connection names must be unique."));
+            register(server.id, server.title())?;
+        }
+        for local in &self.locals {
+            register(local.id, &local.name)?;
+            if !std::path::Path::new(&local.directory).is_absolute() {
+                return Err(invalid("Local library directories must be absolute."));
             }
         }
-        if !self.tabs.contains(&LOCAL)
-            || !self.tabs.contains(&self.selected)
-            || !self.tabs.iter().all(|id| ids.remove(id))
-        {
+        if !self.tabs.contains(&self.selected) || !self.tabs.iter().all(|id| ids.remove(id)) {
             return Err(invalid("Invalid saved library tabs."));
         }
         Ok(())
     }
 
-    /// Read the shared profiles and the revision needed to save changes.
+    /// Read the shared settings and the revision needed to save changes.
     pub fn load() -> Result<(Self, u64)> {
-        unsafe extern "C" fn read(data: *mut c_void, raw: *const ffi::mc_remote_library_settings) {
+        unsafe extern "C" fn read(data: *mut c_void, raw: *const ffi::mc_library_settings) {
             let snapshot = unsafe { &*raw };
-            let output = unsafe { &mut *data.cast::<Result<(RemoteLibrarySettings, u64)>>() };
-            *output = RemoteLibrarySettings::copy_snapshot(snapshot)
-                .map(|profiles| (profiles, snapshot.revision));
+            let output = unsafe { &mut *data.cast::<Result<(LibrarySettings, u64)>>() };
+            *output = LibrarySettings::copy_snapshot(snapshot)
+                .map(|settings| (settings, snapshot.revision));
         }
-        let mut output: Result<(Self, u64)> = Err(invalid("Missing remote profiles."));
-        check("read remote profiles", unsafe {
-            ffi::mc_remote_library_settings_read(Some(read), ptr::from_mut(&mut output).cast())
+        let mut output: Result<(Self, u64)> = Err(invalid("Missing library settings."));
+        check("read library settings", unsafe {
+            ffi::mc_library_settings_read(Some(read), ptr::from_mut(&mut output).cast())
         })?;
         output
     }
 
-    fn copy_snapshot(raw: &ffi::mc_remote_library_settings) -> Result<Self> {
+    fn copy_snapshot(raw: &ffi::mc_library_settings) -> Result<Self> {
         let mut servers = Vec::with_capacity(raw.server_count);
         for index in 0..raw.server_count {
             let row = unsafe { &*raw.servers.add(index) };
@@ -249,9 +296,19 @@ impl RemoteLibrarySettings {
                 bitrate: options.transcoder_bitrate_kbps,
             });
         }
+        let mut locals = Vec::with_capacity(raw.local_count);
+        for index in 0..raw.local_count {
+            let row = unsafe { &*raw.locals.add(index) };
+            locals.push(SavedLocalLibrary {
+                id: row.id as u64,
+                name: unsafe { copy_c_string(row.name)? },
+                directory: unsafe { copy_c_string(row.directory)? },
+            });
+        }
         let tabs = unsafe { std::slice::from_raw_parts(raw.tabs, raw.tab_count) };
         Ok(Self {
             servers,
+            locals,
             tabs: tabs.iter().map(|&id| id as u64).collect(),
             selected: raw.selected as u64,
         })
@@ -259,8 +316,7 @@ impl RemoteLibrarySettings {
 
     /// Save a snapshot. The revision advances only after a successful write.
     pub fn save(&self, revision: &mut u64) -> Result<()> {
-        self.validate()?;
-        let id = |value| i32::try_from(value).map_err(|_| invalid("Invalid remote profile ID."));
+        let id = |value| i32::try_from(value).map_err(|_| invalid("Invalid library ID."));
         let tabs = self.tabs.iter().copied().map(id).collect::<Result<Vec<_>>>()?;
         let mut storage = Vec::with_capacity(self.servers.len());
         let mut rows = Vec::with_capacity(self.servers.len());
@@ -280,15 +336,30 @@ impl RemoteLibrarySettings {
                 control_playback: server.control_playback_on_server,
             });
         }
-        let mut raw = ffi::mc_remote_library_settings {
+        /* keep the UTF-8 strings alive until the synchronous save returns. */
+        let mut local_strings = Vec::with_capacity(self.locals.len());
+        let mut locals = Vec::with_capacity(self.locals.len());
+        for local in &self.locals {
+            let name = c_string(&local.name)?;
+            let directory = c_string(&local.directory)?;
+            locals.push(ffi::mc_saved_local_library {
+                id: id(local.id)?,
+                name: name.as_ptr(),
+                directory: directory.as_ptr(),
+            });
+            local_strings.push((name, directory));
+        }
+        let mut raw = ffi::mc_library_settings {
             servers: rows.as_ptr(),
             server_count: rows.len(),
+            locals: locals.as_ptr(),
+            local_count: locals.len(),
             tabs: tabs.as_ptr(),
             tab_count: tabs.len(),
             selected: id(self.selected)?,
             revision: *revision,
         };
-        check("save remote profiles", unsafe { ffi::mc_remote_library_settings_save(&mut raw) })?;
+        check("save library settings", unsafe { ffi::mc_library_settings_save(&mut raw) })?;
         *revision = raw.revision;
         Ok(())
     }

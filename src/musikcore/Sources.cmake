@@ -7,10 +7,10 @@ set(musikcore_sources
   api-impl/plugin/PluginRuntime.cpp
   api-impl/plugin/TagReader.cpp
   api-impl/sdk/equalizer.cpp
+  api-impl/sdk/library-settings.cpp
   api-impl/sdk/online.cpp
   api-impl/sdk/playback-events.cpp
   api-impl/sdk/plugins.cpp
-  api-impl/sdk/remote-library-settings.cpp
   api-impl/sdk/uri-player.cpp
   audio/AudiblePlaybackPosition.cpp
   audio/Buffer.cpp

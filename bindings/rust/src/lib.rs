@@ -17,13 +17,13 @@ mod error;
 mod events;
 mod indexer;
 mod library;
+mod library_settings;
 mod logging;
 mod online;
 mod output;
 mod playback;
 mod player;
 mod plugins;
-mod profiles;
 mod remote;
 mod resources;
 mod settings;
@@ -40,6 +40,9 @@ pub use library::{
     PlaylistId, PlaylistKind, RelatedCategoriesQuery, Search, SearchMode, Sort, SourceId, TrackId,
     TrackList, TrackPage, TrackRange, TrackRef, TrackRow, predicates,
 };
+pub use library_settings::{
+    DEFAULT_LOCAL_LIBRARY_ID, LibrarySettings, SavedLocalLibrary, SavedRemoteLibrary,
+};
 pub use logging::{LogEntry, LogLevel};
 pub use online::LastfmLink;
 pub use output::{
@@ -52,7 +55,6 @@ pub use playback::{
 };
 pub use player::{Player, PlayerSnapshot, PlayerState};
 pub use plugins::{PluginInfo, PluginSetting, Plugins};
-pub use profiles::{RemoteLibrarySettings, SavedRemoteLibrary};
 pub use remote::{
     RemoteEncoder, RemoteSession, RemoteSessionOptions, RemoteState, RemoteSubscription,
     RemoteTranscoding,

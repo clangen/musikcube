@@ -45,8 +45,13 @@
 
 #include <musikcore/runtime/Dispatcher.h>
 #include <atomic>
+#include <filesystem>
 #include <span>
 #include <string>
+
+namespace musik { namespace core {
+    class Settings;
+} }
 
 namespace musik { namespace core { namespace library {
 
@@ -70,6 +75,7 @@ namespace musik { namespace core { namespace library {
 
         static Shared Open(
             const char* directory, DispatcherPtr owner, bool enableIndexer, std::span<const Shared> writers);
+        static std::filesystem::path DefaultDirectory(Settings& settings);
         static Shared OpenConfigured(DispatcherPtr owner, Scope scope, bool enableIndexer);
 
         /* LibraryService */
