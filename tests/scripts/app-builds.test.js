@@ -75,6 +75,63 @@ test('regular and distribution builds can alternate without replacing each other
   assert.ok(!fs.existsSync(join(source, 'CMakeCache.txt')));
 });
 
+test('Linux standalone executables link before the vendor libraries are staged', t => {
+  if (process.platform !== 'linux') {
+    return t.skip('requires the Linux GNU linker');
+  }
+
+  const source = fixture(t);
+  const build = join(source, 'build');
+  const vendor = join(source, 'vendor');
+
+  /* the core needs shared libraries from both directories. the player links only the core. */
+  for (const [name, path] of [
+    ['codec', 'bin/lib'],
+    ['compression', 'sysroot/usr/lib'],
+  ]) {
+    const directory = join(vendor, path);
+    fs.mkdirSync(directory, { recursive: true });
+    const library = 'libprobe-' + name + '.so';
+    const flags = ['-x', 'c++', '-', '-shared', '-fPIC', '-Wl,-soname,' + library];
+    execFileSync('g++', [...flags, '-o', join(directory, library)], {
+      input: `int ${name}() { return 0; }`,
+    });
+  }
+
+  fs.writeFileSync(join(source, 'main.cpp'), 'int api(); int main() { return api(); }');
+  fs.writeFileSync(
+    join(source, 'core.cpp'),
+    'int codec(); int compression(); int api() { return codec() + compression(); }',
+  );
+  fs.writeFileSync(
+    join(source, 'CMakeLists.txt'),
+    `
+    cmake_minimum_required(VERSION 3.21)
+    project(probe LANGUAGES CXX)
+    set(BUILD_STANDALONE ON)
+    include("${repo}/.cmake/ConfigureStandalone.cmake")
+    add_library(musikcore SHARED core.cpp)
+    target_link_libraries(musikcore PRIVATE
+      "${vendor}/bin/lib/libprobe-codec.so"
+      "${vendor}/sysroot/usr/lib/libprobe-compression.so")
+    foreach(player musikcube musikcubed)
+      add_executable(\${player} main.cpp)
+      target_link_libraries(\${player} PRIVATE musikcore)
+    endforeach()
+    include("${repo}/.cmake/ConfigureRpath.cmake")
+  `,
+  );
+
+  execFileSync('cmake', ['-S', source, '-B', build, '-DCMAKE_CXX_COMPILER=g++']);
+  execFileSync('cmake', ['--build', build]);
+
+  for (const name of ['musikcube', 'musikcubed', 'libmusikcore.so']) {
+    const dynamic = execFileSync('readelf', ['-d', join(build, name)], { encoding: 'utf8' });
+    assert.ok(dynamic.includes('$ORIGIN:$ORIGIN/lib'));
+    assert.ok(!dynamic.includes(vendor));
+  }
+});
+
 test('macOS keeps external library paths only for regular builds', t => {
   const root = fixture(t);
   const source = join(root, 'src');

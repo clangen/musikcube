@@ -133,6 +133,11 @@ can find musikcore one directory up and its bundled dependencies in
 | Plugins and the macOS projectM helper | `.`, `../`, `../lib/` | CMake at link time |
 | Bundled libraries in `lib/` | `.` | JavaScript during staging |
 
+On Linux, standalone builds with GCC pass the vendor library directories to
+GNU ld with `-rpath-link`. This lets the linker resolve the dependencies of
+`libmusikcore.so` before staging, including on Raspberry Pi cross-builds.
+The directories stay out of the runtime search path.
+
 The native targets use the same paths in the build tree and after
 `cmake --install`. Regular macOS builds also retain external library
 directories for dependencies installed under custom prefixes.
