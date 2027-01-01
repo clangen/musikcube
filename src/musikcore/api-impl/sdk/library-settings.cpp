@@ -6,9 +6,9 @@
 #include <musikcore/support/SettingKeys.h>
 #include <utf8.h>
 #include <musikcore/library/LocalLibraryService.h>
-#include <musikcore/library/LibrarySettings.h>
 #include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/api-impl/common/error.h>
+#include <musikcore/api-impl/sdk/remote-session-options.h>
 #include <musikcore/api-impl/sdk/settings-shape.h>
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -331,8 +331,8 @@ namespace {
         auto rows = Json::array();
         for (size_t i = 0; i < settings.server_count; ++i) {
             const auto& s = settings.servers[i];
-            require(s.options && s.options->struct_size >= sizeof(mc_remote_session_options));
-            const auto& o = *s.options;
+            mc_remote_session_options o = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
+            require(musik::core::ffi::readRemoteSessionOptions(s.options, o));
             require(o.host && s.name &&
                 o.websocket_tls == o.http_tls && !o.max_pending_queries &&
                 static_cast<unsigned>(o.transcode_mode) < modes.size() &&
@@ -383,29 +383,25 @@ namespace {
     }
 }
 
-bool musik::core::library::ShouldRemoveMissingFiles(const std::string& database) {
-    bool remove = true;
+bool musik::core::library::LocalLibraryService::ShouldRemoveMissingFiles() const {
+    bool remove = false;
     const auto result = accessSettings([&](const fs::path& file) -> mc_result {
         const auto doc = readDocument(file);
         const Snapshot snapshot(doc);
-        const auto target = sdk::fs::pathFromUtf8(database);
-        const auto matches = [&](const fs::path& directory) {
-            std::error_code error;
-            return fs::equivalent(directory / "musik.db", target, error);
-        };
-        if (!snapshot.view.default_local.remove_missing_files) {
-            const auto settings = Settings::ForComponent(prefs::components::Settings);
-            if (matches(LocalLibraryService::DefaultDirectory(*settings))) {
-                remove = false;
-                return MC_OK;
-            }
-        }
+        /* migration scans can run before an editor saves a new entry. a
+        forgotten library or redirected alias can also leave no matching
+        preference. only a single matching entry can authorize cleanup. */
+        const auto settings = Settings::ForComponent(prefs::components::Settings);
+        const auto* options = this->OwnsDatabase(DefaultDirectory(*settings)) ? &snapshot.view.default_local : nullptr;
         for (const auto& local : snapshot.locals) {
-            if (!local.options.remove_missing_files && matches(sdk::fs::pathFromUtf8(local.directory))) {
-                remove = false;
-                break;
+            if (this->OwnsDatabase(sdk::fs::pathFromUtf8(local.directory))) {
+                if (options) {
+                    return MC_OK;
+                }
+                options = &local.options;
             }
         }
+        remove = options && options->remove_missing_files;
         return MC_OK;
     });
     if (result != MC_OK) {

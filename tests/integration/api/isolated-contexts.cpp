@@ -177,6 +177,58 @@ namespace {
     }
 
 #ifndef _WIN32
+    void replacedDatabase(const fs::path& root) {
+        const auto original = root / "original";
+        const auto replacement = root / "replacement";
+        const auto moved = root / "moved";
+        {
+            Context setup(options());
+            Library::OpenLocal(setup, utf8(original), LibraryAccess::ReadWrite);
+        }
+
+        /* the copy has the same UUID. it must not receive any writes from
+        the first database's indexer when it appears at the same path. */
+        fs::create_directory(replacement);
+        fs::copy_file(original / "musik.db", replacement / "musik.db");
+        auto config = options();
+        config.services = MC_SERVICE_INDEXER;
+        Context context(config);
+        auto local = Library::OpenLocal(context, utf8(original), LibraryAccess::ReadWriteExisting);
+        fs::rename(original, moved);
+        fs::rename(replacement, original);
+
+        const auto edit = local.AddIndexerPath(context, utf8(root / "media"));
+        mc_result scan = MC_ERROR_INTERNAL;
+        const auto request = local.ScheduleScan(context, MC_INDEXER_SCAN_ALL, [&](mc_result result, std::string_view) {
+            scan = result;
+        });
+        const auto waited = context.Wait(request);
+        fs::rename(original, replacement);
+        fs::rename(moved, original);
+        require(waited == MC_OK && scan == MC_ERROR_IO, "scan followed a replacement database");
+        require(
+            edit == MC_ERROR_IO && local.IndexerPaths(context).empty(), "path edit followed a replacement database");
+
+        Context reader(options());
+        auto copy = Library::OpenLocal(reader, utf8(replacement), LibraryAccess::ReadWriteExisting);
+        require(!copy.GetStatus().configured, "path edit added a root to a different database");
+    }
+
+    void unavailableWriter(const fs::path& root) {
+        Context context(options());
+        const auto path = root / "inaccessible";
+        Library::OpenLocal(context, utf8(path), LibraryAccess::ReadWrite);
+        const auto permissions = fs::status(path).permissions();
+        /* losing access to a library volume must not break unrelated opens. */
+        fs::permissions(path, fs::perms::none);
+        mc_library* other = nullptr;
+        const auto result =
+            mc_library_open_local(context.Get(), utf8(root / "available").c_str(), MC_LIBRARY_READ_WRITE, &other);
+        fs::permissions(path, permissions);
+        mc_library_destroy(&other);
+        require(result == MC_OK, "a previously opened directory blocked a different writer");
+    }
+
     void redirectedWriter(const fs::path& root, const char* first, const char* second) {
         const auto alias = root / "alias";
         fs::create_directory_symlink(fs::u8path(first), alias);
@@ -524,6 +576,106 @@ namespace {
         }
     }
 
+    void offlineLibrary(const fs::path& root) {
+        const auto directory = root / "offline";
+        const auto path = utf8(directory);
+        {
+            Context setup(options());
+            Library::OpenLocal(setup, path, LibraryAccess::ReadWrite);
+        }
+
+        sqlite3* db = nullptr;
+        require(sqlite3_open(utf8(directory / "musik.db").c_str(), &db) == SQLITE_OK &&
+                sqlite3_db_config(db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, nullptr) == SQLITE_OK &&
+                sqlite3_exec(db,
+                    "INSERT INTO paths(id, path) VALUES(1, 'unmounted/');"
+                    "INSERT INTO tracks(id, filename, path_id, rating, play_count) "
+                    "VALUES(1, 'unmounted/a.flac', 1, 5, 15);"
+                    "INSERT INTO pending_migration_scan VALUES(1);",
+                    nullptr, nullptr, nullptr) == SQLITE_OK,
+            "could not seed offline library");
+
+        auto config = options();
+        config.services = MC_SERVICE_INDEXER;
+        Context context(config);
+        auto local = Library::OpenLocal(context, path, LibraryAccess::ReadWriteExisting);
+        const auto scan = [&] {
+            mc_result outcome = MC_ERROR_INTERNAL;
+            const auto request =
+                local.ScheduleScan(context, MC_INDEXER_SCAN_ALL, [&](mc_result result, std::string_view) {
+                    outcome = result;
+                });
+            require(context.Wait(request) == MC_OK && outcome == MC_OK, "offline library scan failed");
+            int retained = -1;
+            require(sqlite3_exec(
+                        db,
+                        "SELECT count(*) FROM tracks WHERE rating=5 AND play_count=15 "
+                        "HAVING NOT EXISTS (SELECT 1 FROM pending_migration_scan)",
+                        [](void* data, int, char** values, char**) {
+                            *static_cast<int*>(data) = values[0][0] - '0';
+                            return 0;
+                        },
+                        &retained, nullptr) == SQLITE_OK &&
+                    retained >= 0,
+                "migration scan did not finish");
+            return retained == 1;
+        };
+
+        /* the editor opens a library before saving its cleanup preference.
+        wait for the migration and a full scan while it is still unsaved. */
+        require(scan(), "an unsaved library lost its offline track");
+        int32_t tab = MC_DEFAULT_LOCAL_LIBRARY_ID;
+        mc_library_settings settings {};
+        settings.tabs = &tab;
+        settings.tab_count = 1;
+        settings.default_local = MC_LOCAL_LIBRARY_OPTIONS_DEFAULT;
+        require(mc_library_settings_read(
+                    [](void* data, const mc_library_settings* saved) {
+                        static_cast<mc_library_settings*>(data)->revision = saved->revision;
+                    },
+                    &settings) == MC_OK,
+            "could not read library settings");
+        mc_saved_local_library entries[] {
+            {
+                .id = 1,
+                .name = "Offline",
+                .directory = path.c_str(),
+                .options = {},
+            },
+            {
+                .id = 2,
+                .name = "Duplicate",
+                .options = MC_LOCAL_LIBRARY_OPTIONS_DEFAULT,
+            },
+        };
+        settings.locals = entries;
+        settings.local_count = 1;
+        require(mc_library_settings_save(&settings) == MC_OK && scan(), "disabled cleanup deleted an offline track");
+#ifndef _WIN32
+        const auto alias = root / "redirect";
+        const auto link = utf8(alias);
+        fs::create_directory_symlink(directory, alias);
+        entries[0].directory = link.c_str();
+        require(mc_library_settings_save(&settings) == MC_OK, "could not save library alias");
+        fs::remove(alias);
+        fs::create_directory_symlink(root / "indexed", alias);
+        require(scan(), "redirecting the saved path enabled cleanup on the original database");
+        entries[0].directory = path.c_str();
+        entries[0].options.remove_missing_files = true;
+        entries[1].directory = link.c_str();
+        fs::remove(alias);
+        fs::create_directory_symlink(directory, alias);
+        settings.local_count = 2;
+        require(mc_library_settings_save(&settings) == MC_OK && scan(), "ambiguous aliases enabled cleanup");
+#endif
+        settings.local_count = 0;
+        require(mc_library_settings_save(&settings) == MC_OK && scan(), "forgetting a library enabled cleanup");
+        settings.local_count = 1;
+        entries[0].options.remove_missing_files = true;
+        require(mc_library_settings_save(&settings) == MC_OK && !scan(), "saved cleanup preference was ignored");
+        require(sqlite3_close(db) == SQLITE_OK, "could not close offline database");
+    }
+
     void indexedLibraries(const fs::path& root, const char* first) {
         const auto path = root / "indexed";
         const auto clone = root / "duplicate";
@@ -634,6 +786,16 @@ namespace {
             "reapplying paths failed");
         verifyScans(1);
         context.SetLibrary(extra);
+        /* simulate an external edit. the test links its own SQLite copy,
+        so keep the live writer's WAL and shared memory in place on close. */
+        require(sqlite3_open(utf8(path / "musik.db").c_str(), &db) == SQLITE_OK &&
+                sqlite3_db_config(db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, nullptr) == SQLITE_OK &&
+                sqlite3_exec(db, "UPDATE paths SET path='external/'", nullptr, nullptr, nullptr) == SQLITE_OK &&
+                sqlite3_close(db) == SQLITE_OK,
+            "could not simulate a concurrent path edit");
+        require(alias.SetIndexerPaths(context, paths) == MC_ERROR_STALE_SNAPSHOT &&
+                extra.IndexerPaths(context) == std::vector<std::string> { "external/" },
+            "a cached no-op concealed a concurrent path edit");
         require(alias.SetIndexerPaths(context, {}) == MC_OK && extra.IndexerPaths(context).empty() &&
                 primary.IndexerPaths(context) == paths,
             "removing paths crossed library boundaries");
@@ -646,6 +808,8 @@ namespace {
                 extra.GetStatus().state == MC_LIBRARY_DISCONNECTED &&
                 reader.GetStatus().state == MC_LIBRARY_DISCONNECTED,
             "shutdown left a local view active");
+        require(context.GetLibraryStatus().state == MC_LIBRARY_DISCONNECTED,
+            "shutdown left the selected local library connected");
         const auto stopped = root / "stopped";
         require(mc_library_open_local(context.Get(), utf8(stopped).c_str(), MC_LIBRARY_READ_WRITE, &rejected) ==
                     MC_ERROR_BUSY &&
@@ -716,6 +880,7 @@ int main(int argc, char** argv) {
         playbackAcrossTabs(argv[2]);
         mixedSession(argv[2]);
         indexedLibraries(root, argv[1]);
+        offlineLibrary(root);
         sharedWriter(root);
         rejectDatabase(root / "future",
             "PRAGMA journal_mode=WAL; CREATE TABLE version(version INTEGER); INSERT INTO version VALUES(999);"
@@ -729,6 +894,8 @@ int main(int argc, char** argv) {
             "SELECT 1 FROM version, albums WHERE version=2 AND artist='original'");
         retainedWriter(argv[1], argv[2]);
 #ifndef _WIN32
+        replacedDatabase(root);
+        unavailableWriter(root);
         redirectedWriter(root, argv[1], argv[2]);
 #endif
         return 0;

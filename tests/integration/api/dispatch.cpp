@@ -272,16 +272,33 @@ namespace {
         if (readOnWorker(state, [&] { return block_work(state); }, first) != MC_OK || !wait_for_work(state)) return false;
 
         /* Fill the queue without dispatching so each accepted request retains its slot. */
+        constexpr unsigned capacity = 512;
         unsigned accepted = 1;
         mc_request_id second = 0;
-        for (; accepted < 256; ++accepted) {
+        for (; accepted <= capacity; ++accepted) {
             mc_request_id id = first;
             const auto result = readOnWorker(state, [] { return MC_OK; }, id);
             if (result == MC_ERROR_QUEUE_FULL && !id) break;
             if (result != MC_OK || !id) return false;
             if (accepted == 1) second = id;
         }
-        if (accepted == 256 || !second) return false;
+        if (accepted != capacity || !second) {
+            std::fprintf(stderr, "expected %u requests, accepted %u\n", capacity, accepted);
+            {
+                std::lock_guard lock(state.mutex);
+                state.release_work = true;
+                state.changed.notify_all();
+            }
+            return false;
+        }
+
+        /* a worker rejection also consumes a request ID. check actual results. */
+        unsigned completed = 0;
+        state.after_completion = [&] {
+            if (state.result == MC_OK) {
+                ++completed;
+            }
+        };
 
         /* Two terminal results should post one wakeup until dispatch rearms it. */
         if (mc_request_cancel(state.context, first) != MC_OK ||
@@ -293,6 +310,16 @@ namespace {
             state.changed.notify_all();
         }
 
+        while (state.completions < accepted) {
+            if (mc_context_wait_and_dispatch(state.context) != MC_OK) {
+                return false;
+            }
+        }
+        state.after_completion = nullptr;
+        if (completed != capacity - 2) {
+            std::fprintf(stderr, "expected %u successful requests, got %u\n", capacity - 2, completed);
+            return false;
+        }
         return mc_context_shutdown(state.context) == MC_OK &&
             state.completions == accepted &&
             mc_context_dispatch(state.context) == MC_OK && state.completions == accepted;

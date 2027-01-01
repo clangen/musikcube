@@ -253,8 +253,9 @@ mc_result MC_CALL mc_context_read_library_status(const mc_context* context, mc_l
             library = context->libraryState.library;
             status = context->libraryState.status;
         }
-        /* request-only contexts have no observer for remote connection changes. */
-        if (library && !(context->services & MC_SERVICE_LIBRARY)) {
+        /* only a running managed context observes remote connection changes. */
+        const bool observing = (context->services & MC_SERVICE_LIBRARY) && !context->mainDispatcher->IsStopping();
+        if (library && !observing) {
             status = libraryStatus(library);
         }
         readStatus(status, library, read, userData);

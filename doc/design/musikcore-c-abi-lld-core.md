@@ -441,7 +441,9 @@ service. Plugins use the C provider ABI and are built with the same release.
 - [ ] **LOCAL-LIBRARIES** Verify context-owned writers, independent filters,
   per-library paths, events and request completions across selection and
   shutdown in `musikcore.integration.api.isolated_contexts`. This test also
-  checks that handle and selection status reflect saved paths. Verify busy
+  checks status after shutdown, competing path edits and replacement of an
+  open database. `musikcore.abi.dispatch` checks the shared 512-request limit,
+  cancellation and worker delivery. Verify busy
   writer opens in `musikcore.integration.runtime.database_failure` and failed
   controller startup in `musikcore.integration.api.controller_selection`. Check migration
   retries in `musikcore.integration.runtime.migration_scan` and verify
@@ -455,6 +457,9 @@ service. Plugins use the C provider ABI and are built with the same release.
   arm64. The additive `MC_LIBRARY_READ_WRITE_EXISTING` mode keeps the same
   enum width, existing values and function signatures. The isolated contexts
   test verifies edits, missing directories, missing files and empty databases.
+  It also checks that shutdown disconnects the selected library. Unix checks
+  that an inaccessible directory leaves unrelated writers usable and that
+  neither a path edit nor a scan can follow a replacement database.
   The Rust `runtime` and `safe_api` tests passed on macOS arm64 with explicit
   context ownership, existing-only opens and per-library scan completions.
   Linux and Windows acceptance remains open.
@@ -463,7 +468,7 @@ service. Plugins use the C provider ABI and are built with the same release.
   `mc_remote_library_settings_*` calls with `mc_library_settings_read()` and
   `mc_library_settings_save()`. The new file starts with the default local
   tab and leaves `remote-libraries.json` untouched. Verify mixed tabs, hidden
-  entries, stale edits, invalid snapshots and removal without deleting files
+  entries, partial remote options, stale edits, invalid snapshots and removal without deleting files
   in `musikcore.integration.api.library_settings`. Verify the reserved store in
   `musikcore.integration.api.managed_runtime` and the public surface in
   `musikcore.abi.inventory`, `musikcore.abi.exports` and `musikcore.abi.layout`.
@@ -476,7 +481,9 @@ service. Plugins use the C provider ABI and are built with the same release.
   in `mc_saved_local_library` and `mc_library_settings`. The library settings
   test checks defaults, invalid values and round trips. The two client tests
   check startup scanning after relaunch. The TUI also checks retention of
-  missing tracks. `musikcubed.integration.lifecycle` checks default library
+  missing tracks. `musikcore.integration.api.isolated_contexts` checks cleanup
+  during import, after removal, and with a saved preference. Unix also checks
+  redirected and duplicate aliases. `musikcubed.integration.lifecycle` checks default library
   startup and manual scans. The egui `--verify-ui` scenario covers mixed
   library IDs, tab changes, independent paths, saved preferences and
   reopening an existing database. WinAPI and Linux and Windows verification

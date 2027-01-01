@@ -9,7 +9,7 @@ namespace musik { namespace core { namespace runtime {
     /* worker callbacks retain their request. a plugin drains its callbacks
     before destroying the owner they borrow. */
     struct DispatchTask {
-        enum class Kind { Post, Command, Notification };
+        enum class Kind { Post, Request, Command, Notification };
 
         std::function<void()> callback;
         const DispatchOwner* owner = nullptr;

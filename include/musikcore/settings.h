@@ -137,7 +137,10 @@ typedef struct mc_saved_remote_library {
 /** Scan preferences for one local library. Both options default to true. */
 typedef struct mc_local_library_options {
     bool scan_on_startup; /**< Ask the host to scan this library when it opens at startup. */
-    bool remove_missing_files; /**< Remove tracks whose files are missing during a full scan. */
+    /** Remove missing tracks during a full scan. Cleanup requires exactly one
+     * matching database among the default and saved local libraries. Unsaved
+     * libraries keep missing tracks. Explicit path removals still apply. */
+    bool remove_missing_files;
 } mc_local_library_options;
 
 /** Initial scan preferences for a new local library. */

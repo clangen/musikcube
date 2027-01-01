@@ -175,7 +175,7 @@ namespace musik { namespace core {
             db::Connection dbConnection;
             std::string libraryPath;
             std::vector<std::pair<int32_t, std::string>> sourceDescriptions;
-            std::string dbFilename;
+            const library::LocalLibraryService& library;
             std::atomic<bool>& hasPaths;
             std::atomic<State> state;
             std::atomic<bool> cancelRequested { false };

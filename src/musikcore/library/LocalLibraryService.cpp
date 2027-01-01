@@ -93,19 +93,48 @@ class LocalLibraryService::QueryCompletedMessage: public Message {
         Callback callback;
 };
 
+/* resolving an old path can block on an unrelated offline volume. identify
+only the candidate and keep filesystem calls outside the reservation lock. */
+using DatabaseIdentity = std::pair<uint64_t, uint64_t>;
+
+static DatabaseIdentity databaseIdentity(const fs::path& file) {
+#ifdef _WIN32
+    const auto handle = CreateFileW(file.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        throw fs::filesystem_error(
+            "Could not open library for identification", file, std::error_code(GetLastError(), std::system_category()));
+    }
+    BY_HANDLE_FILE_INFORMATION info {};
+    const bool identified = GetFileInformationByHandle(handle, &info);
+    const auto error = GetLastError();
+    const auto closed = CloseHandle(handle);
+    musik::contract::Assert(closed, "could not close library identification handle");
+    if (!identified) {
+        throw fs::filesystem_error("Could not identify library", file, std::error_code(error, std::system_category()));
+    }
+    return { info.dwVolumeSerialNumber, (uint64_t { info.nFileIndexHigh } << 32) | info.nFileIndexLow };
+#else
+    struct stat info {};
+    if (::stat(file.c_str(), &info) != 0) {
+        throw fs::filesystem_error("Could not identify library", file, std::error_code(errno, std::generic_category()));
+    }
+    return { static_cast<uint64_t>(info.st_dev), static_cast<uint64_t>(info.st_ino) };
+#endif
+}
+
 /* only the file reservation is process-wide. keep it until the database
 closes, including when an open fails halfway through a migration. */
 class LocalLibraryService::Writer {
 public:
-    explicit Writer(const fs::path& file) {
+    explicit Writer(DatabaseIdentity file) {
         std::lock_guard lock(mutex);
-        for (const auto& path : files) {
-            if (fs::equivalent(path, file)) {
-                throw std::system_error(
-                    std::make_error_code(std::errc::device_or_resource_busy), "Library already open for writing");
-            }
+        const auto [position, inserted] = files.insert(file);
+        if (!inserted) {
+            throw std::system_error(
+                std::make_error_code(std::errc::device_or_resource_busy), "Library already open for writing");
         }
-        this->entry = files.insert(file).first;
+        this->entry = position;
     }
 
     Writer(const Writer&) = delete;
@@ -117,9 +146,11 @@ public:
 
     Writer& operator=(const Writer&) = delete;
 
+    bool Matches(DatabaseIdentity file) const { return *this->entry == file; }
+
 private:
     inline static std::mutex mutex;
-    inline static std::set<fs::path> files;
+    inline static std::set<DatabaseIdentity> files;
     decltype(files)::iterator entry;
 };
 
@@ -142,9 +173,10 @@ LocalLibraryService::Shared LocalLibraryService::Open(
 {
     const auto file = databaseFile(fs::absolute(sdk::fs::pathFromUtf8(directory)), access);
     if (fs::exists(file)) {
-        for (const auto& writer : writers) {
-            if (fs::equivalent(sdk::fs::pathFromUtf8(writer->filename), file)) {
-                return writer;
+        const auto identity = databaseIdentity(file);
+        for (const auto& local : writers) {
+            if (local->writer->Matches(identity)) {
+                return local;
             }
         }
     }
@@ -191,7 +223,7 @@ LocalLibraryService::LocalLibraryService(
             std::make_error_code(this->db.IsBusy() ? std::errc::device_or_resource_busy : std::errc::io_error));
     }
     /* a new file has an identity only after SQLite creates it. */
-    this->writer = std::make_unique<Writer>(sdk::fs::pathFromUtf8(this->filename));
+    this->writer = std::make_unique<Writer>(databaseIdentity(sdk::fs::pathFromUtf8(this->filename)));
 }
 
 void LocalLibraryService::Start(bool enableIndexer) {
@@ -277,8 +309,39 @@ std::string LocalLibraryService::GetLibraryDirectory() {
     return pathToUtf8(musik::core::sdk::fs::pathFromUtf8(this->filename).parent_path() / "");
 }
 
-std::string LocalLibraryService::GetDatabaseFilename() {
-    return this->filename;
+bool LocalLibraryService::OwnsDatabase(const fs::path& directory) const {
+    const auto file = directory / "musik.db";
+    return fs::exists(file) && this->writer->Matches(databaseIdentity(file));
+}
+
+mc_result LocalLibraryService::OpenIndexerDatabase(db::Connection& connection, unsigned options) const {
+    const auto fail = [&](mc_result result) {
+        const auto closed = connection.Close();
+        musik::contract::Assert(closed == db::Okay, "could not close the indexer database after a failed open");
+        return result;
+    };
+    try {
+        /* a volume can disappear and another one can mount at its old path.
+        check before touching SQLite, then rule out a rename during open. */
+        const auto file = sdk::fs::pathFromUtf8(this->filename);
+        if (!this->writer->Matches(databaseIdentity(file))) {
+            return MC_ERROR_IO;
+        }
+        if (connection.Open(this->filename, options | db::Connection::NoCreate) != db::Okay) {
+            return fail(connection.IsBusy() ? MC_ERROR_BUSY : MC_ERROR_IO);
+        }
+        int moved = 0;
+        const auto status = sqlite3_file_control(connection.NativeHandle(), "main", SQLITE_FCNTL_HAS_MOVED, &moved);
+        if (moved || (status != SQLITE_OK && status != SQLITE_NOTFOUND) ||
+            !this->writer->Matches(databaseIdentity(file)))
+        {
+            return fail(MC_ERROR_IO);
+        }
+        return MC_OK;
+    }
+    catch (const fs::filesystem_error&) {
+        return fail(MC_ERROR_IO);
+    }
 }
 
 bool LocalLibraryService::Enqueue(QueryPtr query, Callback callback) {

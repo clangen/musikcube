@@ -82,7 +82,9 @@ not guarantee matching layouts.
   `mc_library_settings`. Initialize `mc_saved_local_library.options` and
   `mc_library_settings.default_local` with `MC_LOCAL_LIBRARY_OPTIONS_DEFAULT`
   for new libraries. Preserve both fields when editing a snapshot. Startup
-  scanning and missing-file cleanup default to enabled. The old global
+  scanning and missing-file cleanup default to enabled. To enable missing-file
+  cleanup for an additional database, save exactly one entry for it. Unsaved
+  databases retain offline tracks, including during migration. The old global
   `SyncOnStartup` and `RemoveMissingFiles` values are not imported.
 - Replace context-only `mc_indexer_*` functions with `mc_library_indexer_*`
   calls that take the owning context and writable library first. Enable

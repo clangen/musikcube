@@ -129,6 +129,17 @@ namespace {
 
         require(!fs::exists(dataDirectory / "settings.json"), "rejected edit wrote application preferences");
         settings.selected = locals[0].id;
+        options.struct_size = offsetof(mc_remote_session_options, http_tls_allow_untrusted_certificate) - 1;
+        require(rejected(), "accepted a truncated required field");
+        ++options.struct_size;
+        options.max_pending_queries = 1;
+        require(mc_library_settings_save(&settings) == MC_OK, "rejected the required remote options prefix");
+        options.struct_size = offsetof(mc_remote_session_options, max_pending_queries) + sizeof(options.max_pending_queries) - 1;
+        require(mc_library_settings_save(&settings) == MC_OK, "read a partial remote option");
+        ++options.struct_size;
+        require(mc_library_settings_save(&settings) == MC_ERROR_INVALID_ARGUMENT, "ignored a complete queue limit");
+        options.max_pending_queries = 0;
+        options.struct_size = sizeof(options);
         require(mc_library_settings_save(&settings) == MC_OK && settings.revision != revision && fs::exists(file) &&
                 !fs::exists(dataDirectory / "live"),
             "saving tabs failed or created a library");

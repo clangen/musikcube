@@ -106,7 +106,9 @@ namespace musik { namespace core { namespace library {
         runtime::Dispatcher& Dispatcher() { return this->dispatcher; }
         db::Connection& GetConnection() { return this->db; }
         std::string GetLibraryDirectory();
-        std::string GetDatabaseFilename();
+        const std::string& GetDatabaseFilename() const { return this->filename; }
+        mc_result OpenIndexerDatabase(db::Connection& connection, unsigned options = 0) const;
+        bool ShouldRemoveMissingFiles() const;
         const std::shared_ptr<const query::SqliteTrackReader>& Reader() const { return this->reader; }
         const std::string& Uuid() const { return this->uuid; }
         static std::string CreateDatabase(db::Connection& db, std::span<const Shared> writers = {},
@@ -124,6 +126,7 @@ namespace musik { namespace core { namespace library {
             std::string name, std::string filename, DispatcherPtr owner, Scope scope, mc_library_access access);
 
         void Start(bool enableIndexer);
+        bool OwnsDatabase(const std::filesystem::path& directory) const;
 
         runtime::Dispatcher dispatcher { "library" };
 

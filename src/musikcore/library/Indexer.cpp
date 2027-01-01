@@ -46,7 +46,6 @@
 #include <musikcore/library/query/MigrationScanQuery.h>
 #include <musikcore/library/query/IndexerPathsQuery.h>
 #include <musikcore/library/LocalLibraryConstants.h>
-#include <musikcore/library/LibrarySettings.h>
 #include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/db/Connection.h>
 #include <musikcore/db/Statement.h>
@@ -97,7 +96,7 @@ using namespace musik::core::library::query;
 
 Indexer::Indexer(library::LocalLibraryService& library, std::atomic<bool>& hasPaths)
 : libraryPath(library.GetLibraryDirectory())
-, dbFilename(library.GetDatabaseFilename())
+, library(library)
 , hasPaths(hasPaths)
 , state(StateStopped)
 , incrementalUrisScanned(0)
@@ -323,20 +322,34 @@ mc_result Indexer::RemovePath(const std::string& path) {
 }
 
 mc_result Indexer::SavePathsLocked(std::vector<std::string> updated) {
-    if (std::ranges::is_permutation(this->paths, updated)) {
-        return MC_OK;
-    }
-
     /* never wait for a scan's write transaction on the context thread. */
     db::Connection connection;
     const auto failure = [&] {
         return connection.IsBusy() ? MC_ERROR_BUSY : MC_ERROR_IO;
     };
-    if (connection.Open(this->dbFilename, db::Connection::NoWait) != db::Okay) {
-        return failure();
+    const auto opened = this->library.OpenIndexerDatabase(connection, db::Connection::NoWait);
+    if (opened != MC_OK) {
+        return opened;
     }
     try {
         db::ScopedTransaction transaction(connection);
+        /* another process can change the roots even when this edit looks like a no-op. */
+        IndexerPathsQuery current;
+        if (!current.Run(connection)) {
+            return failure();
+        }
+        std::vector<std::string> stored;
+        for (const auto& [id, path] : current.GetResult()) {
+            stored.push_back(path);
+        }
+        if (!std::ranges::is_permutation(this->paths, stored)) {
+            this->paths.swap(stored);
+            this->hasPaths = !this->paths.empty();
+            return MC_ERROR_STALE_SNAPSHOT;
+        }
+        if (std::ranges::is_permutation(this->paths, updated)) {
+            return MC_OK;
+        }
         SaveIndexerPathsQuery save(this->paths, updated);
         if (!save.Run(connection)) {
             return failure();
@@ -724,18 +737,17 @@ void Indexer::RunScans() {
         this->totalUrisScanned = 0;
         this->Publish(MC_INDEXER_STARTED);
 
-        if (this->dbConnection.Open(this->dbFilename.c_str(), 0) != db::Okay) {
+        const auto opened = this->library.OpenIndexerDatabase(this->dbConnection);
+        if (opened != MC_OK) {
             musik::debug::warning(TAG, "could not open library for indexing");
-            this->dbConnection.Close();
-            this->CompleteScan(context, MC_ERROR_IO);
+            this->CompleteScan(context, opened);
             continue;
         }
 
         mc_result result = MC_OK;
         const auto previousErrors = this->dbConnection.ErrorCount();
         try {
-            const bool removeMissingFiles = context.sourceId == AllSources &&
-                library::ShouldRemoveMissingFiles(this->dbFilename);
+            const bool removeMissingFiles = context.sourceId == AllSources && this->library.ShouldRemoveMissingFiles();
             std::filesystem::create_directories(sdk::fs::pathFromUtf8(this->libraryPath) / "thumbs");
             this->BeginBatch();
 

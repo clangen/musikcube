@@ -519,6 +519,10 @@ The installed-SDK test also compiles and runs both examples after relocation.
 
 ### Async requests and dispatch
 
+Each context currently admits up to 512 outstanding requests across its
+libraries. Admitted worker requests keep that slot through delivery. The
+separate limit on ordinary worker posts does not reject admitted requests.
+
 Accepted operations return a nonzero request ID and deliver one terminal
 callback with the supplied `user_data`. Rejected submissions return an error
 immediately and have no callback. Inputs are copied or retained before
@@ -867,7 +871,10 @@ the caller returns immediately and a later write applies that gain.
 Pass the opening context and library to `mc_library_indexer_*` operations.
 Each writable file has one indexer when `MC_SERVICE_INDEXER` is enabled.
 Adding, removing or replacing paths queues a scan only when the set changes.
-Views of the same file share paths and scan activity.
+Views of the same file share paths and scan activity. Path edits compare
+the cached roots with the database inside the write transaction. A competing
+change refreshes the cached roots and returns `MC_ERROR_STALE_SNAPSHOT`
+without writing. Read the paths again before applying another edit.
 
 A listener follows the library through selection changes. An optional request
 completion on `mc_library_indexer_schedule()` identifies one caller’s scan.
@@ -919,9 +926,13 @@ the database and music intact.
 
 Each named local library stores its preferences in `mc_saved_local_library.options`.
 Both fields in `MC_LOCAL_LIBRARY_OPTIONS_DEFAULT` are true. The host uses
-`scan_on_startup` to schedule scans. At the start of a full scan, the indexer
-looks up `remove_missing_files` by database file. If it cannot read the settings
-document, it keeps missing tracks. Explicit music path removals still take effect.
+`scan_on_startup` to schedule scans. At the start of a full scan,
+the indexer compares the default and saved database files with the file identity
+captured when the writer opened. It removes missing tracks only when exactly one
+entry matches and enables `remove_missing_files`. This protects offline tracks
+while an import is still unsaved, after an entry is removed, or if its symlink
+now points elsewhere. Unreadable settings also keep missing tracks. Explicit
+music path removals still take effect.
 
 Settings compare paths after lexical normalization, so switching tabs does
 not need to access the library volumes. The writer checks file identity when

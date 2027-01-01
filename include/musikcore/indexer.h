@@ -89,6 +89,7 @@ MC_API mc_result MC_CALL mc_library_indexer_read_paths(
 /**
  * Add a path and queue a scan if the path is new.
  * The caller owns the UTF-8 path until this call returns.
+ * @retval MC_ERROR_STALE_SNAPSHOT Another writer changed the paths. Read them again before editing.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_indexer_add_path(
@@ -97,6 +98,7 @@ MC_API mc_result MC_CALL mc_library_indexer_add_path(
 /**
  * Remove a path and queue a scan if the path was present.
  * The caller owns the UTF-8 path until this call returns.
+ * @retval MC_ERROR_STALE_SNAPSHOT Another writer changed the paths. Read them again before editing.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_indexer_remove_path(
@@ -106,6 +108,7 @@ MC_API mc_result MC_CALL mc_library_indexer_remove_path(
  * Replace this library’s indexer paths and schedule one scan if the set changes.
  * An empty list removes all paths.
  * The caller owns the array and UTF-8 strings until this call returns.
+ * @retval MC_ERROR_STALE_SNAPSHOT Another writer changed the paths. Read them again before editing.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_indexer_set_paths(

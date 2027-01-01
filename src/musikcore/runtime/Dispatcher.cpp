@@ -6,6 +6,8 @@
 
 namespace musik { namespace core { namespace runtime {
     namespace {
+        constexpr size_t maxPendingRequests = 512;
+
         /* each dispatcher gets a disjoint range so a request from another
         context cannot match a pending or already delivered request here. */
         constexpr unsigned requestSequenceBits = 40;
@@ -305,6 +307,8 @@ namespace musik { namespace core { namespace runtime {
             return worker.queue->PostTask({
                 .callback = std::move(run),
                 .job = request->stop.get_token(),
+                /* the originating dispatcher already reserved a request slot. */
+                .kind = DispatchTask::Kind::Request,
             });
         });
         if (status != MC_OK) {
@@ -338,7 +342,7 @@ namespace musik { namespace core { namespace runtime {
         if (request->owner.stop_requested()) {
             return MC_ERROR_CANCELLED;
         }
-        if (this->requests.size() >= 64 || (this->lastId & requestSequenceMask) == requestSequenceMask) {
+        if (this->requests.size() >= maxPendingRequests || (this->lastId & requestSequenceMask) == requestSequenceMask) {
             return MC_ERROR_QUEUE_FULL;
         }
         if (!this->lastId) {

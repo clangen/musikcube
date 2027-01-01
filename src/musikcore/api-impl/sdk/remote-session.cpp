@@ -1,7 +1,7 @@
 #include <musikcore/library.h>
 
 #include "../common/error.h"
-#include "../common/primitives.h"
+#include <musikcore/api-impl/sdk/remote-session-options.h>
 
 #include "context-internal.h"
 
@@ -138,77 +138,66 @@ struct mc_remote_session {
 
 using namespace musik::core::ffi;
 
-mc_result MC_CALL mc_remote_session_create(const mc_remote_session_options *options, mc_remote_session **out_session) {
-    if (!out_session || *out_session || !options || options->struct_size < offsetof(mc_remote_session_options, http_tls_allow_untrusted_certificate) ||
-        !valid_text(options->host, false) || !valid_text(options->password))
+mc_result MC_CALL mc_remote_session_create(const mc_remote_session_options *input, mc_remote_session **out_session) {
+    mc_remote_session_options options = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
+    if (!out_session || *out_session || !readRemoteSessionOptions(input, options) ||
+        !valid_text(options.host, false) || !valid_text(options.password))
     {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
     return exception_barrier(nullptr, [&]() -> mc_result {
         RemoteLibraryService::ConnectionOptions config;
-        config.host = options->host;
-        if (options->password) {
-            config.password = options->password;
+        config.host = options.host;
+        if (options.password) {
+            config.password = options.password;
         }
-        if (options->websocket_port) {
-            config.websocketPort = options->websocket_port;
+        if (options.websocket_port) {
+            config.websocketPort = options.websocket_port;
         }
-        if (options->http_port) {
-            config.httpPort = options->http_port;
+        if (options.http_port) {
+            config.httpPort = options.http_port;
         }
-        config.websocketTls = options->websocket_tls;
-        config.httpTls = options->http_tls;
-        if (options->struct_size >= offsetof(mc_remote_session_options, http_tls_allow_untrusted_certificate) + sizeof(options->http_tls_allow_untrusted_certificate)) {
-            config.httpTlsAllowUntrustedCertificate = options->http_tls_allow_untrusted_certificate != 0;
+        config.websocketTls = options.websocket_tls;
+        config.httpTls = options.http_tls;
+        config.httpTlsAllowUntrustedCertificate = options.http_tls_allow_untrusted_certificate != 0;
+        const auto mode = options.transcode_mode;
+        if (mode != MC_REMOTE_TRANSCODE_ORIGINAL && mode != MC_REMOTE_TRANSCODE_UNRECOGNIZED &&
+            mode != MC_REMOTE_TRANSCODE_ALWAYS)
+        {
+            return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (options->struct_size >= offsetof(mc_remote_session_options, transcode_mode) + sizeof(options->transcode_mode)) {
-            const auto mode = options->transcode_mode;
-            if (mode != MC_REMOTE_TRANSCODE_ORIGINAL && mode != MC_REMOTE_TRANSCODE_UNRECOGNIZED &&
-                mode != MC_REMOTE_TRANSCODE_ALWAYS)
-            {
+        const auto format = options.transcoder_format;
+        const auto bitrate = options.transcoder_bitrate_kbps;
+        if (bitrate > RemoteLibraryService::MaxTranscoderBitrateKbps) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
+        switch (format) {
+            case MC_REMOTE_TRANSCODER_MP3:
+                config.transcoderFormat = "mp3";
+                break;
+            case MC_REMOTE_TRANSCODER_OPUS:
+                config.transcoderFormat = "opus";
+                break;
+            case MC_REMOTE_TRANSCODER_OGG:
+                config.transcoderFormat = "ogg";
+                break;
+            case MC_REMOTE_TRANSCODER_FLAC:
+                config.transcoderFormat = "flac";
+                break;
+            case MC_REMOTE_TRANSCODER_AAC:
+                config.transcoderFormat = "aac";
+                break;
+            default:
                 return MC_ERROR_INVALID_ARGUMENT;
-            }
-            const auto format = options->struct_size >=
-                    offsetof(mc_remote_session_options, transcoder_format) + sizeof(options->transcoder_format)
-                ? options->transcoder_format
-                : MC_REMOTE_TRANSCODER_MP3;
-            const auto bitrate = options->struct_size >=
-                    offsetof(mc_remote_session_options, transcoder_bitrate_kbps) + sizeof(options->transcoder_bitrate_kbps)
-                ? options->transcoder_bitrate_kbps
-                : 0;
-            if (bitrate > RemoteLibraryService::MaxTranscoderBitrateKbps) {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            switch (format) {
-                case MC_REMOTE_TRANSCODER_MP3:
-                    config.transcoderFormat = "mp3";
-                    break;
-                case MC_REMOTE_TRANSCODER_OPUS:
-                    config.transcoderFormat = "opus";
-                    break;
-                case MC_REMOTE_TRANSCODER_OGG:
-                    config.transcoderFormat = "ogg";
-                    break;
-                case MC_REMOTE_TRANSCODER_FLAC:
-                    config.transcoderFormat = "flac";
-                    break;
-                case MC_REMOTE_TRANSCODER_AAC:
-                    config.transcoderFormat = "aac";
-                    break;
-                default:
-                    return MC_ERROR_INVALID_ARGUMENT;
-            }
-            if (mode != MC_REMOTE_TRANSCODE_ORIGINAL) {
-                config.transcodeUnrecognizedOnly = mode == MC_REMOTE_TRANSCODE_UNRECOGNIZED;
-                config.transcoderBitrate = bitrate ? static_cast<int>(bitrate) : 128;
-            }
         }
-        const auto maxPendingQueries = options->struct_size >=
-            offsetof(mc_remote_session_options, max_pending_queries) + sizeof(options->max_pending_queries) &&
-            options->max_pending_queries
-                ? options->max_pending_queries
-                : RemoteLibraryService::DefaultMaxPendingQueries;
+        if (mode != MC_REMOTE_TRANSCODE_ORIGINAL) {
+            config.transcodeUnrecognizedOnly = mode == MC_REMOTE_TRANSCODE_UNRECOGNIZED;
+            config.transcoderBitrate = bitrate ? static_cast<int>(bitrate) : 128;
+        }
+        const auto maxPendingQueries = options.max_pending_queries
+            ? options.max_pending_queries
+            : RemoteLibraryService::DefaultMaxPendingQueries;
         *out_session = new mc_remote_session(std::move(config), maxPendingQueries);
         return MC_OK;
     });
