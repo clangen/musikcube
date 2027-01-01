@@ -84,7 +84,7 @@ async function check() {
     assert.match((await run('--running')).stdout, /is running with pid/);
 
     /* Drain the startup scan before requesting and observing a second scan. */
-    await waitFor(winner.child, winner.child.stderr, 'Indexer: done!');
+    await waitFor(winner.child, winner.child.stderr, 'daemon: startup scan finished');
     const status = (await run('--status')).stdout;
     const lines = status.split('\n').map(line => line.trim());
     for (const field of [
@@ -136,7 +136,7 @@ async function check() {
       await assert.rejects(run('--command=volume', invalid), { code: 1 });
     }
     assert((await run('--status')).stdout.includes('volume: 37%'));
-    const rescanned = waitFor(winner.child, winner.child.stderr, 'Indexer: done!');
+    const rescanned = waitFor(winner.child, winner.child.stderr, 'daemon: manual scan finished');
     assert(winner.child.kill('SIGUSR1'));
     await rescanned;
 
@@ -164,9 +164,17 @@ async function check() {
     assert(!existsSync(lockfile));
     /* the timer must start the indexer even when startup scanning is disabled. */
     writeFileSync(
+      join(root, 'musikcube', 'libraries.json'),
+      JSON.stringify({
+        default_local: { scan_on_startup: false },
+        servers: [],
+        tabs: [0],
+        selected: 0,
+      }),
+    );
+    writeFileSync(
       join(root, 'musikcube', 'settings.json'),
       JSON.stringify({
-        SyncOnStartup: false,
         DaemonRescanIntervalSeconds: 1,
       }),
     );

@@ -39,6 +39,7 @@
 #include <cursespp/SimpleScrollAdapter.h>
 #include <app/util/LibraryConnections.h>
 #include <functional>
+#include <optional>
 
 namespace musik { namespace cube {
     class LocalLibrarySettingsLayout : public cursespp::OverlayBase, public sigslot::has_slots<> {
@@ -56,13 +57,16 @@ namespace musik { namespace cube {
 
         void OnSelectorActivated(cursespp::TextLabel*);
         void Select(LibraryId id);
-        void Edit(bool adding);
-        bool ApplyEdit(bool adding, std::string name, bool visible);
+        void Edit(std::optional<SavedLocalLibrary> addition = {});
+        bool ApplyEdit(std::optional<SavedLocalLibrary>& addition, std::string name, bool visible);
         void Remove();
         void Save();
         void Apply();
+        void OnScanOptionsChanged(cursespp::Checkbox*, bool);
         void OnDotfilesChanged(cursespp::Checkbox*, bool checked);
         void OnDirectoryActivated(cursespp::ListWindow*, size_t index);
+        std::string SelectedDirectory() const;
+        void OpenSelectedDirectory();
         void AddSelectedDirectory();
         void RemoveSelectedDirectory();
         void RefreshPaths();
@@ -75,7 +79,7 @@ namespace musik { namespace cube {
         bool daemon;
         BeforeLibraryChange beforeLibraryChange;
         std::shared_ptr<cursespp::TextLabel> selector;
-        std::shared_ptr<cursespp::ShortcutsWindow> actions;
+        std::shared_ptr<cursespp::ShortcutsWindow> choose, actions;
         std::shared_ptr<DirectoryAdapter> browseAdapter;
         std::shared_ptr<cursespp::SimpleScrollAdapter> pathsAdapter;
         std::shared_ptr<cursespp::ListWindow> browseList, pathsList;

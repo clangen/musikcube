@@ -2,7 +2,6 @@
 #include "AsyncCallbackScope.h"
 #include "Locale.h"
 #include <shared/LocalDaemon.h>
-#include <shared/SettingKeys.h>
 #include <musikcore/library/remote-session.hpp>
 #include <musikcore/log.hpp>
 #include <musikcore/playback.hpp>
@@ -10,7 +9,6 @@
 #include <utility>
 
 namespace api = musik::core::api;
-namespace setting = musik::appprefs::keys;
 using namespace musik::cube;
 
 struct LibraryConnections::Connection {
@@ -61,12 +59,11 @@ mc_result LibraryConnections::Restore() {
         auto& primary = this->OpenLocal(DefaultLocalLibrary);
         *this->settings = LibrarySettings::Read();
         const bool useDaemon = daemon::Enabled(prefs);
-        const bool scan = prefs.GetBool(setting::SyncOnStartup, true);
         if (useDaemon) {
             this->settings->SetOpen(DefaultLocalLibrary, true);
         }
         this->active = useDaemon ? DefaultLocalLibrary : this->settings->selected;
-        if (scan && !useDaemon && this->TabVisible(DefaultLocalLibrary)) {
+        if (!useDaemon && this->TabVisible(DefaultLocalLibrary) && this->settings->defaultLocal.scan_on_startup) {
             primary.view.ScheduleScan(this->context, MC_INDEXER_SCAN_ALL);
         }
         for (const auto& local : this->Locals()) {
@@ -75,7 +72,7 @@ mc_result LibraryConnections::Restore() {
             }
             try {
                 auto& opened = this->OpenLocal(local.id);
-                if (scan) {
+                if (local.options.scan_on_startup) {
                     opened.view.ScheduleScan(this->context, MC_INDEXER_SCAN_ALL);
                 }
             }
@@ -152,7 +149,7 @@ LibraryConnections::Local& LibraryConnections::OpenLocal(LibraryId id) {
         throw api::Error(MC_ERROR_NOT_FOUND);
     }
     auto view = local
-        ? api::Library::OpenLocal(this->context, local->directory, api::LibraryAccess::ReadWrite)
+        ? local->Open(this->context)
         : this->context.GetDefaultLocalLibrary();
     return this->locals.emplace(id, this->WatchLocal(id, std::move(view))).first->second;
 }
@@ -166,11 +163,11 @@ mc_result LibraryConnections::SaveLocalLibraries(LibrarySettings& draft, const M
         /* open new databases before saving so a failed open leaves the editor usable. */
         std::map<LibraryId, Local> opened;
         for (const auto& local : draft.locals) {
-            const bool opening = draft.IsOpen(local.id) && !this->TabVisible(local.id);
+            const bool opening = !this->IsLocal(local.id) || (draft.IsOpen(local.id) && !this->TabVisible(local.id));
             if (this->locals.contains(local.id) || (!opening && !paths.contains(local.id))) {
                 continue;
             }
-            auto view = api::Library::OpenLocal(this->context, local.directory, api::LibraryAccess::ReadWrite);
+            auto view = local.Open(this->context);
             for (const auto& [id, other] : opened) {
                 if (view.SameLibrary(other.view)) {
                     return MC_ERROR_INVALID_ARGUMENT;

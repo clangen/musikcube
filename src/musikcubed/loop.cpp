@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <unistd.h>
 #include <ev++.h>
+#include <shared/LibrarySettings.h>
 #include <shared/SettingKeys.h>
 #include <musikcore/musikcore.hpp>
 
@@ -95,6 +96,15 @@ public:
 
     int Run(api::Context& context, int intervalSeconds, const std::function<void()>& ready) {
         this->context = &context;
+        try {
+            if (musik::cube::LibrarySettings::Read().defaultLocal.scan_on_startup) {
+                this->ScheduleScan("startup");
+            }
+        }
+        catch (const api::Error& error) {
+            api::WriteLog(MC_LOG_WARNING, "daemon", std::string("skipping startup scan: ") + error.what());
+        }
+
         ipc::Listener ipcRequests(this->loop, [this](std::string_view request) {
             return this->HandleIpcCommand(request);
         });
@@ -120,7 +130,7 @@ private:
 
     void Quit(ev::sig&, int) { this->loop.break_loop(ev::ALL); }
 
-    void Rescan(ev::sig&, int) { this->ScheduleScan("received SIGUSR1, rescanning the library"); }
+    void Rescan(ev::sig&, int) { this->ScheduleScan("manual"); }
 
     void PeriodicRescan(ev::timer&, int) {
         const auto state = this->context->GetDefaultLocalLibrary().IndexerState(*this->context);
@@ -128,16 +138,24 @@ private:
             api::WriteLog(MC_LOG_INFO, "daemon", "indexer busy, skipping periodic scan");
             return;
         }
-        this->ScheduleScan("starting periodic scan");
+        this->ScheduleScan("periodic");
     }
 
-    void ScheduleScan(const char* message) {
-        const auto status = this->context->GetDefaultLocalLibrary().ScheduleScan(*this->context, MC_INDEXER_SCAN_ALL);
-        if (status == MC_OK) {
-            api::WriteLog(MC_LOG_INFO, "daemon", message);
+    void ScheduleScan(const std::string& reason) {
+        try {
+            this->context->GetDefaultLocalLibrary().ScheduleScan(*this->context, MC_INDEXER_SCAN_ALL,
+                [reason](mc_result result, std::string_view detail) {
+                    if (result == MC_OK) {
+                        api::WriteLog(MC_LOG_INFO, "daemon", reason + " scan finished");
+                    }
+                    else if (result != MC_ERROR_CANCELLED) {
+                        api::WriteLog(MC_LOG_ERROR, "daemon", reason + " scan failed: " + std::string(detail));
+                    }
+                });
+            api::WriteLog(MC_LOG_INFO, "daemon", "starting " + reason + " scan");
         }
-        else {
-            api::WriteLog(MC_LOG_ERROR, "daemon", "could not schedule a library rescan");
+        catch (const api::Error& error) {
+            api::WriteLog(MC_LOG_ERROR, "daemon", "could not schedule " + reason + " scan: " + error.what());
         }
     }
 
@@ -205,10 +223,6 @@ int runDaemonLoop(const std::string& lockPath, bool foreground, const std::funct
     api::Context context(options);
 
     const api::Settings prefs { MC_SETTINGS_APPLICATION };
-    if (prefs.GetBool(musik::appprefs::keys::SyncOnStartup, true)) {
-        context.GetDefaultLocalLibrary().ScheduleScan(context, MC_INDEXER_SCAN_ALL);
-    }
-
     const int intervalSeconds = prefs.GetInt(musik::appprefs::keys::DaemonRescanIntervalSeconds, 0);
     const int result = loop.Run(context, intervalSeconds, ready);
     return context.Close() == MC_OK ? result : EXIT_FAILURE;

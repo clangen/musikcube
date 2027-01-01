@@ -4061,6 +4061,21 @@ namespace {
             {
                 return failure(__LINE__);
             }
+#ifndef _WIN32
+            /* two different paths can still lead to the same open database. */
+            const auto alias = directory / "local-alias";
+            std::filesystem::create_directory_symlink(musik::core::sdk::fs::pathFromUtf8(studio.directory), alias);
+            auto invalid = draft;
+            auto duplicate = invalid.NewLocal("Alias");
+            duplicate.directory = musik::core::sdk::fs::pathToUtf8(alias);
+            invalid.locals.push_back(duplicate);
+            invalid.SetOpen(duplicate.id, true);
+            if (localTabs.SaveLocalLibraries(invalid, {}) != MC_ERROR_INVALID_ARGUMENT ||
+                LibrarySettings::Read().locals.size() != 1 || localTabs.Active() != studio.id)
+            {
+                return failure(__LINE__);
+            }
+#endif
             draft.SetOpen(studio.id, false);
             draft.locals.clear();
             if (localTabs.SaveLocalLibraries(draft, {}) != MC_OK || localTabs.Active() != DefaultLocalLibrary ||

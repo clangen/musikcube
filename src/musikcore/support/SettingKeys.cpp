@@ -44,8 +44,6 @@ namespace musik { namespace core { namespace prefs {
     const std::string components::Session = "session";
 
     const std::string keys::AutoSyncIntervalMillis = "AutoSyncIntervalMillis";
-    const std::string keys::RemoveMissingFiles = MC_SETTING_KEY_REMOVE_MISSING_FILES;
-    const std::string keys::SyncOnStartup = MC_SETTING_KEY_SYNC_ON_STARTUP;
     const std::string keys::ResumePlaybackOnStartup = MC_SETTING_KEY_RESUME_PLAYBACK_ON_STARTUP;
     const std::string keys::Volume = "Volume";
     const std::string keys::RepeatMode = "RepeatMode";

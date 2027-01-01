@@ -468,8 +468,16 @@ service. Plugins use the C provider ABI and are built with the same release.
   The C and shared C++ tests passed on macOS arm64 Release. The Rust
   `library_settings` integration test passed in isolation against the same
   library. Re-run it through Cargo after updating the context, library and
-  indexer bindings. Frontend migrations, including checks for open views
-  that alias one database, and Linux and Windows verification remain open.
+  indexer bindings. The TUI and AppKit use the shared list on macOS arm64.
+  `musikcube.integration.tui.libraries` checks aliases. `musikcube.ui.library-tabs`
+  and `appkit.library` verify reattaching a saved database in place and retaining
+  its contents. The experimental ABI now embeds `mc_local_library_options`
+  in `mc_saved_local_library` and `mc_library_settings`. The library settings
+  test checks defaults, invalid values and round trips. The two client tests
+  check startup scanning after relaunch. The TUI also checks retention of
+  missing tracks. `musikcubed.integration.lifecycle` checks default library
+  startup and manual scans. WinAPI, egui and Linux and Windows verification
+  remain open.
 
 - [x] **PUB-001** Add setting namespace, typed values, batch updates, and
   persistence contracts.

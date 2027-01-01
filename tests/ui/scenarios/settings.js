@@ -152,7 +152,9 @@ async function checkSettingsGroups(terminal, hasServer) {
 async function checkLocalLibrary(terminal) {
   const open = async () => {
     await terminal.click('> configure local libraries');
-    await terminal.expect('local library (default)');
+    await terminal.expect(['> local library (default)', 'c  choose library'], {
+      absent: ['[l]', '[c]'],
+    });
     await terminal.expect('music paths');
     await terminal.expect('M-s  save');
   };
@@ -181,6 +183,10 @@ async function checkLocalLibrary(terminal) {
 
   await open();
   await terminal.waitFor(() => layoutFits(140, false), 'local library frame and shortcuts');
+  await terminal.click('c  choose library');
+  const defaultRow = '│ local library (default)';
+  await terminal.expect(defaultRow);
+  await terminal.press('\r', '> local library (default)', { absent: defaultRow });
   const original = pathRow();
   const hasDaemon = terminal.screen.text().includes('local via daemon');
   /* the daemon checkbox leaves a single visible row in the browser. */
@@ -207,14 +213,16 @@ async function checkLocalLibrary(terminal) {
   );
   await terminal.click('Del  remove');
   await terminal.waitFor(() => pathRow() === '', 'staged path removal');
-  await terminal.click('sync metadata on startup');
-  await terminal.expect('[x] sync metadata on startup');
+  const sync = 'sync metadata on startup';
+  const checked = terminal.screen.text().includes('[x] ' + sync);
+  await terminal.click(sync);
+  await terminal.expect((checked ? '[ ] ' : '[x] ') + sync);
   terminal.send('\x1b');
   await close();
 
   await open();
   await terminal.waitFor(() => pathRow() === original, 'restored music path after cancel');
-  await terminal.expect('[ ] sync metadata on startup');
+  await terminal.expect((checked ? '[x] ' : '[ ] ') + sync);
   await terminal.click('show dotfiles');
   await terminal.expect('[x] show dotfiles');
   await terminal.click('M-s  save');

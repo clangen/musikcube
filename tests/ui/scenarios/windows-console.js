@@ -44,10 +44,18 @@ async function main() {
     );
     const profile = dirname(dirname(dirname(output.trimEnd().split(/\r?\n/).pop())));
     fs.writeFileSync(
+      join(profile, 'musikcube', 'libraries.json'),
+      JSON.stringify({
+        default_local: { scan_on_startup: false },
+        servers: [],
+        tabs: [0],
+        selected: 0,
+      }),
+    );
+    fs.writeFileSync(
       join(profile, 'musikcube', 'settings.json'),
       JSON.stringify({
         FirstRunSettingsDisplayed: true,
-        SyncOnStartup: false,
         AutoUpdateCheck: false,
       }),
     );

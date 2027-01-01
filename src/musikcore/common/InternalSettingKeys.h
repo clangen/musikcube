@@ -24,10 +24,8 @@
 #define MC_SETTING_KEY_REMOTE_LIBRARY_VIEWED "RemoteLibraryViewed"
 #define MC_SETTING_KEY_REMOTE_LIBRARY_WSS_PORT "RemoteLibraryWssPort"
 #define MC_SETTING_KEY_REMOTE_LIBRARY_WSS_TLS "RemoteLibraryWssTls"
-#define MC_SETTING_KEY_REMOVE_MISSING_FILES "RemoveMissingFiles"
 #define MC_SETTING_KEY_RESUME_PLAYBACK_ON_STARTUP "ResumePlaybackOnStartup"
 #define MC_SETTING_KEY_SAVE_SESSION_ON_EXIT "SaveSessionOnExit"
-#define MC_SETTING_KEY_SYNC_ON_STARTUP "SyncOnStartup"
 
 namespace musik { namespace core { namespace prefs {
     inline constexpr int DefaultCrossfadeDurationMs = 1500;

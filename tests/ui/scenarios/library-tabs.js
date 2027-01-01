@@ -13,6 +13,7 @@ const {
   RIGHT,
   HOME,
   END,
+  FIRST_ALBUM,
   FIRST_TRACK,
   SECOND_TRACK,
   focusFirstSearchTrack,
@@ -226,6 +227,13 @@ async function checkLocalTabs(terminal, restart, dataDir, unfocusedSelection) {
   );
   assert.deepEqual(terminal.screen.styles[y][x].slice(0, 2), unfocusedSelection);
 
+  const cleanup = 'remove missing files from library';
+  const startup = 'sync metadata on startup';
+  await terminal.expect('[x] ' + cleanup);
+  await terminal.click(cleanup);
+  await terminal.expect('[ ] ' + cleanup);
+  await terminal.expect('[x] ' + startup);
+
   /* a failed database open must leave the draft editable and keep the saved tabs intact. */
   const storage = join(dataDir, 'libraries');
   const settings = join(dataDir, 'libraries.json');
@@ -249,14 +257,25 @@ async function checkLocalTabs(terminal, restart, dataDir, unfocusedSelection) {
   );
   await terminal.press('\x12', 'scan for changes');
   await terminal.press('\r', SECOND_TRACK, { absent: 'scan for changes' });
+  /* a startup scan should find the third track without dropping the missing first one. */
+  const absent = join(dataDir, '..', 'absent.wav');
   terminal = await restart(() => {
+    fs.renameSync(join(root, '01.wav'), absent);
+    fs.copyFileSync(
+      join(dataDir, '..', 'media', 'Artist 001', 'Artist 001 - Album 01', '03.wav'),
+      join(root, '03.wav'),
+    );
+  });
+  await expectLibraryTab(terminal, 'Jazz');
+  await terminal.expect([FIRST_TRACK, SECOND_TRACK, FIRST_ALBUM + ' - Track 03']);
+  terminal = await restart(() => {
+    fs.renameSync(absent, join(root, '01.wav'));
     fs.renameSync(storage, storage + '.offline');
-    fs.renameSync(storage + '.blocked', storage);
   });
   await expectLibraryTab(terminal, 'Jazz');
   const offline = 'Could not open Jazz.';
   await terminal.expect([offline, 'F5  retry'], { absent: FILTERED_FIRST });
-  fs.renameSync(storage, storage + '.blocked');
+  assert(!fs.existsSync(storage), 'opening an offline tab must not create a replacement');
   fs.renameSync(storage + '.offline', storage);
   /* Ctrl+R on an offline tab must leave F5 available to retry the open. */
   terminal.send('\x12');
@@ -266,10 +285,11 @@ async function checkLocalTabs(terminal, restart, dataDir, unfocusedSelection) {
 
   await terminal.click('s  settings');
   await terminal.click('> configure local libraries');
-  await terminal.expect(['> Jazz', 'music paths']);
+  await terminal.expect(['> Jazz', 'music paths', '[x] ' + startup, '[ ] ' + cleanup]);
   await terminal.click('> Jazz');
   await terminal.expect('local library (default)');
   await terminal.press(UP + '\r', '> local library (default)', { absent: 'r  remove' });
+  await terminal.expect(['[ ] ' + startup, '[x] ' + cleanup]);
   await terminal.press('e', '[x] show tab');
   await terminal.press(' ', '[ ] show tab');
   await terminal.press('\x1bs', ['> local library (default)', 'M-s  save'], { absent: 'show tab' });
@@ -291,6 +311,32 @@ async function checkLocalTabs(terminal, restart, dataDir, unfocusedSelection) {
   await terminal.press('\x1bs', '> configure local libraries', { absent: 'M-s  save' });
   await terminal.press('a', FILTERED_FIRST, { absent: FIRST_TRACK });
   assert(fs.existsSync(join(root, '01.wav')));
+
+  /* move the forgotten library only after the context has released its writer. */
+  const archive = join(dataDir, '..', 'Archive');
+  terminal = await restart(() => {
+    fs.renameSync(join(storage, fs.readdirSync(storage)[0]), archive);
+  });
+  await terminal.expect(FILTERED_FIRST);
+  await terminal.click('s  settings');
+  await terminal.click('> configure local libraries');
+  await terminal.expect('│Archive');
+  terminal.send(DOWN);
+  await terminal.waitFor(() => {
+    const { cells, styles } = terminal.screen;
+    const y = cells.findIndex(row => row.join('').includes('│Archive'));
+    const x = cells[y]?.join('').indexOf('Archive');
+    return x > 0 && styles[y][x]?.[1] !== styles[y][x - 1]?.[1];
+  }, 'highlight the existing library directory');
+  await terminal.press('o', ['Open this library in place?', 'Older versions', 'Archive']);
+  await terminal.press('\r', ['name:', '[x] show tab']);
+  await terminal.press('Archive\x1bs', 'Save to open this library');
+  await terminal.press('\x1bs', '> configure local libraries', { absent: 'M-s  save' });
+  await terminal.click('● Archive');
+  await expectLibraryTab(terminal, 'Archive');
+  await terminal.press('a', [FIRST_TRACK, SECOND_TRACK], { absent: FILTERED_FIRST });
+  assert(fs.existsSync(join(archive, 'musik.db')));
+  assert.deepEqual(fs.readdirSync(storage), []);
 }
 
 async function checkLibraryTabs(terminal, restart, dataDir) {
@@ -643,6 +689,7 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
           servers: [
             { id: 1, name: 'local library', host: '127.0.0.1', metadata_port: Number(port) },
           ],
+          default_local: { scan_on_startup: false },
           tabs: [0, 1],
           selected: 0,
         }),

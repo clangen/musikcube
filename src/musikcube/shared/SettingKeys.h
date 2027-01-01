@@ -14,11 +14,9 @@ namespace musik { namespace appprefs {
         inline constexpr char PlaybackTrackQueryTimeoutMs[] = "PlaybackTrackQueryTimeoutMs";
         inline constexpr char RemoteLibraryConnectLocal[] = "RemoteLibraryConnectLocal";
         inline constexpr char RemoteLibraryTlsWarningSuppressed[] = "RemoteLibraryTlsWarningSuppressed";
-        inline constexpr char RemoveMissingFiles[] = "RemoveMissingFiles";
         inline constexpr char ResumePlaybackOnStartup[] = "ResumePlaybackOnStartup";
         inline constexpr char SaveSessionOnExit[] = "SaveSessionOnExit";
         inline constexpr char ShowDotfiles[] = "ShowDotfiles";
-        inline constexpr char SyncOnStartup[] = "SyncOnStartup";
     }
 
     inline constexpr int DefaultCrossfadeDurationMs = 1500;

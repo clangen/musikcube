@@ -8,7 +8,6 @@ The TUI, daemon, and other hosts would read their saved preferences and pass val
 
 | Setting | Current use and proposed change |
 | --- | --- |
-| `SyncOnStartup` | The TUI and daemon already decide whether to schedule a scan. Keep that decision at startup in each host. |
 | `DaemonRescanIntervalSeconds` | Set this in the TUI’s advanced settings or in `settings.json` and restart `musikcubed`. For example, `3600` scans hourly. The default is `0` (disabled). The daemon skips intervals while the indexer is busy. Startup scans and manual scans via `SIGUSR1` work independently. Check the active interval with `musikcubed --status`. |
 | `RemoteLibraryTlsWarningSuppressed` | The TUI records whether the user dismissed a warning. Keep it in the app. |
 | `AsyncTrackListQueries` | The settings screen offers this toggle. The audit found no runtime reader. Confirm whether it still serves a purpose before removing it. |
@@ -19,12 +18,16 @@ The TUI, daemon, and other hosts would read their saved preferences and pass val
 
 ## Indexing
 
+The [shared library settings](tui-library-tabs.md#shared-library-settings)
+in `libraries.json` now store `scan_on_startup` and `remove_missing_files`
+for each local library, including the default. Both default to true. The old
+global `SyncOnStartup` and `RemoveMissingFiles` values are not imported.
+
 | Setting | When the indexer uses it |
 | --- | --- |
 | `IndexerLogEnabled` | At construction, when deciding whether to open the log. |
 | `IndexerThreadCount` | When starting file scan workers. |
 | `IndexerTransactionInterval` | When sizing write batches and deciding when to commit and publish progress. |
-| `RemoveMissingFiles` | When deciding whether to remove tracks whose files are missing. |
 
 One indexer options struct could cover these settings. Install the initial options before indexer startup so logging takes effect. For later changes, use the current options when beginning a scan. Core also schedules scans internally, so options passed only to `mc_library_indexer_schedule()` would miss a path. Verify both an app-requested scan and an internally scheduled scan. [Indexer](../../src/musikcore/library/Indexer.cpp) · [Local library service](../../src/musikcore/library/LocalLibraryService.cpp)
 
@@ -41,20 +44,12 @@ Check startup with a saved queue in both paused and playing modes, and verify th
 
 ## Remote library
 
-Desktop clients use [shared remote libraries](tui-library-tabs.md#shared-remote-libraries).
-Each checked library opens an independent session using `mc_remote_session_create()`.
-The following keys concern the separate managed remote library, including local daemon mode.
-
-| Settings | What the host or API would need |
-| --- | --- |
-| `RemoteLibraryHostname`, `RemoteLibraryPassword`, `RemoteLibraryWssPort`, `RemoteLibraryHttpPort`, `RemoteLibraryWssTls`, `RemoteLibraryHttpTls`, `RemoteLibraryHttpTlsAllowUntrustedCertificate` | All seven have fields in `mc_remote_session_options`. The host can read the saved values and supply them together. |
-| `RemoteLibraryLatencyTimeoutMs`, `RemoteLibraryIgnoreVersionMismatch` | Expose the timeout and version-check policy in the remote options. |
-| `RemoteLibraryTranscoderEnabled`, `RemoteLibraryTranscoderFormat`, `RemoteLibraryTranscoderBitrate` | Let the host request transcoding with a format and bitrate. Preserve the existing behavior when transcoding is disabled. |
-| `RemoteLibraryConnectLocal` | The host knows when local-daemon mode is active. It can derive the loopback address, ports, and password from the server settings and supply ordinary connection options. |
-| `RemoteLibraryViewed` | Opening the TUI settings screen sets this flag. Core currently uses it to report whether the managed remote is configured. Decide what “configured” should mean to API callers before making the UI flag app-only. |
-
-Verify ordinary remote startup, reconnect after editing settings, and local-daemon startup with nondefault server ports and a password. Exercise an independent remote session as well, since it has a separate creation path.
+The TUI and AppKit use [shared library settings](tui-library-tabs.md#shared-library-settings).
+Each checked server opens an explicit session using `mc_remote_session_create()`.
+The local daemon uses the same API with the loopback address, ports and password
+from the local server configuration. The host owns the `RemoteLibraryConnectLocal`
+preference and startup selection.
 
 ## Suggested order
 
-Start with app-only behavior and lyrics. Then migrate indexing, playback, and finally the managed remote. For each subsystem, check startup with an existing profile and with the keys absent before deleting its reads from core. Update the bundled clients and bindings that configure the subsystem in the same step.
+Start with app-only behavior and lyrics. Then migrate indexing, playback, and finally the remaining clients. For each subsystem, check startup with an existing profile and with the keys absent before deleting its reads from core. Update the bundled clients and bindings that configure the subsystem in the same step.

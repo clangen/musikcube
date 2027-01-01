@@ -144,7 +144,12 @@ async function checkWorkflow(
   const settings = fs.existsSync(settingsPath)
     ? JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
     : {};
-  settings.SyncOnStartup = false;
+  const libraries = {
+    default_local: { scan_on_startup: false },
+    servers: [],
+    tabs: [0],
+    selected: 0,
+  };
   settings.ShowDotfiles = false;
   settings.FirstRunSettingsDisplayed = true;
   settings.AutoUpdateCheck = false;
@@ -168,14 +173,8 @@ async function checkWorkflow(
       server.host = '127.0.0.1';
       [server.metadata_port] = await require('../scenarios/local-daemon').daemonPorts();
     }
-    fs.writeFileSync(
-      join(fixture, 'musikcube', 'libraries.json'),
-      JSON.stringify({
-        servers: [server],
-        tabs: [0, 1],
-        selected: 0,
-      }),
-    );
+    libraries.servers.push(server);
+    libraries.tabs.push(server.id);
   }
   if (scenario === 'term') {
     settings.AppQuitKey = 'KEY_F(10)';
@@ -202,14 +201,10 @@ async function checkWorkflow(
     settings.DisableWindowTitleUpdates = false;
   }
   if (remotePort) {
-    fs.writeFileSync(
-      join(fixture, 'musikcube', 'libraries.json'),
-      JSON.stringify({
-        servers: [{ id: 1, name: '127.0.0.1', host: '127.0.0.1', metadata_port: remotePort }],
-        tabs: [0, 1],
-        selected: 0,
-      }),
-    );
+    libraries.servers = [
+      { id: 1, name: '127.0.0.1', host: '127.0.0.1', metadata_port: remotePort },
+    ];
+    libraries.tabs = [0, 1];
     fs.writeFileSync(join(fixture, 'musikcube', 'playback.json'), JSON.stringify({ Volume: 0.8 }));
   }
   if (scenario === 'untitled-tracks') {
@@ -221,6 +216,7 @@ async function checkWorkflow(
   }
   delete settings.TrackSearchSortOrder;
   if (scenario === 'transport') settings.LastVisualizer = 'Missing plugin';
+  fs.writeFileSync(join(fixture, 'musikcube', 'libraries.json'), JSON.stringify(libraries));
   fs.writeFileSync(settingsPath, JSON.stringify(settings));
   if (scenario === 'transport') {
     const transport = playbackMode === 'crossfade' ? 1 : 0;
@@ -437,6 +433,21 @@ async function checkWorkflow(
         }
       }
       if (termValue === 'xterm-256color') {
+        await terminal.press('s', '> configure remote libraries');
+        await terminal.click('> configure remote libraries');
+        await terminal.expect('[x] home');
+        await terminal.press('e', 'M-s  save');
+        const { cells, styles } = terminal.screen;
+        const server = cells.findIndex(row => row.join('').includes('[x] home'));
+        const name = cells[server].join('').indexOf('home');
+        const [text, fill] = styles[server][name];
+        if (text !== 'rgb(228,228,228)' || fill !== 'rgb(48,48,48)') {
+          throw new Error('Unexpected nord unfocused selection colors ' + text + ' on ' + fill);
+        }
+        await terminal.press('\x1b', 'e  edit', { absent: 'M-s  save' });
+        await terminal.press('\x1b', '> configure remote libraries', { absent: 'e  edit' });
+        await terminal.press('a', '─ artists ', { absent: '> configure remote libraries' });
+        await terminal.expect('F10  quit');
         const click = '\x1b[<0;' + (rows[y].indexOf('F10  quit') + 1) + ';' + (y + 1);
         terminal.send(click + 'M' + click + 'm');
       } else {

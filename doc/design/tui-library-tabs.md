@@ -6,7 +6,7 @@ so local playback can stream tracks from other libraries.
 
 ## Using tabs
 
-The centered strip appears when at least one remote library is checked.
+The centered strip appears when two or more tabs are visible.
 Press **Esc** to focus the command bar, then **Up** to focus the library
 tabs. **Ctrl+T** focuses the tabs directly. Remap the shortcut with
 `focus_library_tabs` in the key bindings view.
@@ -31,17 +31,17 @@ appear beside the first and last visible tabs on the sides with more libraries.
 One empty cell separates each three-cell button from the nearest tab.
 Click anywhere in the button to select the adjacent hidden tab.
 
-Each name has a solid circle to its left. The local library and connected servers
+Each name has a solid circle to its left. Open local libraries and connected servers
 use the theme's active text color. Other servers use its error color until
 they connect, including after a manual disconnect or a failed login.
 The indicators keep updating in the background. A server can still be
 connecting or retrying while its circle shows the error color.
-The local library tab shows sync activity even while browsing a remote library.
+Each local tab shows scan activity even while browsing another library.
 On the offline screen, press **F5** to retry or **e** to edit the selected
 library's connection. You can also click either shortcut below the error.
 
 The bottom command bar contains only shortcuts. In daemon mode the Local
-tab reads **local library (daemon)**. With no checked remotes, the
+tab reads **local library (daemon)**. With one visible tab, the
 [library header](../../src/musikcube/tui/app/window/LibraryHeaderWindow.cpp)
 appears only during a local scan. It centers progress on the standard library
 background and skips keyboard navigation. The library gets the full row
@@ -54,11 +54,23 @@ On narrow terminals the columns stack. Use **Tab** or the arrow keys to
 reach settings outside the visible rows. In each editor, press **Alt+S**
 (shown as **M-s**) to save or **Esc** to cancel.
 
-- **Configure local library** shows directories and saved music paths.
-  Enter opens a directory, Space adds it, and Delete or Backspace removes
-  the selected path. Saving applies path changes together and schedules
-  one scan. This overlay also controls startup sync, cleanup of missing files
-  and visibility of hidden files.
+- **Configure local libraries** shows a library selector above the directory
+  browser and music paths. Click the selector or press **c** (choose library)
+  to switch. On narrow screens this shortcut moves up beside the selector.
+  Use **a** to create a library, **e** to rename it or change its tab visibility,
+  and **r** to forget it. The default local library has a fixed name and
+  cannot be removed. It can be hidden while another tab is visible and
+  daemon mode is off.
+- **Enter** opens a directory, **Space** adds a music path and **Delete** or
+  **Backspace** removes the selected path. **Alt+S** in the name dialog
+  updates the draft. **Alt+S** in the directory browser saves all edits.
+  Each changed set of music paths triggers a scan for that library.
+- Set startup scans and missing-file cleanup separately for each library.
+  **Show dotfiles** applies to the whole directory browser.
+- To open an existing library, highlight the directory containing `musik.db`
+  and press **o**. Confirm the warning, name the library and save. Back up
+  old databases first. Saving can upgrade the original file in place and
+  prevent older versions from opening it.
 - **Configure local server** sets the ports, password and transcoding options
   for clients connecting to this machine. It appears when the server plugin
   is available and **local via daemon** is off.
@@ -68,13 +80,14 @@ reach settings outside the visible rows. In each editor, press **Alt+S**
   a checked library, **d** disconnects an open session, **r** removes a saved
   library and **Esc** closes the overlay.
 
-Press **Space** or click a checkbox to change whether a library has a tab.
+In the remote editor, press **Space** or click a checkbox to toggle a tab.
 The TUI saves the change immediately.
 
 - `[x]` shows the tab and connects in the background. New libraries start checked.
 - `[ ]` hides the tab and stops the connection and retries, including on
   subsequent launches. The library stays in the list for editing. Hiding
-  the selected tab switches to the local library.
+  the selected tab selects the default local library if visible or the first
+  remaining tab. Closing the last tab restores the default local library.
 
 Use **d** for a temporary disconnect. The tab stays checked and the TUI
 connects again on the next launch.
@@ -92,10 +105,15 @@ The remote editor needs at least 18 rows and enough columns for both panes.
 If the terminal shrinks, the editor keeps the draft until the window is
 large enough to show it again.
 
+The local and remote editors use the same highlight when a selected row
+loses focus. Themes can set `list_item_highlighted_unfocused_foreground`
+and `list_item_highlighted_unfocused_background`. Omitting these keys keeps
+light text on a dark gray background.
+
 On supported systems, **local via daemon** is a checkbox in local setup.
 Switching it on hands playback and the server ports to the daemon. Turn
-the option off and save before editing local paths. Selecting a remote
-library from the strip or **Configure remote libraries** also leaves daemon mode.
+the option off and save before editing local paths. Selecting another
+library also leaves daemon mode.
 
 ## Selection and playback
 
@@ -142,33 +160,51 @@ checked servers, even when the local library or daemon is selected.
 [Restored queue entries](../adr/0013-playback-session-identity.md) become
 available as their servers connect. Playback skips entries that are still offline.
 
-## Shared remote libraries
+## Shared library settings
 
-The TUI, WinAPI, AppKit and egui use `remote-libraries.json` under the
-musikcube data directory. A missing file starts with Local alone. The clients
-leave earlier settings and session files untouched and do not import them.
+TUI and AppKit use `libraries.json` in the musikcube data directory. A
+missing file starts with the default local library alone. The clients leave
+the experimental `remote-libraries.json` untouched.
 
 [The settings API](../../include/musikcore/settings.h) reads and saves one
-`mc_remote_library_settings` snapshot. The `servers` array contains every
-saved library. Each `mc_saved_remote_library` has an ID, display name,
-playback preference and [session options](../../include/musikcore/library.h).
-The `tabs` array lists IDs in display order and determines which servers to
-connect at startup. It always includes Local (0). The selected ID must be
-in `tabs`. Only egui resolves extra profiles that use the local server settings.
-Other clients preserve these entries and their selection during profile edits.
+`mc_library_settings` snapshot. The `locals` array records each named library's
+ID, name and absolute database directory. The `servers` array records saved
+connections. The `tabs` array lists visible IDs in order. ID 0 refers to the
+default local library. The selected ID must be visible.
 
-The built-in Local tab uses the separate `RemoteLibraryConnectLocal` preference
-in `settings.json`. The TUI, AppKit (**Use Local Daemon**) and egui (**Use local
-daemon**) share this setting on Unix. With the local server enabled, switching
-it on starts `musikcubed` and gives it the server ports and playback queue.
-AppKit and egui keep their other library tabs available. Switching back to
-Local reconnects to the daemon until the user turns the option off.
+The `default_local` object and each entry in `locals` have two independent
+preferences. Both default to true.
+
+- `scan_on_startup` scans the library if its tab is visible at launch.
+  In daemon mode, musikcubed handles the default library at daemon startup.
+- `remove_missing_files` removes tracks whose files are missing during a
+  full scan. Turn it off to keep tracks on temporarily disconnected drives.
+
+Hiding a tab preserves both preferences. Removing an entry forgets them.
+
+AppKit puts **Local Libraries…** and **Remote Libraries…** together. In
+**Local Libraries…**, choose **New** to name a library inline or **Open…**
+to select an existing library directory. Double-click a name to rename it.
+**Apply** saves the list, scan preferences and changes to each library's music paths.
+A warning precedes opening an existing database for the first time.
+
+Both clients keep music files and databases on disk when removing entries.
+New libraries get fresh storage under `libraries/`. A saved library whose
+database is missing stays unavailable until the file returns.
+
+The default local library uses the separate `RemoteLibraryConnectLocal`
+preference in `settings.json`. AppKit's **Use Local Daemon** keeps other tabs
+available and reconnects to the daemon when returning to the default library.
 
 For example, this document opens Home and Local, with Home selected.
-Studio is saved and unchecked.
+Studio is a saved local library with its tab hidden.
 
 ```json
 {
+  "default_local": {
+    "scan_on_startup": true,
+    "remove_missing_files": true
+  },
   "servers": [
     {
       "id": 1,
@@ -179,8 +215,16 @@ Studio is saved and unchecked.
       "streaming": "Original",
       "encoder": "Mp3",
       "bitrate": 128
-    },
-    { "id": 2, "name": "Studio", "host": "studio.local" }
+    }
+  ],
+  "locals": [
+    {
+      "id": 2,
+      "name": "Studio",
+      "directory": "/home/user/music-library",
+      "scan_on_startup": false,
+      "remove_missing_files": false
+    }
   ],
   "tabs": [1, 0],
   "selected": 1
@@ -197,15 +241,13 @@ writers, checks the revision and atomically replaces the file. If another
 client changed the shared settings, the write returns `MC_ERROR_STALE_SNAPSHOT`.
 Restart the client to reload before editing again.
 
-The default services use `DefaultLocalLibraryId` and `DefaultRemoteLibraryId`
-in `settings.json`. The usual values are 1 and 2. The local ID selects the
-database directory, for example `1/musik.db`. These IDs are independent of
-the tab IDs in `remote-libraries.json`. Named settings such as `hotkeys.json`
-also live directly in the data directory.
+The default local library uses the directory selected by `DefaultLocalLibraryId`
+in `settings.json`, usually `1/musik.db`. This directory number is independent
+of the tab IDs in `libraries.json`.
 
 ## Library session layouts
 
-Desktop clients own `library-session-layouts.json` alongside the remote
+Desktop clients own `library-session-layouts.json` alongside the shared
 library settings. The [shared C++ helper](../../src/musikcube/shared/LibrarySessionLayouts.h)
 keys each view by frontend, tab ID (0 for Local) and database UUID. A renamed
 profile keeps its view. A replacement database starts with a fresh view.
@@ -243,18 +285,14 @@ Version 4.0 starts with fresh browsing sessions. Version 3.0.5 shared one
 category IDs or filters. The TUI leaves that file alone. Playback queue
 restore uses the [playback service's separate file](../adr/0013-playback-session-identity.md).
 
-Explicit [remote session options](../../include/musikcore/library.h) use SDK defaults
-for latency timeout and version checks. The old advanced overrides apply
-only to daemon mode. Supporting those overrides for named servers would
-require an SDK decision about extending the options and updating bindings.
-
 ## Verification
 
 - [Two-server integration](../../tests/integration/transport/remote-query-transport.cpp)
   covers profile validation, delayed and cancelled logins, session reuse and replacement,
   destination selection, startup after explicit disconnect, tab visibility and shutdown.
 - [Library tabs](../../tests/ui/scenarios/library-tabs.js) exercises the
-  production TUI with background logins on save and restart, saved checkboxes, keyboard and mouse
+  production TUI with local creation, scans, offline retry, reopening an existing
+  library, background logins on save and restart, saved checkboxes, keyboard and mouse
   navigation, a narrow terminal, wide labels, unsaved playlist edits and a
   fresh start with an existing 3.0.5 session.
 - [Playback mode](../../tests/ui/scenarios/playback-mode.js) and

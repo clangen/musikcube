@@ -48,10 +48,18 @@ async function main() {
       fs.mkdirSync(dirname(target), { recursive: true });
       fs.copyFileSync(library, target);
       fs.writeFileSync(
+        join(profile, 'musikcube', 'libraries.json'),
+        JSON.stringify({
+          default_local: { scan_on_startup: false },
+          servers: [],
+          tabs: [0],
+          selected: 0,
+        }),
+      );
+      fs.writeFileSync(
         join(profile, 'musikcube', 'settings.json'),
         JSON.stringify({
           FirstRunSettingsDisplayed: true,
-          SyncOnStartup: false,
           AutoUpdateCheck: false,
         }),
       );
