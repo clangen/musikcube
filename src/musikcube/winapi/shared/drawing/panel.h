@@ -36,6 +36,9 @@ namespace wtl {
     };
 
     void FillPanel(HWND window, HDC dc, const RECT& bounds, COLORREF background);
+    inline float PanelHighlightRadius(HWND window) {
+        return 9.f * GetDpiForWindow(window) / USER_DEFAULT_SCREEN_DPI;
+    }
     enum class PanelHighlight { Hover, Pressed, SidebarHover, Selection, AcceptedSearch };
     void DrawPanelHighlight(
         HWND window, HDC dc, RECT bounds, PanelHighlight highlight, bool focused = false, double opacity = 1);

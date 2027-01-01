@@ -52,7 +52,6 @@ namespace wtl {
         const auto& colors = Theme::Current();
         auto color = colors.foreground;
         int alpha = 38;
-        constexpr float radius = 9;
         const float scale = GetDpiForWindow(window) / float(USER_DEFAULT_SCREEN_DPI);
         float border = focused ? scale : 0;
         if (highlight == PanelHighlight::Hover) {
@@ -78,7 +77,8 @@ namespace wtl {
         Gdiplus::Graphics graphics(dc);
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-        RoundedBox(graphics, bounds, radius * scale, fill, Tint(focused ? colors.accent : colors.border), border);
+        RoundedBox(graphics, bounds, PanelHighlightRadius(window), fill, Tint(focused ? colors.accent : colors.border),
+            border);
     }
 
     void DrawPanelText(HWND window, HDC dc, const wchar_t* text, int length, RECT bounds, UINT format) {

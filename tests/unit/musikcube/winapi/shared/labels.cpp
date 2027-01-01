@@ -449,6 +449,46 @@ namespace {
         DestroyWindow(slider);
     }
 
+    void CheckTabButton(HWND parent, HDC target) {
+        /* the light palette gives the tab strip and the main panel different tints. */
+        wtl::Theme::SetMode(wtl::Theme::Mode::Light);
+        const auto button = Child(parent, WC_BUTTONW, BS_OWNERDRAW | BS_ICON);
+        MoveWindow(button, 0, 0, 26, 26, FALSE);
+        assert(wtl::IconButton::Attach(button, wtl::IconButton::Surface::TabStrip));
+        const auto hit = [&](int x, int y) {
+            POINT point { x, y };
+            ClientToScreen(button, &point);
+            return SendMessageW(button, WM_NCHITTEST, 0, MAKELPARAM(point.x, point.y));
+        };
+
+        RECT bounds { 0, 0, 32, 26 };
+        HDC dc = nullptr;
+        BP_PAINTPARAMS params { sizeof(params), BPPF_NOCLIP | BPPF_ERASE };
+        auto buffer = BeginBufferedPaint(target, &bounds, BPBF_TOPDOWNDIB, &params, &dc);
+        assert(buffer && dc);
+        const auto& colors = wtl::Theme::Current();
+        assert(SetPropW(parent, wtl::BackdropProperty, parent));
+        wtl::FillPanel(parent, dc, bounds, colors.tabStrip);
+        SendMessageW(button, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+        const auto strip = GetPixel(dc, 30, 0);
+        for (int x : { 0, 25 }) {
+            for (int y : { 0, 25 }) {
+                assert(GetPixel(dc, x, y) == strip);
+                assert(hit(x, y) == HTTRANSPARENT);
+            }
+        }
+        assert(GetPixel(dc, 13, 3) != strip);
+        assert(hit(13, 3) == HTCLIENT);
+
+        RemovePropW(parent, wtl::BackdropProperty);
+        SendMessageW(button, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+        assert(GetPixel(dc, 0, 0) == colors.border);
+        assert(hit(0, 0) == HTCLIENT);
+        EndBufferedPaint(buffer, FALSE);
+        DestroyWindow(button);
+        wtl::Theme::SetMode(wtl::Theme::Mode::Dark);
+    }
+
     void CheckAcrylicControls(HWND parent, HDC target) {
         // Inspect the actual premultiplied pixels even on a desktop with transparency disabled.
         assert(SetPropW(parent, wtl::BackdropProperty, parent));
@@ -643,6 +683,7 @@ int main() {
     CheckHoverFade(parent, dc, true);
     CheckBranches(parent, dc, owner);
     CheckToolbar(parent, dc, owner);
+    CheckTabButton(parent, dc);
     CheckAcrylicControls(parent, dc);
     const wtl::SidebarMetrics metrics(16);
     assert(metrics.iconLeft == 12 && metrics.textLeft == 34);

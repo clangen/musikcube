@@ -9,8 +9,10 @@ void MainWindow::CreatePlayerControls() {
     transport.stop.Create(m_hWnd, CWindow::rcDefault, L"Stop", ToolbarStyle, 0, Stop);
     transport.next.Create(m_hWnd, CWindow::rcDefault, L"Next", ToolbarStyle, 0, Next);
 
-    for (HWND button : { connectionsButton.m_hWnd, settingsButton.m_hWnd, eqButton.m_hWnd, visualsButton.m_hWnd,
-             transport.previous.m_hWnd, transport.playPause.m_hWnd, transport.stop.m_hWnd, transport.next.m_hWnd })
+    wtl::IconButton::Attach(this->settingsButton, wtl::IconButton::Surface::TabStrip);
+    wtl::IconButton::Attach(this->eqButton, wtl::IconButton::Surface::TabStrip);
+    for (HWND button : { connectionsButton.m_hWnd, visualsButton.m_hWnd, transport.previous.m_hWnd,
+             transport.playPause.m_hWnd, transport.stop.m_hWnd, transport.next.m_hWnd })
     {
         wtl::IconButton::Attach(button);
     }

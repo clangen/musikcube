@@ -14,6 +14,7 @@ namespace wtl {
             HICON icon;
             int size;
             bool enabled, hovered, highlighted, pressed, focused;
+            COLORREF background;
         };
         virtual void DrawButton(HWND window, HDC dc, RECT bounds, const Button& button) const = 0;
 

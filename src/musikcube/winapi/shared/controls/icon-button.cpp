@@ -5,12 +5,39 @@
 #include "theme/theme.h"
 #include <algorithm>
 #include <commctrl.h>
+#include <windowsx.h>
 #include <objidl.h>
 #include <gdiplus.h>
 
 namespace wtl {
     namespace {
-        LRESULT CALLBACK IconButtonInput(HWND hwnd, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+        bool Contains(HWND window, IconButton::Surface surface, const RECT& bounds, POINT point) {
+            if (!PtInRect(&bounds, point)) {
+                return false;
+            }
+            if (surface != IconButton::Surface::TabStrip || !HasBackdrop(window)) {
+                return true;
+            }
+
+            /* measure from the pixel center to the nearest rounded corner. */
+            const float radius = std::min({ PanelHighlightRadius(window), (bounds.right - bounds.left) * 0.5f,
+                (bounds.bottom - bounds.top) * 0.5f });
+            const float dx = std::max(0.f, radius - 0.5f - std::min(point.x - bounds.left, bounds.right - 1 - point.x));
+            const float dy = std::max(0.f, radius - 0.5f - std::min(point.y - bounds.top, bounds.bottom - 1 - point.y));
+            return dx * dx + dy * dy <= radius * radius;
+        }
+
+        LRESULT CALLBACK IconButtonInput(HWND hwnd, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR data) {
+            if (message == WM_NCHITTEST && static_cast<IconButton::Surface>(data) == IconButton::Surface::TabStrip) {
+                POINT point { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
+                ScreenToClient(hwnd, &point);
+                RECT bounds {};
+                GetClientRect(hwnd, &bounds);
+                if (!Contains(hwnd, IconButton::Surface::TabStrip, bounds, point)) {
+                    return HTTRANSPARENT;
+                }
+            }
+
             if (message == WM_ERASEBKGND) {
                 return 1;
             }
@@ -58,10 +85,10 @@ namespace wtl {
 
     }
 
-    bool IconButton::Attach(HWND button) {
+    bool IconButton::Attach(HWND button, Surface surface) {
         wchar_t name[32] {};
         return GetClassNameW(button, name, 32) && !lstrcmpiW(name, WC_BUTTONW) &&
-            SetWindowSubclass(button, IconButtonInput, 1, 0);
+            SetWindowSubclass(button, IconButtonInput, 1, static_cast<DWORD_PTR>(surface));
     }
 
     void IconButton::DrawCircle(
@@ -109,11 +136,17 @@ namespace wtl {
         POINT cursor {};
         GetCursorPos(&cursor);
         ScreenToClient(window, &cursor);
+        DWORD_PTR data = 0;
+        GetWindowSubclass(window, IconButtonInput, 1, &data);
+        const auto surface = static_cast<Surface>(data);
+        const auto& colors = Theme::Current();
         const bool enabled = IsWindowEnabled(window) != FALSE;
         const bool pressed = enabled && (item.itemState & ODS_SELECTED);
         const ControlStyle::Button button { reinterpret_cast<HICON>(SendMessageW(window, BM_GETIMAGE, IMAGE_ICON, 0)),
-            iconSize, enabled, enabled && PtInRect(&item.rcItem, cursor), enabled && (highlighted || pressed), pressed,
-            (item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT) };
+            iconSize, enabled, enabled && Contains(window, surface, item.rcItem, cursor),
+            enabled && (highlighted || pressed), pressed,
+            (item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT),
+            surface == Surface::TabStrip ? colors.tabStrip : colors.background };
         PaintPanel(window, item.hDC, item.rcItem, [&](HDC dc) {
             ControlStyle::For(window).DrawButton(window, dc, item.rcItem, button);
         });

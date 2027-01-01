@@ -176,7 +176,7 @@ private:
         wtl::Frame::Opaque(this->acrylic);
         this->help.Create(this->m_hWnd, rcDefault, L"Help", input | BS_OWNERDRAW | BS_ICON, 0, Help);
         this->help.SetIcon(LoadIcon(nullptr, IDI_INFORMATION));
-        wtl::IconButton::Attach(this->help);
+        wtl::IconButton::Attach(this->help, wtl::IconButton::Surface::TabStrip);
 
         this->caption.Create(this->m_hWnd, rcDefault, L"\u22ee  Speed", child | SS_CENTERIMAGE);
         wtl::Label::Attach(this->caption);

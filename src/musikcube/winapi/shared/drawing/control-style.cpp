@@ -19,7 +19,7 @@ namespace wtl {
             : ControlStyle(10, 2, 1) {}
 
             void DrawButton(HWND, HDC dc, RECT bounds, const Button& button) const override {
-                const auto& [icon, size, enabled, hovered, active, pressed, focused] = button;
+                const auto& [icon, size, enabled, hovered, active, pressed, focused, background] = button;
                 const auto& palette = Theme::Current();
                 const int centerX = (bounds.left + bounds.right - size) / 2;
                 const int centerY = (bounds.top + bounds.bottom - size) / 2;
@@ -147,7 +147,7 @@ namespace wtl {
             : ControlStyle(5, 9, 0) {}
 
             void DrawButton(HWND window, HDC dc, RECT bounds, const Button& button) const override {
-                FillPanel(window, dc, bounds, Theme::Current().background);
+                FillPanel(window, dc, bounds, button.background);
                 if (button.highlighted || button.hovered || button.focused) {
                     const auto highlight = button.highlighted ? PanelHighlight::Pressed : PanelHighlight::Hover;
                     DrawPanelHighlight(window, dc, bounds, highlight, button.focused);
