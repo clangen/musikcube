@@ -273,6 +273,58 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
     replies?.destroy();
     connection?.destroy();
   }
+
+  /* a local-server tab must resolve the new port when reopening a saved session. */
+  terminal = await restart(() => {
+    unlinkSync(join(env.XDG_CONFIG_HOME, 'musikcube', 'library-session-layouts.json'));
+    writeFileSync(
+      libraryFile,
+      JSON.stringify({
+        servers: [{ id: 1, name: 'Loopback', host: '', connect_local: true }],
+        tabs: [0, 1],
+        selected: 1,
+      }),
+    );
+  });
+  await terminal.expect(['● Loopback', FIRST_TRACK]);
+  await terminal.press('s', '> configure remote libraries');
+  await terminal.click('> configure remote libraries');
+  await terminal.expect('[x] Loopback');
+  await terminal.press(' ', '[ ] Loopback');
+  await terminal.press('\x1b', '> configure local server', { absent: '[ ] Loopback' });
+  await terminal.click('> configure local server');
+  await terminal.expect(['audio streaming enabled', String(metadataPort)]);
+  const [newPort] = await daemonPorts();
+  await terminal.press(
+    '\t' + HOME + '\x1b[3~'.repeat(String(metadataPort).length) + newPort,
+    String(newPort),
+  );
+  await terminal.press('\x1bs', '> configure remote libraries', {
+    absent: 'audio streaming enabled',
+  });
+  await terminal.click('> configure remote libraries', { center: true });
+  await terminal.expect('[ ] Loopback');
+  await terminal.press(' ', '[x] Loopback');
+  await terminal.press('\r', '● Loopback', { absent: '[x] Loopback' });
+  await terminal.press('a', FIRST_TRACK, { absent: 'configure remote libraries' });
+
+  /* an unreadable library list must never redirect daemon commands to local playback. */
+  terminal = await restart(() => {
+    unlinkSync(join(env.XDG_CONFIG_HOME, 'musikcube', 'library-session-layouts.json'));
+    writeFileSync(libraryFile, '[');
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({ ...readSettings(), RemoteLibraryConnectLocal: true }),
+    );
+  });
+  await terminal.expect('Could not read the saved libraries');
+  await terminal.press('\r', FIRST_TRACK, { absent: 'Could not read the saved libraries' });
+  await daemon('--command=volume', '48');
+  await terminal.expect('48%');
+  await toggleDaemon(terminal, false);
+  await terminal.expect('configure local server', { absent: 'local via daemon' });
+  assert.equal(readSettings().RemoteLibraryConnectLocal, false);
+  assert.equal(readFileSync(libraryFile, 'utf8'), '[');
 }
 
 module.exports = { checkLocalDaemon, daemonPorts };

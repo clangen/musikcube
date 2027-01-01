@@ -58,6 +58,7 @@
 #include <iostream>
 
 #ifdef MUSIKCUBE_TEST_TUI_LIBRARIES
+#include <musikcore/library/Indexer.h>
 #include <musikcube/tui/app/util/LibraryConnections.h>
 #include <shared/SettingKeys.h>
 #endif
@@ -4047,7 +4048,7 @@ namespace {
             auto studio = draft.NewLocal("Local studio");
             draft.locals.push_back(studio);
             draft.SetOpen(studio.id, true);
-            if (localTabs.SaveLocalLibraries(draft, {}) != MC_OK || localTabs.Select(studio.id) != MC_OK ||
+            if (localTabs.SaveLocalLibraries(draft, {}).status != MC_OK || localTabs.Select(studio.id) != MC_OK ||
                 !localTabs.Ready() || context.GetLibrary()->SameLibrary(context.GetDefaultLocalLibrary()))
             {
                 return failure(__LINE__);
@@ -4056,7 +4057,7 @@ namespace {
             draft = localTabs.EditLibraries();
             draft.SetOpen(studio.id, false);
             draft.SetOpen(studio.id, true);
-            if (localTabs.SaveLocalLibraries(draft, {}) != MC_OK || localTabs.Active() != studio.id ||
+            if (localTabs.SaveLocalLibraries(draft, {}).status != MC_OK || localTabs.Active() != studio.id ||
                 LibrarySettings::Read().selected != studio.id)
             {
                 return failure(__LINE__);
@@ -4070,15 +4071,68 @@ namespace {
             duplicate.directory = musik::core::sdk::fs::pathToUtf8(alias);
             invalid.locals.push_back(duplicate);
             invalid.SetOpen(duplicate.id, true);
-            if (localTabs.SaveLocalLibraries(invalid, {}) != MC_ERROR_INVALID_ARGUMENT ||
+            if (localTabs.SaveLocalLibraries(invalid, {}).status != MC_ERROR_INVALID_ARGUMENT ||
                 LibrarySettings::Read().locals.size() != 1 || localTabs.Active() != studio.id)
             {
                 return failure(__LINE__);
             }
 #endif
+            /* a busy database cannot undo the settings file. retry with the updated draft. */
+            musik::core::db::Connection lock;
+            if (lock.Open(studio.directory + "/musik.db") != musik::core::db::Okay ||
+                lock.Execute("BEGIN IMMEDIATE") != musik::core::db::Okay)
+            {
+                return failure(__LINE__);
+            }
+            draft.locals.front().name = "Edited studio";
+            const LibraryConnections::MusicPaths paths { { studio.id, { studio.directory } } };
+            const auto partial = localTabs.SaveLocalLibraries(draft, paths);
+            if (lock.Execute("ROLLBACK") != musik::core::db::Okay || partial.status != MC_ERROR_BUSY ||
+                partial.failedPaths != studio.id || !localTabs.LocalPaths(studio.id).empty() ||
+                LibrarySettings::Read().locals.front().name != "Edited studio")
+            {
+                return failure(__LINE__);
+            }
+
+            /* a conflicting edit must identify the library whose paths need reloading. */
+            const auto otherRoot = studio.directory + "/other/";
+            musik::core::db::Statement add("INSERT INTO paths(path) VALUES(?)", lock);
+            add.BindText(0, otherRoot);
+            if (add.Step() != musik::core::db::Done) {
+                return failure(__LINE__);
+            }
+            const auto stale = localTabs.SaveLocalLibraries(draft, paths);
+            if (stale.status != MC_ERROR_STALE_SNAPSHOT || stale.failedPaths != studio.id ||
+                localTabs.LocalPaths(studio.id) != std::vector<std::string> { otherRoot })
+            {
+                return failure(__LINE__);
+            }
+
+            /* the context retains the writer after the tab is forgotten. block a scan
+            at startup to prove that removal cancels it before releasing the view. */
+            auto view = context.GetLibrary();
+            auto* indexer = view->Get()->instance->Service()->Indexer();
+            std::binary_semaphore started(0), resume(0);
+            std::promise<mc_indexer_event_type> terminal;
+            auto gate = indexer->Events.Subscribe([&](const mc_indexer_event& event) {
+                if (event.type == MC_INDEXER_STARTED) {
+                    started.release();
+                    resume.acquire();
+                }
+                else if (event.type != MC_INDEXER_PROGRESS) {
+                    terminal.set_value(event.type);
+                }
+            });
+            if (localTabs.SaveLocalLibraries(draft, paths).status != MC_OK) {
+                return failure(__LINE__);
+            }
+            started.acquire();
             draft.SetOpen(studio.id, false);
             draft.locals.clear();
-            if (localTabs.SaveLocalLibraries(draft, {}) != MC_OK || localTabs.Active() != DefaultLocalLibrary ||
+            const auto saved = localTabs.SaveLocalLibraries(draft, {});
+            resume.release();
+            if (terminal.get_future().get() != MC_INDEXER_CANCELLED || saved.status != MC_OK ||
+                localTabs.Active() != DefaultLocalLibrary ||
                 !context.GetLibrary()->SameLibrary(context.GetDefaultLocalLibrary()))
             {
                 return failure(__LINE__);

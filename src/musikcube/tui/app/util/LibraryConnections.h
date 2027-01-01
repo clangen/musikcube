@@ -25,6 +25,12 @@ namespace musik { namespace cube {
     public:
         using MusicPaths = std::map<LibraryId, std::vector<std::string>>;
 
+        struct LocalSaveResult {
+            mc_result status;
+            /* the library settings have committed if a path update failed. */
+            std::optional<LibraryId> failedPaths;
+        };
+
         /* the caller owns the core context and must keep it alive for the lifetime of this object.
         in the change callback, `MainLayout` closes the current `LibraryLayout` if
         `libraryChanged` is true and otherwise refreshes the UI in place. */
@@ -67,7 +73,7 @@ namespace musik { namespace cube {
         LibrarySettings EditLibraries() const { return *this->settings; }
         /* the settings file and each database commit separately. keep the
         updated draft on a path error so the caller can retry the edit. */
-        mc_result SaveLocalLibraries(LibrarySettings& draft, const MusicPaths& paths);
+        LocalSaveResult SaveLocalLibraries(LibrarySettings& draft, const MusicPaths& paths);
         std::vector<std::string> LocalPaths(LibraryId id);
 
         /* release local views, remote sessions and listeners before shutting down the core context. */
@@ -138,6 +144,6 @@ namespace musik { namespace cube {
         std::shared_ptr<LibrarySettings> settings = std::make_shared<LibrarySettings>();
         std::map<LibraryId, std::unique_ptr<Connection>> connections;
         LibraryId active = DefaultLocalLibrary;
-        bool ready = true;
+        bool ready = false;
     };
 } }

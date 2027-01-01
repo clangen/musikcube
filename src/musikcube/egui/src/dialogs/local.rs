@@ -2,7 +2,11 @@ use super::*;
 use crate::libraries::{LOCAL, next_id};
 use ::musikcore::{IndexerState, SavedLocalLibrary};
 use egui::{TextEdit, Ui};
-use std::{collections::HashMap, path::Path, sync::mpsc};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    sync::mpsc,
+};
 
 type DirectoryPicker = mpsc::Receiver<Result<Option<String>>>;
 
@@ -21,6 +25,7 @@ pub struct Manager {
     focus_name: bool,
     saved_paths: Result<Vec<String>>,
     edits: HashMap<u64, Vec<String>>,
+    imports: HashSet<u64>,
     selected_path: Option<usize>,
     input: String,
     picker: Option<DirectoryPicker>,
@@ -39,6 +44,7 @@ impl Manager {
             focus_name: false,
             saved_paths: Ok(Vec::new()),
             edits: HashMap::new(),
+            imports: HashSet::new(),
             selected_path: None,
             input: String::new(),
             picker: None,
@@ -58,7 +64,7 @@ impl Manager {
             Err("The local daemon manages these directories.".into())
         } else if id == LOCAL || library.settings().local(id).is_some() {
             library.local_paths(id)
-        } else if self.draft.local(id).is_some_and(|entry| !entry.directory.is_empty()) {
+        } else if self.imports.contains(&id) {
             Err("Apply to open this library in place and load its music directories.".into())
         } else {
             Ok(Vec::new())
@@ -70,6 +76,9 @@ impl Manager {
         self.next += 1;
         let name =
             Path::new(&directory).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if !directory.is_empty() {
+            self.imports.insert(id);
+        }
         self.draft.locals.push(SavedLocalLibrary {
             id,
             name,
@@ -256,7 +265,7 @@ impl Manager {
 
     fn pending(&self, library: &Library) -> impl Iterator<Item = &SavedLocalLibrary> {
         self.draft.locals.iter().filter(|entry| {
-            !entry.directory.is_empty() && library.settings().local(entry.id).is_none()
+            self.imports.contains(&entry.id) && library.settings().local(entry.id).is_none()
         })
     }
 
@@ -309,15 +318,19 @@ impl Manager {
             Page::Edit if self.pending(library).next().is_some() => self.page = Page::Confirm,
             Page::Edit | Page::Confirm => {
                 self.page = Page::Edit;
-                let mut settings = self.draft.clone();
+                let settings = &mut self.draft;
                 for local in &mut settings.locals {
                     local.name = local.name.trim().to_owned();
                 }
                 if settings.tabs.contains(&library.settings().selected) {
                     settings.selected = library.settings().selected;
                 }
-                self.error = library.apply_local_settings(settings, &self.edits).err();
-                return self.error.is_none();
+                if let Err(error) = library.apply_local_settings(settings, &mut self.edits) {
+                    self.select(library, self.id);
+                    self.error = Some(error);
+                    return false;
+                }
+                return true;
             }
         }
         false

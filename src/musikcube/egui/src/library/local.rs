@@ -118,9 +118,10 @@ impl Library {
 
     pub fn apply_local_settings(
         &mut self,
-        mut settings: LibrarySettings,
-        paths: &HashMap<u64, Vec<String>>,
+        draft: &mut LibrarySettings,
+        paths: &mut HashMap<u64, Vec<String>>,
     ) -> Result<()> {
+        let mut settings = draft.clone();
         if self.daemon_mode() && !settings.tabs.contains(&LOCAL) {
             return Err("Keep the default library open while using the local daemon.".into());
         }
@@ -148,25 +149,29 @@ impl Library {
         /* verify new entries before saving. two directory names can refer to one database. */
         let mut opened: HashMap<u64, Local> = HashMap::new();
         for saved in &settings.locals {
-            if self.settings().local(saved.id).is_some() {
+            if self.settings().local(saved.id).is_some() || created.contains(&saved.id) {
                 continue;
             }
-            let access = if created.contains(&saved.id) {
-                /* never adopt a pre-existing database as a newly created library. */
-                let directory = std::path::Path::new(&saved.directory);
-                std::fs::create_dir_all(directory.parent().expect("generated library directory"))
-                    .map_err(|e| e.to_string())?;
-                std::fs::create_dir(directory).map_err(|e| e.to_string())?;
-                LibraryAccess::ReadWrite
-            } else {
-                LibraryAccess::ReadWriteExisting
-            };
-            let local = Local::open(self.core(), saved, access)?;
+            let local = Local::open(self.core(), saved, LibraryAccess::ReadWriteExisting)?;
             if self.local_id(&local.view).is_some()
                 || opened.values().any(|other| other.view.same_library(&local.view))
             {
                 return Err("This database already belongs to another library.".into());
             }
+            opened.insert(saved.id, local);
+        }
+        /* check imports before creating anything. keep each new database in
+        the draft so a later failure can be retried without creating another. */
+        for (entry, saved) in draft.locals.iter_mut().zip(&settings.locals) {
+            if !created.contains(&saved.id) {
+                continue;
+            }
+            let directory = std::path::Path::new(&saved.directory);
+            std::fs::create_dir_all(directory.parent().expect("generated library directory"))
+                .map_err(|e| e.to_string())?;
+            std::fs::create_dir(directory).map_err(|e| e.to_string())?;
+            let local = Local::open(self.core(), saved, LibraryAccess::ReadWrite)?;
+            entry.directory.clone_from(&saved.directory);
             opened.insert(saved.id, local);
         }
         for &id in paths.keys() {
@@ -177,9 +182,24 @@ impl Library {
         /* a path change starts a scan. publish its cleanup preference first. */
         self.persist(&settings)?;
         self.locals.extend(opened.into_iter().map(|(id, local)| (id, Ok(local))));
-        self.activate_settings(settings, false)?;
-        for (id, paths) in paths {
-            self.indexer(*id)?.set_paths(paths).map_err(|e| e.to_string())?;
+        self.activate_settings(settings, false)
+            .map_err(|e| format!("Library settings saved. Could not apply tabs. {e}"))?;
+        for id in std::iter::once(LOCAL).chain(draft.locals.iter().map(|local| local.id)) {
+            let Some(roots) = paths.get(&id) else {
+                continue;
+            };
+            if let Err(error) = self.indexer(id)?.set_paths(roots) {
+                let reason = if error.kind == ::musikcore::ErrorKind::StaleSnapshot {
+                    paths.remove(&id);
+                    "Directories changed elsewhere. Review the updated list.".to_string()
+                } else {
+                    error.to_string()
+                };
+                return Err(format!(
+                    "Library settings and earlier edits saved. Could not save directories for {}. {reason}",
+                    draft.title(id)
+                ));
+            }
         }
         self.refresh_index();
         Ok(())

@@ -337,6 +337,16 @@ async function checkLocalTabs(terminal, restart, dataDir, unfocusedSelection) {
   await terminal.press('a', [FIRST_TRACK, SECOND_TRACK], { absent: FILTERED_FIRST });
   assert(fs.existsSync(join(archive, 'musik.db')));
   assert.deepEqual(fs.readdirSync(storage), []);
+
+  /* a competing writer requires a restart before any more edits. */
+  await terminal.click('s  settings');
+  await terminal.click('> configure local libraries');
+  await terminal.expect(['> Archive', 'music paths']);
+  fs.unlinkSync(settings);
+  await terminal.press('\x1bs', 'Restart musikcube before editing');
+  assert(!fs.existsSync(settings));
+  await terminal.press('\r', '> Archive', { absent: 'Restart musikcube' });
+  await terminal.press('\x1b', '> configure remote libraries', { absent: 'music paths' });
 }
 
 async function checkLibraryTabs(terminal, restart, dataDir) {

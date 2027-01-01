@@ -12,8 +12,9 @@ namespace api = musik::core::api;
 using namespace musik::cube;
 
 struct LibraryConnections::Connection {
-    explicit Connection(const SavedRemoteLibrary& remote)
-    : session(remote.Options()) {}
+    explicit Connection(const SavedRemoteLibrary& remote, std::optional<SavedRemoteLibrary> localServer)
+    : session((localServer ? *localServer : remote).Options())
+    , localServer(std::move(localServer)) {}
 
     mc_result Disconnect() {
         const auto result = this->session.Disconnect();
@@ -27,6 +28,7 @@ struct LibraryConnections::Connection {
     }
 
     api::RemoteSession session;
+    std::optional<SavedRemoteLibrary> localServer;
     api::Listener listener;
     AsyncCallbackScope attempt;
     bool pending = false;
@@ -57,14 +59,30 @@ mc_result LibraryConnections::Restore() {
     try {
         const api::Settings prefs(MC_SETTINGS_APPLICATION);
         auto& primary = this->OpenLocal(DefaultLocalLibrary);
-        *this->settings = LibrarySettings::Read();
         const bool useDaemon = daemon::Enabled(prefs);
+        try {
+            *this->settings = LibrarySettings::Read();
+        }
+        catch (const api::Error& error) {
+            /* daemon mode lives in the application preferences. a damaged tab list
+            must never send its playback commands to the in-process service. */
+            this->Activate();
+            return error.Result();
+        }
         if (useDaemon) {
             this->settings->SetOpen(DefaultLocalLibrary, true);
         }
         this->active = useDaemon ? DefaultLocalLibrary : this->settings->selected;
+        const auto scan = [this](Local& local, const std::string& name) {
+            const auto status = local.view.ScheduleScan(this->context, MC_INDEXER_SCAN_ALL);
+            if (status != MC_OK) {
+                /* a rejected scan never sends an indexer event. */
+                api::WriteLog(MC_LOG_ERROR, "LibraryConnections",
+                    "could not schedule startup scan for " + name + ": " + api::Error(status).what());
+            }
+        };
         if (!useDaemon && this->TabVisible(DefaultLocalLibrary) && this->settings->defaultLocal.scan_on_startup) {
-            primary.view.ScheduleScan(this->context, MC_INDEXER_SCAN_ALL);
+            scan(primary, _TSTR("settings_local_default"));
         }
         for (const auto& local : this->Locals()) {
             if (!this->TabVisible(local.id)) {
@@ -73,7 +91,7 @@ mc_result LibraryConnections::Restore() {
             try {
                 auto& opened = this->OpenLocal(local.id);
                 if (local.options.scan_on_startup) {
-                    opened.view.ScheduleScan(this->context, MC_INDEXER_SCAN_ALL);
+                    scan(opened, local.name);
                 }
             }
             catch (const api::Error& error) {
@@ -91,6 +109,7 @@ mc_result LibraryConnections::Restore() {
         if (useDaemon || this->active != DefaultLocalLibrary) {
             return this->Activate();
         }
+        this->ready = true;
         this->changed(false);
         return MC_OK;
     }
@@ -158,7 +177,9 @@ std::vector<std::string> LibraryConnections::LocalPaths(LibraryId id) {
     return this->OpenLocal(id).view.IndexerPaths(this->context);
 }
 
-mc_result LibraryConnections::SaveLocalLibraries(LibrarySettings& draft, const MusicPaths& paths) {
+LibraryConnections::LocalSaveResult LibraryConnections::SaveLocalLibraries(
+    LibrarySettings& draft, const MusicPaths& paths)
+{
     try {
         /* open new databases before saving so a failed open leaves the editor usable. */
         std::map<LibraryId, Local> opened;
@@ -170,18 +191,28 @@ mc_result LibraryConnections::SaveLocalLibraries(LibrarySettings& draft, const M
             auto view = local.Open(this->context);
             for (const auto& [id, other] : opened) {
                 if (view.SameLibrary(other.view)) {
-                    return MC_ERROR_INVALID_ARGUMENT;
+                    return {
+                        .status = MC_ERROR_INVALID_ARGUMENT,
+                    };
                 }
             }
             opened.emplace(local.id, this->WatchLocal(local.id, std::move(view)));
         }
         if (const auto result = draft.Save(); result != MC_OK) {
-            return result;
+            return {
+                .status = result,
+            };
         }
 
         for (const auto& previous : this->Locals()) {
             if (!draft.IsLocal(previous.id)) {
-                this->locals.erase(previous.id);
+                /* the context keeps the writer alive after this view closes. */
+                if (const auto found = this->locals.find(previous.id); found != this->locals.end()) {
+                    if (found->second.view.CancelScan(this->context) != MC_OK) {
+                        api::WriteLog(MC_LOG_ERROR, "LibraryConnections", "could not cancel scan for " + previous.name);
+                    }
+                    this->locals.erase(found);
+                }
                 if (LayoutSettings::Remove(previous.id) != MC_OK) {
                     api::WriteLog(MC_LOG_WARNING, "LibraryConnections", "could not remove the library layout");
                 }
@@ -202,13 +233,20 @@ mc_result LibraryConnections::SaveLocalLibraries(LibrarySettings& draft, const M
             }
             const auto result = this->OpenLocal(id).view.SetIndexerPaths(this->context, directories);
             if (result != MC_OK) {
-                return result;
+                return {
+                    .status = result,
+                    .failedPaths = id,
+                };
             }
         }
-        return MC_OK;
+        return {
+            .status = MC_OK,
+        };
     }
     catch (const api::Error& error) {
-        return error.Result();
+        return {
+            .status = error.Result(),
+        };
     }
 }
 
@@ -365,17 +403,21 @@ mc_result LibraryConnections::Activate(bool retry) {
 mc_result LibraryConnections::Connect(const SavedRemoteLibrary& remote, bool retry) {
     const auto id = remote.id;
     try {
-        if (!this->connections.contains(id)) {
-            /* saved local-server entries use live plugin credentials. keep
-            the user's transcoding choices independent of the endpoint. */
-            auto endpoint = remote;
-            if (remote.connectLocal) {
-                endpoint = daemon::Connection(this->context);
-                endpoint.transcodeMode = remote.transcodeMode;
-                endpoint.encoder = remote.encoder;
-                endpoint.bitrate = remote.bitrate;
+        std::optional<SavedRemoteLibrary> localServer;
+        if (remote.connectLocal) {
+            /* a port or password change invalidates the session. otherwise
+            reuse it so queued tracks can recover on reconnect. */
+            localServer = daemon::Connection(this->context);
+            localServer->transcodeMode = remote.transcodeMode;
+            localServer->encoder = remote.encoder;
+            localServer->bitrate = remote.bitrate;
+            const auto found = this->connections.find(id);
+            if (found != this->connections.end() && !localServer->SameConnection(*found->second->localServer)) {
+                this->connections.erase(found);
             }
-            auto connection = std::make_unique<Connection>(endpoint);
+        }
+        if (!this->connections.contains(id)) {
+            auto connection = std::make_unique<Connection>(remote, std::move(localServer));
             connection->listener =
                 connection->session.RegisterListener(this->context, [this, id](const mc_remote_session_event& event) {
                     auto& current = *this->connections.at(id);

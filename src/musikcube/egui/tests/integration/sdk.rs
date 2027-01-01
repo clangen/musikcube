@@ -54,7 +54,8 @@ pub fn run(plugins: &Path, fixture: &Path) -> Result<()> {
     let mut c = Library::new(runtime, &playback)?;
     until(&mut c, &ui, "initial query", |c| !c.browse.searching)?;
     let directory = fixture.to_str().ok_or("Invalid fixture path")?.to_owned();
-    c.apply_local_settings(c.settings().clone(), &[(LOCAL, vec![directory])].into())?;
+    let mut draft = c.settings().clone();
+    c.apply_local_settings(&mut draft, &mut [(LOCAL, vec![directory])].into())?;
     until(&mut c, &ui, "index fixture", |c| {
         c.index_state == ::musikcore::IndexerState::Idle && c.count() == 72 && !c.browse.searching
     })?;
@@ -219,12 +220,33 @@ fn check_offline_library(c: &mut Library) -> Result<()> {
     assert!(c.local_paths(id)?.is_empty());
 
     let duplicate = crate::libraries::next_id(&settings);
+    #[cfg(unix)]
+    let entry = {
+        let alias = directory.with_file_name("alias");
+        std::os::unix::fs::symlink(&directory, &alias).map_err(|e| e.to_string())?;
+        SavedLocalLibrary {
+            directory: alias.to_str().unwrap().into(),
+            ..entry
+        }
+    };
+    settings.locals.push(SavedLocalLibrary {
+        id: duplicate + 1,
+        name: "New".into(),
+        directory: String::new(),
+        options: Default::default(),
+    });
     settings.locals.push(SavedLocalLibrary {
         id: duplicate,
         name: "Duplicate".into(),
         ..entry
     });
-    assert!(c.apply_local_settings(settings, &Default::default()).is_err());
+    let root = c.core().path(::musikcore::PathKind::Data).unwrap().join("libraries");
+    let count = || std::fs::read_dir(&root).map_or(0, |dirs| dirs.count());
+    let before = count();
+    for _ in 0..2 {
+        assert!(c.apply_local_settings(&mut settings, &mut Default::default()).is_err());
+        assert_eq!(count(), before, "a rejected import created a database");
+    }
     assert!(c.settings().local(duplicate).is_none());
     assert!(returned.same_library(c.library()));
     println!("ok: an offline library retries without creating a database or accepting duplicates");

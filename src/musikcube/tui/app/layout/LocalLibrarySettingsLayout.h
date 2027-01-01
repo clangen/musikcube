@@ -77,6 +77,7 @@ namespace musik { namespace cube {
         LibraryConnections::MusicPaths paths;
         LibraryId id = DefaultLocalLibrary;
         bool daemon;
+        bool librariesEdited = false;
         BeforeLibraryChange beforeLibraryChange;
         std::shared_ptr<cursespp::TextLabel> selector;
         std::shared_ptr<cursespp::ShortcutsWindow> choose, actions;

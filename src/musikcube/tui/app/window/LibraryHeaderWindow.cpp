@@ -103,9 +103,11 @@ bool LibraryHeaderWindow::KeyPress(const std::string& key) {
         }
         const auto previous = this->cursor;
         this->cursor = left ? previous - 1 : previous + 1;
-        if (this->connections.SwapTabs(previous, this->cursor) != MC_OK) {
+        const auto result = this->connections.SwapTabs(previous, this->cursor);
+        if (result != MC_OK) {
             this->cursor = previous;
-            ToastOverlay::Show(_TSTR("library_tab_order_save_failed"));
+            ToastOverlay::Show(
+                _TSTR(result == MC_ERROR_STALE_SNAPSHOT ? "settings_library_stale" : "library_tab_order_save_failed"));
         }
         return true;
     }

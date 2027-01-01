@@ -381,6 +381,9 @@ void RemoteLibrariesOverlay::SaveRemote(SavedRemoteLibrary remote, bool visible,
         if (result == MC_OK) {
             this->Refresh(selected);
         }
+        else if (result == MC_ERROR_STALE_SNAPSHOT) {
+            windowutil::ShowMessage(_TSTR("settings_library_stale"));
+        }
         else {
             windowutil::ShowMessage(_TSTR(
                 result == MC_ERROR_INVALID_ARGUMENT ? "settings_library_invalid" : "settings_library_save_failed"));
@@ -506,7 +509,8 @@ bool RemoteLibrariesOverlay::KeyPress(const std::string& key) {
         auto change = [this, id, remove, index] {
             const auto result = remove ? this->connections.Remove(id) : this->connections.Disconnect(id);
             if (result != MC_OK) {
-                windowutil::ShowMessage(_TSTR("settings_library_save_failed"));
+                windowutil::ShowMessage(_TSTR(
+                    result == MC_ERROR_STALE_SNAPSHOT ? "settings_library_stale" : "settings_library_save_failed"));
             }
             this->Refresh(index);
         };

@@ -58,6 +58,7 @@
 #include <app/overlay/BrowseOverlays.h>
 #include <app/layout/HotkeysLayout.h>
 #include <app/util/Hotkeys.h>
+#include <app/util/WindowUtil.h>
 
 #include "MainLayout.h"
 
@@ -272,7 +273,10 @@ void MainLayout::Start() {
     const auto result = this->connections.Restore();
     this->SetInitialLayout();
     this->UpdateLibraryHeader();
-    if (result != MC_OK && !this->connections.FindLocal(this->connections.Active())) {
+    if (result != MC_OK && (this->connections.Ready() || this->connections.Connecting())) {
+        windowutil::ShowMessage(_TSTR("settings_library_read_failed"));
+    }
+    else if (result != MC_OK && !this->connections.FindLocal(this->connections.Active())) {
         ShowLibraryModeError();
     }
     this->UpdateWindowTitle();

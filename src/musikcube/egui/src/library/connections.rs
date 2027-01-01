@@ -96,6 +96,14 @@ pub(super) struct Connections {
     revision: u64,
 }
 
+fn save_error(error: ::musikcore::Error) -> String {
+    if error.kind == ::musikcore::ErrorKind::StaleSnapshot {
+        "Library settings changed elsewhere. Restart the app before editing again.".into()
+    } else {
+        error.to_string()
+    }
+}
+
 impl Library {
     pub(super) fn load_settings(&mut self) {
         match LibrarySettings::load() {
@@ -114,18 +122,15 @@ impl Library {
     }
 
     pub(super) fn persist(&mut self, settings: &LibrarySettings) -> Result<()> {
-        settings.save(&mut self.connections.revision).map_err(|e| e.to_string())?;
+        settings.save(&mut self.connections.revision).map_err(save_error)?;
         self.connections.dirty = false;
         Ok(())
     }
 
     pub fn save_changes(&mut self) {
         if std::mem::take(&mut self.connections.dirty) {
-            let result = self
-                .connections
-                .settings
-                .save(&mut self.connections.revision)
-                .map_err(|e| e.to_string());
+            let result =
+                self.connections.settings.save(&mut self.connections.revision).map_err(save_error);
             self.action(result);
         }
     }
@@ -330,7 +335,15 @@ impl Library {
                     self.bind_tab(Tab::Local(LOCAL))?;
                 }
                 self.connections.inactive.remove(&Tab::Local(local.id));
-                self.locals.remove(&local.id);
+                if let Some(Ok(mut removed)) = self.locals.remove(&local.id)
+                    && let Err(error) = removed.indexer.cancel()
+                {
+                    self.report(
+                        format!("Could not cancel the scan for {}. {error}", local.name),
+                        true,
+                        false,
+                    );
+                }
             }
         }
         for &id in &settings.tabs {

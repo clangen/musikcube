@@ -468,6 +468,7 @@ bool LocalLibrarySettingsLayout::ApplyEdit(std::optional<SavedLocalLibrary>& add
     }
 
     this->draft.SetOpen(edited, visible);
+    this->librariesEdited = true;
     this->Select(edited);
     return true;
 }
@@ -479,6 +480,7 @@ void LocalLibrarySettingsLayout::Remove() {
         .AddButton("^[", "ESC", _TSTR("button_cancel"))
         .AddButton("KEY_ENTER", "ENTER", _TSTR("button_yes"), [this](std::string) {
             this->draft.SetOpen(this->id, false);
+            this->librariesEdited = true;
             this->paths.erase(this->id);
             std::erase_if(this->draft.locals, [this](const auto& local) { return local.id == this->id; });
             this->Select(DefaultLocalLibrary);
@@ -505,9 +507,29 @@ void LocalLibrarySettingsLayout::Apply() {
     if (useDaemon) {
         this->draft.SetOpen(DefaultLocalLibrary, true);
     }
-    if (this->connections.SaveLocalLibraries(this->draft, this->paths) != MC_OK) {
-        windowutil::ShowMessage(_TSTR("settings_library_save_failed"));
-        return;
+    /* turning off the daemon alone must work even if the tab list could not be read. */
+    if (!this->daemon || useDaemon || this->librariesEdited) {
+        const auto saved = this->connections.SaveLocalLibraries(this->draft, this->paths);
+        if (saved.failedPaths) {
+            const auto* local = this->connections.FindLocal(*saved.failedPaths);
+            const auto name = local ? local->name : _TSTR("settings_local_default");
+            if (saved.status == MC_ERROR_STALE_SNAPSHOT) {
+                /* the indexer has refreshed these paths. a blind retry would
+                overwrite the other editor's changes with our old draft. */
+                this->paths.erase(*saved.failedPaths);
+                this->Select(*saved.failedPaths);
+                windowutil::ShowMessage(u8fmt(_TSTR("settings_library_paths_stale"), name.c_str()));
+            }
+            else {
+                windowutil::ShowMessage(u8fmt(_TSTR("settings_library_paths_failed"), name.c_str()));
+            }
+            return;
+        }
+        if (saved.status != MC_OK) {
+            windowutil::ShowMessage(_TSTR(
+                saved.status == MC_ERROR_STALE_SNAPSHOT ? "settings_library_stale" : "settings_library_save_failed"));
+            return;
+        }
     }
     if (this->SavePreferences() != MC_OK) {
         windowutil::ShowMessage(_TSTR("settings_local_preferences_failed"));
@@ -520,6 +542,7 @@ void LocalLibrarySettingsLayout::Apply() {
 }
 
 void LocalLibrarySettingsLayout::OnScanOptionsChanged(Checkbox*, bool) {
+    this->librariesEdited = true;
     const auto row = std::ranges::find(this->draft.locals, this->id, &SavedLocalLibrary::id);
     auto& options = this->id == DefaultLocalLibrary ? this->draft.defaultLocal : row->options;
     options.scan_on_startup = this->sync->IsChecked();
@@ -579,6 +602,7 @@ void LocalLibrarySettingsLayout::AddSelectedDirectory() {
     const auto path = this->SelectedDirectory();
     auto& paths = this->paths.at(this->id);
     if (!path.empty() && std::ranges::find(paths, path) == paths.end()) {
+        this->librariesEdited = true;
         paths.push_back(path);
         this->RefreshPaths();
         this->pathsList->ScrollToBottom();
@@ -589,6 +613,7 @@ void LocalLibrarySettingsLayout::RemoveSelectedDirectory() {
     const auto index = this->pathsList->GetSelectedIndex();
     auto& paths = this->paths.at(this->id);
     if (index < paths.size()) {
+        this->librariesEdited = true;
         paths.erase(paths.begin() + index);
         this->RefreshPaths();
     }
