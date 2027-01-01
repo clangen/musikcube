@@ -1,4 +1,6 @@
 #include "cpp-wrapper-cases.h"
+#include "../../support/check.h"
+#include "../../support/RequestLimits.h"
 #include <musikcore/musikcore.hpp>
 
 #ifdef MUSIKCORE_TEST_PRODUCTION_RUNTIME
@@ -6,6 +8,7 @@
 #endif
 
 #include <chrono>
+#include <cstdio>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -332,22 +335,34 @@ namespace wrapper_tests {
         if (window.SetViewport(0, 1, 3) != Update::Changed || window.Load() != MC_ERROR_INVALID_ARGUMENT ||
             window.Pending() || changes != before) return false;
 
-        /* Undispatched requests fill the context even if their worker has finished. */
-        if (window.SetViewport(0, 1, 2) != Update::Changed) return false;
+        /* fill the context before asking the window to load another page. */
+        if (!TEST_CHECK(window.SetViewport(0, 1, 2) == Update::Changed)) {
+            return false;
+        }
         std::vector<mc_request_id> queued;
         try {
-            constexpr size_t queueCapacity = 64;
-            for (size_t i = 0; i < queueCapacity; ++i) {
+            for (size_t i = 0; i < expectedRequestCapacity; ++i) {
                 queued.push_back(
                     library->QueryTracks(context, TrackQuery { { "" } }, [](mc_result, TrackPage, std::string_view) {
                     }));
             }
-        } catch (const Error&) {
+        }
+        catch (const Error& error) {
+            std::fprintf(
+                stderr, "accepted %zu of %u requests: %s\n", queued.size(), expectedRequestCapacity, error.what());
             return false;
         }
-        if (window.Load() != MC_ERROR_QUEUE_FULL || window.Pending()) return false;
-        for (const auto id : queued) context.Cancel(id);
-        if (context.Dispatch() != MC_OK || window.Load() != MC_OK || !window.Pending()) return false;
+        if (!TEST_CHECK(window.Load() == MC_ERROR_QUEUE_FULL) || !TEST_CHECK(!window.Pending())) {
+            return false;
+        }
+        for (const auto id : queued) {
+            context.Cancel(id);
+        }
+        if (!TEST_CHECK(context.Dispatch() == MC_OK) || !TEST_CHECK(window.Load() == MC_OK) ||
+            !TEST_CHECK(window.Pending()))
+        {
+            return false;
+        }
 
         return query_test_dispatch_until(context.Get(), [&] { return !window.Pending(); }) &&
             changes == before + 1 && latest == MC_OK &&

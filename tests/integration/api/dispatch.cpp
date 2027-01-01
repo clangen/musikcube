@@ -2,6 +2,7 @@
 #include "context-internal.h"
 #include "../../support/check.h"
 #include "../../support/FatalScope.h"
+#include "../../support/RequestLimits.h"
 #include <musikcore/online.h>
 #include <musikcore/context.hpp>
 
@@ -272,18 +273,17 @@ namespace {
         if (readOnWorker(state, [&] { return block_work(state); }, first) != MC_OK || !wait_for_work(state)) return false;
 
         /* Fill the queue without dispatching so each accepted request retains its slot. */
-        constexpr unsigned capacity = 512;
         unsigned accepted = 1;
         mc_request_id second = 0;
-        for (; accepted <= capacity; ++accepted) {
+        for (; accepted <= expectedRequestCapacity; ++accepted) {
             mc_request_id id = first;
             const auto result = readOnWorker(state, [] { return MC_OK; }, id);
             if (result == MC_ERROR_QUEUE_FULL && !id) break;
             if (result != MC_OK || !id) return false;
             if (accepted == 1) second = id;
         }
-        if (accepted != capacity || !second) {
-            std::fprintf(stderr, "expected %u requests, accepted %u\n", capacity, accepted);
+        if (accepted != expectedRequestCapacity || !second) {
+            std::fprintf(stderr, "expected %u requests, accepted %u\n", expectedRequestCapacity, accepted);
             {
                 std::lock_guard lock(state.mutex);
                 state.release_work = true;
@@ -316,8 +316,8 @@ namespace {
             }
         }
         state.after_completion = nullptr;
-        if (completed != capacity - 2) {
-            std::fprintf(stderr, "expected %u successful requests, got %u\n", capacity - 2, completed);
+        if (completed != expectedRequestCapacity - 2) {
+            std::fprintf(stderr, "expected %u successful requests, got %u\n", expectedRequestCapacity - 2, completed);
             return false;
         }
         return mc_context_shutdown(state.context) == MC_OK &&
