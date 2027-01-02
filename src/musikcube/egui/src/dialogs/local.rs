@@ -25,6 +25,7 @@ pub struct Manager {
     draft: LibrarySettings,
     next: u64,
     id: u64,
+    original_name: String,
     focus_name: bool,
     saved_paths: Result<Vec<String>>,
     edits: HashMap<u64, Vec<String>>,
@@ -44,6 +45,7 @@ impl Manager {
             next: next_id(&draft),
             draft,
             id: LOCAL,
+            original_name: String::new(),
             focus_name: false,
             saved_paths: Ok(Vec::new()),
             edits: HashMap::new(),
@@ -65,7 +67,11 @@ impl Manager {
     }
 
     fn select(&mut self, library: &mut Library, id: u64) {
+        if self.id != id {
+            self.finish_name();
+        }
         self.id = id;
+        self.original_name = self.draft.title(id).to_owned();
         self.error = None;
         self.selected_path = None;
         self.saved_paths = if id == LOCAL && library.daemon_mode() {
@@ -145,28 +151,45 @@ impl Manager {
         Ok(())
     }
 
-    fn row(&mut self, ui: &mut Ui, library: &mut Library, id: u64) {
+    fn row(&mut self, ui: &mut Ui, library: &Library, id: u64) -> bool {
         let mut open = self.draft.tabs.contains(&id);
         let enabled =
             id != LOCAL || (!library.daemon_mode() && (!open || self.draft.tabs.len() > 1));
         let title = match self.draft.title(id) {
             _ if id == LOCAL => "Default local library",
-            "" => "New library",
+            name if name.trim().is_empty() => "New library",
             name => name,
         };
         let response = library_row(ui, id, title, self.id == id, enabled, &mut open);
         if response.changed() {
             self.draft.set_open(id, open);
         }
-        if self.id != id && (response.clicked() || response.changed()) {
-            self.select(library, id);
-        }
         if self.id == id && self.focus_name {
             response.scroll_to_me(None);
         }
+        self.id != id && (response.clicked() || response.changed())
     }
 
-    fn name(&mut self, ui: &mut Ui) {
+    fn discard(&mut self) {
+        self.draft.locals.retain(|entry| entry.id != self.id);
+        self.draft.set_open(self.id, false);
+        self.edits.remove(&self.id);
+        self.imports.remove(&self.id);
+    }
+
+    fn finish_name(&mut self) {
+        if let Some(local) = self.draft.locals.iter_mut().find(|l| l.id == self.id) {
+            if !local.name.trim().is_empty() {
+                self.original_name.clone_from(&local.name);
+            } else if self.original_name.is_empty() && local.directory.is_empty() {
+                self.discard();
+            } else {
+                local.name.clone_from(&self.original_name);
+            }
+        }
+    }
+
+    fn name(&mut self, ui: &mut Ui, library: &mut Library) {
         ui.horizontal(|ui| {
             ui.label("Name");
             if let Some(local) = self.draft.locals.iter_mut().find(|l| l.id == self.id) {
@@ -175,8 +198,16 @@ impl Manager {
                     .hint_text("Library name")
                     .desired_width(f32::INFINITY);
                 let response = ui.add(input);
-                if std::mem::take(&mut self.focus_name) {
+                let blank_enter = response.lost_focus()
+                    && local.name.trim().is_empty()
+                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if std::mem::take(&mut self.focus_name) || blank_enter {
                     response.request_focus();
+                } else if response.lost_focus() {
+                    self.finish_name();
+                    if self.draft.local(self.id).is_none() {
+                        self.select(library, LOCAL);
+                    }
                 }
             } else {
                 let mut name = self.draft.title(self.id);
@@ -187,6 +218,8 @@ impl Manager {
 
     fn list(&mut self, ui: &mut Ui, library: &mut Library) {
         ui.label(RichText::new("Open library tabs").font(bold(14.)));
+        /* switching rows can discard the unfinished one. finish drawing the list first. */
+        let mut selected = None;
         list_panel(ui, "local-list", 220., |ui| {
             for row in 0..=self.draft.locals.len() {
                 let id = if row == 0 {
@@ -194,9 +227,14 @@ impl Manager {
                 } else {
                     self.draft.locals[row - 1].id
                 };
-                self.row(ui, library, id);
+                if self.row(ui, library, id) {
+                    selected = Some(id);
+                }
             }
         });
+        if let Some(id) = selected {
+            self.select(library, id);
+        }
         ui.horizontal_wrapped(|ui| {
             if ui.button("New").clicked() {
                 self.add(library, String::new());
@@ -204,7 +242,8 @@ impl Manager {
             if ui.button("Open…").clicked() {
                 self.browse(ui.ctx(), Folder::Library);
             }
-            if ui.add_enabled(self.id != LOCAL, egui::Button::new("Remove…")).clicked() {
+            let removable = self.id != LOCAL && !self.draft.title(self.id).trim().is_empty();
+            if ui.add_enabled(removable, egui::Button::new("Remove…")).clicked() {
                 self.page = Page::Remove;
             }
         });
@@ -293,7 +332,7 @@ impl Manager {
                     });
                     ui.add_space(gap - ui.spacing().item_spacing.x);
                     ui.vertical(|ui| {
-                        self.name(ui);
+                        self.name(ui, library);
                         self.directories(ui, library);
                         let options = self.draft.locals.iter_mut().find(|l| l.id == self.id)
                             .map_or(&mut self.draft.default_local, |entry| &mut entry.options);
@@ -356,9 +395,7 @@ impl Manager {
         self.error = None;
         match self.page {
             Page::Remove => {
-                self.draft.locals.retain(|entry| entry.id != self.id);
-                self.draft.set_open(self.id, false);
-                self.edits.remove(&self.id);
+                self.discard();
                 self.select(library, LOCAL);
                 self.page = Page::Edit;
             }

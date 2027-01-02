@@ -272,6 +272,8 @@ namespace {
 }
 
 - (void)validateNames {
+    const NSInteger selected = libraries.selectedRow;
+    remove.enabled = selected > 0 && appkit::TrimLibraryField(Text(draft.locals[selected - 1].name)).length;
     NSMutableSet *names = [NSMutableSet setWithObject:@"local"];
     for (const auto &server : draft.remotes) {
         [names addObject:Text(server.Title()).lowercaseString];
@@ -311,7 +313,6 @@ namespace {
         return;
     }
     const auto identity = [self identity];
-    remove.enabled = row > 0;
     const auto &options = [self scanOptions];
     scanOnStartup.state = options.scan_on_startup;
     removeMissingFiles.state = options.remove_missing_files;
@@ -346,8 +347,12 @@ namespace {
 }
 
 - (void)toggleLibrary:(NSButton *)box {
+    /* ending the edit can discard the last row, including its checkbox. */
     [self makeFirstResponder:libraries];
     const NSInteger row = box.tag;
+    if (row >= libraries.numberOfRows) {
+        return;
+    }
     draft.SetOpen(row ? draft.locals[row - 1].id : DefaultLocalLibrary, box.state == NSControlStateValueOn);
     [libraries reloadData];
     [self selectLibrary:row];
@@ -381,8 +386,21 @@ namespace {
 
 - (void)controlTextDidEndEditing:(NSNotification *)note {
     NSTextField *field = note.object;
+    const NSInteger row = field.tag;
+    auto &local = draft.locals[row - 1];
+    if (!appkit::TrimLibraryField(field.stringValue).length) {
+        NSString *previous = originalName ?: Text(local.name);
+        if (local.IsNew() && !previous.length) {
+            originalName = nil;
+            [self discardLibraryAtRow:row];
+            return;
+        }
+        field.stringValue = previous;
+        local.name = previous.UTF8String;
+        [self validateNames];
+    }
     field.toolTip = field.stringValue;
-    NSButton *box = [libraries viewAtColumn:0 row:field.tag makeIfNecessary:NO];
+    NSButton *box = [libraries viewAtColumn:0 row:row makeIfNecessary:NO];
     [box setAccessibilityLabel:[@"Show tab for " stringByAppendingString:field.stringValue]];
     originalName = nil;
 }
@@ -395,7 +413,12 @@ namespace {
             [self validateNames];
         }
     }
-    else if (command != @selector(insertNewline:)) {
+    else if (command == @selector(insertNewline:)) {
+        if (!appkit::TrimLibraryField(textView.string).length) {
+            return YES;
+        }
+    }
+    else {
         return NO;
     }
     [self makeFirstResponder:libraries];
@@ -443,6 +466,15 @@ namespace {
     }];
 }
 
+- (void)discardLibraryAtRow:(NSInteger)row {
+    const auto id = draft.locals[row - 1].id;
+    paths.erase(id);
+    draft.SetOpen(id, false);
+    draft.locals.erase(draft.locals.begin() + row - 1);
+    [libraries reloadData];
+    [self selectLibrary:row - 1];
+}
+
 - (void)removeLibrary:(id)sender {
     [self makeFirstResponder:libraries];
     const NSInteger row = libraries.selectedRow;
@@ -453,13 +485,7 @@ namespace {
     alert.messageText = [NSString stringWithFormat:@"Remove “%@”?", Text(draft.locals[row - 1].name)];
     alert.informativeText = @"Apply to forget this library. The database and music files will stay on disk.";
     Confirm(self, alert, @"Remove", ^{
-        [self selectLibrary:row - 1];
-        const auto id = draft.locals[row - 1].id;
-        paths.erase(id);
-        draft.SetOpen(id, false);
-        draft.locals.erase(draft.locals.begin() + row - 1);
-        [libraries reloadData];
-        [self validateNames];
+        [self discardLibraryAtRow:row];
     });
 }
 

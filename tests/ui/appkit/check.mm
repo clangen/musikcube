@@ -3057,6 +3057,24 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
             "the add menu selects one unsaved local row");
     };
     create();
+    sendKey(editor(), @"\r", 0, kVK_Return);
+    check(editor() && nameField().currentEditor && editor().firstResponder == nameField().currentEditor &&
+        !field(@"apply").enabled, "Return keeps an empty library name in edit mode");
+    sendKey(editor(), @"\e", 0, kVK_Escape);
+    check(editor() && editor().firstResponder == list() && list().numberOfRows == 1 &&
+        list().selectedRow == 0 && field(@"apply").enabled,
+        "Escape discards an unnamed new library and returns to Local");
+    press(@"new");
+    NSRect firstRow = [list() frameOfCellAtColumn:1 row:0];
+    click(list(), NSMakePoint(NSMidX(firstRow), NSMidY(firstRow)));
+    check(list().numberOfRows == 1 && list().selectedRow == 0 && field(@"apply").enabled,
+        "clicking another row discards an untouched new library");
+    press(@"new");
+    rename(@"   ");
+    [editor() makeFirstResponder:field(@"paths")];
+    check(list().numberOfRows == 1 && field(@"apply").enabled,
+        "leaving a whitespace-only new name discards its row");
+    press(@"new");
     rename(@"Discard");
     finish(@"cancel");
     check(appkit::SavedLibraries().locals.empty() && !app->activeLocal, "cancel leaves Local alone");
@@ -3091,6 +3109,10 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
     [scan() performClick:nil];
     finish(@"apply");
     create();
+    rename(@"   ");
+    sendKey(editor(), @"\r", 0, kVK_Return);
+    check(editor() && nameField().currentEditor && !field(@"apply").enabled,
+        "Return keeps a whitespace-only library name in edit mode");
     NSString *title = @"Recordings from the very long concert tour";
     rename(title);
     sendKey(editor(), @"\r", 0, kVK_Return);
@@ -3106,6 +3128,16 @@ static void checkLocalLibraries(Browser *app, const char *fixture) {
     sendKey(editor(), @"\e", 0, kVK_Escape);
     check(editor() && !nameField().currentEditor && [nameField().stringValue isEqual:title],
         "Escape restores the previous name and keeps the sheet open");
+    sendKey(editor(), @"\r", 0, kVK_Return);
+    rename(@"   ");
+    [editor() makeFirstResponder:list()];
+    check(list().numberOfRows == 2 && [nameField().stringValue isEqual:title] && field(@"apply").enabled,
+        "leaving a cleared rename restores the previous name");
+    press(@"new");
+    rename(@"Unfinished");
+    sendKey(editor(), @"\e", 0, kVK_Escape);
+    check(list().numberOfRows == 2 && list().selectedRow == 1 && [nameField().stringValue isEqual:title] &&
+        field(@"apply").enabled, "canceling the first name keeps the previously named draft");
     [cleanup() performClick:nil];
     auto *sheet = editor();
     auto *paths = (NSTableView *)field(@"paths");
@@ -4037,6 +4069,14 @@ static void checkTerminalArguments() {
         }
         const bool enableDaemon = std::string_view(fixture) == "--enable-daemon";
         if (enableDaemon || std::string_view(fixture) == "--restore-daemon") {
+            if (enableDaemon) {
+                NSWindow *setup = app->window.attachedSheet;
+                check([setup.title isEqual:@"Local Libraries"], "first launch opens local library setup");
+                [findControl(setup.contentView, @"cancel") performClick:nil];
+                waitFor(app, "close first-use library setup before enabling the daemon", ^bool {
+                    return !app->window.attachedSheet;
+                });
+            }
             NSMenu *menu = [app settingsMenu];
             [menu update];
             NSMenuItem *toggle = [menu itemWithTitle:@"Use Local Daemon"];

@@ -25,16 +25,47 @@ public static class PlayerWindow {
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, int message, int command, int data);
 
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern IntPtr SendMessageW(IntPtr window, int message, int value, string text);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr value, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo {
+        public int Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int Left, Top, Right, Bottom;
+    }
 
     public static void CheckLibraryNameEdit(int pid, IntPtr dialog) {
         const int NewLibrary = 2311, Name = 2002, LibraryList = 2309;
         const int Click = 0xf5, SetText = 0xc, KeyDown = 0x100, Enter = 13;
+        const int NextControl = 0x28, ItemCount = 0x1004, Apply = 1;
+        var list = GetDlgItem(dialog, LibraryList);
+        int rows = SendMessageW(list, ItemCount, 0, null).ToInt32();
         SendMessageW(GetDlgItem(dialog, NewLibrary), Click, 0, null);
         var edit = GetDlgItem(dialog, Name);
+        int owner;
+        var editThread = GetWindowThreadProcessId(edit, out owner);
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
+        if (owner != pid || !GetGUIThreadInfo(editThread, ref info) || info.Focus != edit) {
+            throw new Exception("New library did not focus the name field");
+        }
+        foreach (var blank in new[] { "", "   " }) {
+            if (blank.Length != 0) {
+                SendMessageW(edit, SetText, 0, blank);
+            }
+            SendMessageW(edit, KeyDown, Enter, 1);
+            if (!GetGUIThreadInfo(editThread, ref info) || info.Focus != edit || !IsWindowVisible(dialog)) {
+                throw new Exception("Enter left the blank library name field");
+            }
+            SendMessageW(dialog, NextControl, list, (IntPtr)1);
+            if (SendMessageW(list, ItemCount, 0, null).ToInt32() != rows || !IsWindowEnabled(GetDlgItem(dialog, Apply))) {
+                throw new Exception("Leaving the blank name kept an unnamed library");
+            }
+            SendMessageW(GetDlgItem(dialog, NewLibrary), Click, 0, null);
+        }
         SendMessageW(edit, SetText, 0, "Test library");
 
         /* Enter should return focus to the list without applying the draft. */
-        var list = GetDlgItem(dialog, LibraryList);
         const uint Hide = 0x8003, Focus = 0x8005;
         bool done = false, accepted = false;
         WinEvent changed = delegate(IntPtr hook, uint kind, IntPtr window, int obj, int child, uint thread, uint time) {
@@ -67,6 +98,12 @@ public static class PlayerWindow {
         } finally {
             UnhookWinEvent(listener);
             GC.KeepAlive(changed);
+        }
+        SendMessageW(dialog, NextControl, edit, (IntPtr)1);
+        SendMessageW(edit, SetText, 0, "");
+        SendMessageW(dialog, NextControl, list, (IntPtr)1);
+        if (SendMessageW(list, ItemCount, 0, null).ToInt32() != rows + 1 || !IsWindowEnabled(GetDlgItem(dialog, Apply))) {
+            throw new Exception("Leaving a cleared rename did not preserve the named library");
         }
     }
 
@@ -137,6 +174,9 @@ function Start-TestPlayer([string]$Arguments = '') {
     $info.UseShellExecute = $false
     New-Item -ItemType Directory -Path (Join-Path $profileDir 'musikcube') | Out-Null
     [IO.File]::WriteAllText((Join-Path $profileDir 'musikcube/settings.json'), '{"WtlCloseToTray":true}')
+    # a saved, closed remote keeps first-use setup from opening before the explicit --indexer launch.
+    $libraries = '{"servers":[{"id":1,"name":"Test server","host":"127.0.0.1","metadata_port":1}],"tabs":[0],"selected":0}'
+    [IO.File]::WriteAllText((Join-Path $profileDir 'musikcube/libraries.json'), $libraries)
     $info.WorkingDirectory = $profileDir
     $info.EnvironmentVariables['APPDATA'] = $profileDir
     $info.EnvironmentVariables['LOCALAPPDATA'] = $profileDir

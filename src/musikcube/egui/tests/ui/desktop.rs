@@ -1737,6 +1737,18 @@ fn check_local_tabs(d: &mut Driver) -> Result<()> {
     d.until("add library menu", |d| d.text("New local library…").is_some())?;
     d.click("New local library…")?;
     d.until("library name field", |d| editor(d) && d.text("Library name").is_some())?;
+    let discarded = |d: &Driver| {
+        editor(d) && d.text("New library").is_none() && d.text("Library name").is_none()
+    };
+    d.click("Default local library")?;
+    d.until("discard untouched new library", discarded)?;
+    d.click("New")?;
+    d.until("new library name field", |d| d.text("Library name").is_some())?;
+    d.frame(vec![Event::Text("   ".into())]);
+    d.key(egui::Key::Tab);
+    d.until("discard whitespace-only new library", discarded)?;
+    d.click("New")?;
+    d.until("another new library name field", |d| d.text("Library name").is_some())?;
     let panel = |label| -> Result<Rect> {
         let point = d.point(label)?;
         fill_at(d, point, crate::appearance::palette(&d.ctx).panel)
@@ -1748,8 +1760,25 @@ fn check_local_tabs(d: &mut Driver) -> Result<()> {
     assert!(d.point("Library name")?.x > libraries.right());
     assert!(d.point("Scan on startup")?.x > libraries.right());
     assert!((directories.width() - 2. * libraries.width()).abs() < 3.);
+    let name = d.ctx.memory(|m| m.focused()).expect("new library name has focus");
+    d.key(egui::Key::Enter);
+    assert!(d.ctx.memory(|m| m.has_focus(name)), "Enter left the empty name field");
+    d.frame(vec![Event::Text("   ".into())]);
+    d.key(egui::Key::Enter);
+    assert!(d.ctx.memory(|m| m.has_focus(name)), "Enter accepted a whitespace-only name");
+    d.command(egui::Key::A);
     d.frame(vec![Event::Text("B-Sides".into())]);
+    d.key(egui::Key::Enter);
+    assert!(!d.ctx.memory(|m| m.has_focus(name)), "Enter did not finish the valid name");
     d.until("named draft", |d| d.text("B-Sides").is_some())?;
+    d.click_at(d.ctx.read_response(name).unwrap().rect.center(), PointerButton::Primary);
+    d.command(egui::Key::A);
+    d.key(egui::Key::Backspace);
+    d.until("cleared name", |d| d.text("Library name").is_some())?;
+    d.click("Default local library")?;
+    d.until("restored previous name", |d| d.text("B-Sides").is_some())?;
+    d.click("B-Sides")?;
+    d.until("reselected draft", |d| d.text("No music directories added.").is_some())?;
     d.click("Scan on startup")?;
     assert!(d.text("Absolute directory path").is_none() && d.text("Browse…").is_none());
     // Exercise the real picker handoff without opening a system dialog in CI.

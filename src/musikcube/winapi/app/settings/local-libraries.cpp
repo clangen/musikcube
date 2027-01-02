@@ -154,6 +154,8 @@ namespace {
         bool Validate() {
             const auto problem = this->libraries.ValidateNames();
             EnableWindow(GetDlgItem(this->dialog, IDOK), problem.empty());
+            EnableWindow(GetDlgItem(this->dialog, IDC_LIBRARY_REMOVE),
+                this->row && !this->draft.locals[this->row - 1].name.empty());
             const bool pending = this->row && this->PendingOpen(this->draft.locals[this->row - 1]);
             this->Message(problem.empty() && pending ? Localize(L"library_pending_open") : problem);
             return problem.empty();
@@ -162,10 +164,9 @@ namespace {
         void LoadRow(int row) {
             this->loading = true;
             this->row = row;
-            const auto name = this->libraries.Title(row);
-            SetDlgItemTextW(this->dialog, IDC_NAME, name.c_str());
+            this->originalName = this->libraries.Title(row);
+            SetDlgItemTextW(this->dialog, IDC_NAME, this->originalName.c_str());
             EnableWindow(GetDlgItem(this->dialog, IDC_NAME), row != 0);
-            EnableWindow(GetDlgItem(this->dialog, IDC_LIBRARY_REMOVE), row != 0);
             CheckDlgButton(this->dialog, IDC_SCAN_STARTUP, this->Options().scan_on_startup);
             CheckDlgButton(this->dialog, IDC_REMOVE_MISSING, this->Options().remove_missing_files);
             this->loading = false;
@@ -280,10 +281,27 @@ namespace {
             {
                 return;
             }
+            this->DiscardRow();
+        }
+
+        void DiscardRow() {
             this->folders.erase(this->Id());
             this->draft.SetOpen(this->Id(), false);
             this->draft.locals.erase(this->draft.locals.begin() + this->row - 1);
             this->libraries.Populate(this->row - 1);
+        }
+
+        void FinishName() {
+            const auto& local = this->draft.locals[this->row - 1];
+            if (!local.name.empty()) {
+                this->originalName = wtl::Wide(local.name);
+            }
+            else if (local.IsNew() && this->originalName.empty()) {
+                this->DiscardRow();
+            }
+            else {
+                SetDlgItemTextW(this->dialog, IDC_NAME, this->originalName.c_str());
+            }
         }
 
         void Rename() {
@@ -371,6 +389,9 @@ namespace {
                     if (event == EN_CHANGE && this->row) {
                         this->Rename();
                     }
+                    else if (event == EN_KILLFOCUS && this->row) {
+                        this->FinishName();
+                    }
                     break;
                 case IDC_SCAN_STARTUP:
                     this->Options().scan_on_startup = IsDlgButtonChecked(this->dialog, id) == BST_CHECKED;
@@ -401,6 +422,7 @@ namespace {
         std::map<LibraryId, Folders> folders;
         HWND dialog = nullptr;
         std::optional<LibraryId> selected;
+        std::wstring originalName;
         int row = 0;
         bool loading = true;
     };
