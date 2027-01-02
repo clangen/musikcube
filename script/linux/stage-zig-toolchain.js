@@ -83,11 +83,16 @@ async function stage(root) {
         ? [
             'shared=false',
             'compile_only=false',
+            /* rustc adds -Wl,-O1 for optimized builds. Zig ignores that linker
+               option and warns about it. Keep compiler -O flags intact. */
             'for arg do',
+            '  shift',
             '  case "$arg" in',
+            '    -Wl,-O1) continue ;;',
             '    -shared) shared=true ;;',
             '    -c|-E|-S) compile_only=true ;;',
             '  esac',
+            '  set -- "$@" "$arg"',
             'done',
             `if $shared && ! $compile_only; then set -- "$@" ${quote(finalizer)}; fi`,
           ]
