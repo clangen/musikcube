@@ -84,6 +84,10 @@ int main() {
                 assert(Visible(panel.credits) && title.bottom <= credits.top && credits.bottom <= seek.top);
                 assert(title.right <= Bounds(panel.volumeLabel).left);
                 assert(Bounds(panel.elapsed).right == seek.left && Bounds(panel.durationLabel).left == seek.right);
+                assert(Bounds(panel.volumePercent).right == Bounds(panel.durationLabel).right);
+                if (compact || !flipped) {
+                    assert(bounds.right - Bounds(panel.durationLabel).right == scale.Pixels(4) + scale.Pixels(8));
+                }
                 assert(seek.right > seek.left && seek.bottom <= bounds.bottom);
                 assert(
                     Bounds(panel.previous).left == grid.left && Bounds(visualizer).right == Bounds(panel.next).right);

@@ -11,7 +11,7 @@ computer.ico  assets/Desktop/SVG/ic_fluent_desktop_16_regular.svg
 gruvbox/icons/computer-active.ico  Purple recolor of computer-gruvbox.ico for the selected Local tab.
 configure.ico  assets/Settings/SVG/ic_fluent_settings_16_regular.svg
 edit-find.ico  assets/Search/SVG/ic_fluent_search_16_filled.svg
-equalizer.ico  assets/Options/SVG/ic_fluent_options_16_regular.svg
+equalizer.ico  assets/Options/SVG/ic_fluent_options_16_regular.svg rotated 90 degrees clockwise.
 folder-music.ico  assets/Folder Open/SVG/ic_fluent_folder_open_16_regular.svg
 folder.ico  assets/Folder/SVG/ic_fluent_folder_16_regular.svg
 lightbulb.ico  assets/Lightbulb/SVG/ic_fluent_lightbulb_16_regular.svg
@@ -34,6 +34,10 @@ view-media-playlist.ico  assets/Text Bullet List Square/SVG/ic_fluent_text_bulle
 view-media-smart-playlist.ico  assets/Star/SVG/ic_fluent_star_16_regular.svg
 view-media-queue.ico  assets/Apps List/SVG/ic_fluent_apps_list_20_filled.svg
 view-media-track.ico  assets/Music Note 2/SVG/ic_fluent_music_note_2_16_filled.svg
-view-media-visualization.ico  assets/Data Bar Vertical/SVG/ic_fluent_data_bar_vertical_16_regular.svg
+
+Original musikcube artwork
+view-media-visualization.ico  Sine wave in a scope, rendered on a 16 by 16 canvas with round caps and no fill.
+    <rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke-width="1"/>
+    <path stroke-width="1.15" d="M3.5 8C4.25 6.65 4.78 5.35 5.75 5.35C7.65 5.35 8.35 10.65 10.25 10.65C11.22 10.65 11.75 9.35 12.5 8"/>
 
 Each theme.json defines #RRGGBB colors and references an icon folder relative to itself. An optional selectedTabIconSuffix picks alternate ICO files in the same folder.

@@ -43,7 +43,6 @@ LRESULT MainWindow::OnTools(WORD, WORD id, HWND, BOOL&) {
         else {
             equalizer = CreateDockedEqualizer(*session.musikcore, m_hWnd);
 
-            wtl::Frame::Opaque(equalizer);
             if (equalizer) {
                 frameLayout.tree.Move(DockItem::Equalizer, DockItem::Tracks, DockEdge::Bottom);
             }

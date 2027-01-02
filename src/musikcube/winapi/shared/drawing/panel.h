@@ -11,7 +11,7 @@ namespace wtl {
         if (!GetPropW(frame, BackdropProperty)) {
             return false;
         }
-        // Native views such as the equalizer can contain custom controls.
+        // Native views can contain custom controls.
         // Their descendants draw into the same opaque layer as their parent.
         for (HWND window = child; window && window != frame; window = GetParent(window)) {
             if (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_LAYERED) {

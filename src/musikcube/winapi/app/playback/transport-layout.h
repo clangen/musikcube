@@ -63,8 +63,8 @@ namespace TransportLayout {
         /* the compact layout puts both text and timeline below the grid.
         the volume controls stay centered even when the credits disappear. */
         const int infoLeft = compact ? left + pixels(2) : coverLeft + coverSpace;
-        const int infoRight = flipped && !compact ? gridLeft - gap : right;
-        const int available = compact ? right - left : infoRight - infoLeft;
+        const int infoRight = (flipped && !compact ? gridLeft : right) - gap;
+        const int available = infoRight - infoLeft;
         const int labelWidth = wtl::CaptionWidth(transport.volumeLabel);
         const int percentWidth = wtl::TextMetrics(transport.volumePercent).Width(L"100%");
         const int gapWidth = pixels(4);

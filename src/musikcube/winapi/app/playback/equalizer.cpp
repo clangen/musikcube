@@ -9,6 +9,7 @@
 #include "shared/layout/display-scale.h"
 #include "resources/resources.h"
 #include "shared/controls/slider.h"
+#include "shared/controls/label.h"
 #include <musikcore/equalizer.hpp>
 #include <commctrl.h>
 #include <algorithm>
@@ -89,6 +90,9 @@ namespace {
         HWND control = CreateWindowExW(0, type, label, WS_VISIBLE | WS_CHILD | style, 0, 0, 0, 0, dialog,
             (HMENU) (INT_PTR) id, GetModuleHandleW(nullptr), nullptr);
         SendMessageW(control, WM_SETFONT, SendMessageW(dialog, WM_GETFONT, 0, 0), FALSE);
+        if ((GetWindowLongPtrW(dialog, GWL_STYLE) & WS_CHILD) && !lstrcmpiW(type, L"STATIC")) {
+            wtl::Label::Attach(control);
+        }
 
         return control;
     }

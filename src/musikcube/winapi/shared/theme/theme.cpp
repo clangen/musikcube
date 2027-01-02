@@ -1,5 +1,5 @@
 #include "theme.h"
-#include "drawing/buffered-paint.h"
+#include "drawing/panel.h"
 #include <dwmapi.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -152,8 +152,16 @@ namespace wtl { namespace Theme {
             }
         }
 
+        bool IsEmbeddedPushButton(HWND button) {
+            const auto type = GetWindowLongPtrW(button, GWL_STYLE) & BS_TYPEMASK;
+            constexpr LONG_PTR embedded = WS_CHILD | DS_CONTROL;
+            return (type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON) &&
+                (GetWindowLongPtrW(GetParent(button), GWL_STYLE) & embedded) == embedded;
+        }
+
         LRESULT CALLBACK DialogButton(HWND button, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
-            if (!IsDark() && message == WM_UPDATEUISTATE) {
+            const bool custom = IsDark() || HasBackdrop(button) || IsEmbeddedPushButton(button);
+            if (!custom && message == WM_UPDATEUISTATE) {
                 w = MAKEWPARAM(UIS_SET, HIWORD(w) | UISF_HIDEFOCUS);
             }
 
@@ -161,25 +169,25 @@ namespace wtl { namespace Theme {
                 TRACKMOUSEEVENT tracking { sizeof(tracking), TME_LEAVE, button, 0 };
                 TrackMouseEvent(&tracking);
 
-                if (IsDark()) {
+                if (custom) {
                     InvalidateRect(button, nullptr, FALSE);
                 }
             }
 
-            if (message == WM_MOUSELEAVE && IsDark()) {
+            if (message == WM_MOUSELEAVE && custom) {
                 InvalidateRect(button, nullptr, FALSE);
             }
 
-            if (IsDark() && message == WM_ERASEBKGND) {
+            if (custom && message == WM_ERASEBKGND) {
                 return 1;
             }
 
-            if (IsDark() && (message == WM_PAINT || message == WM_PRINTCLIENT)) {
+            if (custom && (message == WM_PAINT || message == WM_PRINTCLIENT)) {
                 PAINTSTRUCT paint {};
                 HDC output = message == WM_PAINT ? BeginPaint(button, &paint) : reinterpret_cast<HDC>(w);
                 RECT bounds {};
                 GetClientRect(button, &bounds);
-                PaintBuffered(output, bounds, [&](HDC dc) {
+                PaintPanel(button, output, bounds, [&](HDC dc) {
                     const auto& palette = Current();
                     const auto style = GetWindowLongPtrW(button, GWL_STYLE) & BS_TYPEMASK;
                     const bool check = style == BS_CHECKBOX || style == BS_AUTOCHECKBOX || style == BS_3STATE ||
@@ -192,12 +200,16 @@ namespace wtl { namespace Theme {
                     const bool hot = IsWindowEnabled(button) && PtInRect(&bounds, cursor);
                     const bool pressed = (SendMessageW(button, BM_GETSTATE, 0, 0) & BST_PUSHED) != 0;
                     HBRUSH brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
-                    SetDCBrushColor(dc,
-                        (check || radio || group) ? palette.background
-                            : pressed             ? palette.controlPressed
-                            : hot                 ? palette.controlHover
-                                                  : palette.control);
-                    FillRect(dc, &bounds, brush);
+                    if (check || radio || group) {
+                        FillPanel(button, dc, bounds, palette.background);
+                    }
+                    else {
+                        SetDCBrushColor(dc,
+                            pressed   ? palette.controlPressed
+                                : hot ? palette.controlHover
+                                      : palette.control);
+                        FillRect(dc, &bounds, brush);
+                    }
                     SetBkMode(dc, TRANSPARENT);
                     SetTextColor(dc, IsWindowEnabled(button) ? palette.foreground : palette.mutedForeground);
                     auto font = reinterpret_cast<HFONT>(SendMessageW(button, WM_GETFONT, 0, 0));
@@ -260,8 +272,12 @@ namespace wtl { namespace Theme {
                         FrameRect(dc, &bounds, brush);
                     }
 
-                    DrawTextW(dc, label, -1, &text,
-                        DT_SINGLELINE | DT_VCENTER | ((check || radio || group) ? DT_LEFT : DT_CENTER));
+                    if (check || radio || group) {
+                        DrawPanelText(button, dc, label, -1, text, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+                    }
+                    else {
+                        DrawTextW(dc, label, -1, &text, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+                    }
                     if (GetFocus() == button && !(SendMessageW(button, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
                         RECT focus = bounds;
                         InflateRect(&focus, -2, -2);
@@ -283,7 +299,7 @@ namespace wtl { namespace Theme {
 
             LRESULT result = DefSubclassProc(button, message, w, l);
 
-            if (IsDark() &&
+            if (custom &&
                 (message == BM_SETCHECK || message == BM_SETSTATE || message == WM_ENABLE || message == WM_SETTEXT ||
                     message == WM_SETFOCUS || message == WM_KILLFOCUS))
             {
@@ -330,31 +346,32 @@ namespace wtl { namespace Theme {
         }
 
         LRESULT CALLBACK DialogCombo(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+            const bool custom = IsDark() || HasBackdrop(window);
             const auto type = GetWindowLongPtrW(window, GWL_STYLE) & 0x3;
 
             if (message == WM_MOUSEMOVE) {
                 TRACKMOUSEEVENT tracking { sizeof(tracking), TME_LEAVE, window, 0 };
                 TrackMouseEvent(&tracking);
 
-                if (IsDark()) {
+                if (custom) {
                     InvalidateRect(window, nullptr, FALSE);
                 }
             }
 
-            if (message == WM_MOUSELEAVE && IsDark()) {
+            if (message == WM_MOUSELEAVE && custom) {
                 InvalidateRect(window, nullptr, FALSE);
             }
 
-            if (IsDark() && type == CBS_DROPDOWNLIST && message == WM_ERASEBKGND) {
+            if (custom && type == CBS_DROPDOWNLIST && message == WM_ERASEBKGND) {
                 return 1;
             }
 
-            if (IsDark() && type == CBS_DROPDOWNLIST && (message == WM_PAINT || message == WM_PRINTCLIENT)) {
+            if (custom && type == CBS_DROPDOWNLIST && (message == WM_PAINT || message == WM_PRINTCLIENT)) {
                 PAINTSTRUCT paint {};
                 HDC output = message == WM_PAINT ? BeginPaint(window, &paint) : reinterpret_cast<HDC>(w);
                 RECT bounds {};
                 GetClientRect(window, &bounds);
-                PaintBuffered(output, bounds, [&](HDC dc) {
+                PaintOpaque(window, output, bounds, [&](HDC dc) {
                     const auto& palette = Current();
                     HBRUSH brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
                     SetDCBrushColor(dc, palette.surface);
@@ -405,7 +422,7 @@ namespace wtl { namespace Theme {
 
             LRESULT result = DefSubclassProc(window, message, w, l);
 
-            if (IsDark() &&
+            if (custom &&
                 (message == CB_SETCURSEL || message == WM_ENABLE || message == WM_SETTEXT || message == WM_SETFOCUS ||
                     message == WM_KILLFOCUS || message == WM_KEYUP || message == WM_LBUTTONUP ||
                     message == WM_MOUSEWHEEL))
@@ -438,6 +455,12 @@ namespace wtl { namespace Theme {
         }
 
         LRESULT CALLBACK DialogTheme(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+            if (message == WM_ERASEBKGND && HasBackdrop(window)) {
+                RECT bounds {};
+                GetClientRect(window, &bounds);
+                FillPanel(window, reinterpret_cast<HDC>(w), bounds, Current().background);
+                return TRUE;
+            }
             if (message == WM_SHOWWINDOW && w) {
                 EnumChildWindows(window, ThemeDialogChild, 0);
             }

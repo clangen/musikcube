@@ -212,19 +212,19 @@ namespace wtl {
                 Gdiplus::Graphics graphics(dc);
                 graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
                 graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-                const float radius = (channel.bottom - channel.top) / 2.f;
+                const float radius = (vertical ? channel.right - channel.left : channel.bottom - channel.top) / 2.f;
                 RoundedBox(graphics, channel, radius, Tint(colors.foreground, 46));
                 RoundedBox(graphics, fill, radius, Tint(IsWindowEnabled(bar) ? colors.accent : colors.border));
 
-                const int width = MulDiv(10, dpi, USER_DEFAULT_SCREEN_DPI);
-                const int height = MulDiv(14, dpi, USER_DEFAULT_SCREEN_DPI);
-                const int x = marker - width / 2;
-                const int y = (channel.top + channel.bottom - height) / 2;
+                const int width = MulDiv(vertical ? 14 : 10, dpi, USER_DEFAULT_SCREEN_DPI);
+                const int height = MulDiv(vertical ? 10 : 14, dpi, USER_DEFAULT_SCREEN_DPI);
+                const int x = vertical ? (channel.left + channel.right - width) / 2 : marker - width / 2;
+                const int y = vertical ? marker - height / 2 : (channel.top + channel.bottom - height) / 2;
                 const bool light = !Theme::IsDark();
                 const auto thumb = light ? colors.surface : colors.foreground;
                 const auto edge = focused ? colors.accent : colors.border;
-                RoundedBox(graphics, { x, y, x + width, y + height }, width / 2.f, Tint(thumb), Tint(edge),
-                    focused || light ? dpi / float(USER_DEFAULT_SCREEN_DPI) : 0);
+                RoundedBox(graphics, { x, y, x + width, y + height }, std::min(width, height) / 2.f, Tint(thumb),
+                    Tint(edge), focused || light ? dpi / float(USER_DEFAULT_SCREEN_DPI) : 0);
             }
         };
     }

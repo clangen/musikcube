@@ -132,7 +132,6 @@ LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
         if (frameLayout.tree.Contains(DockItem::Equalizer)) {
             equalizer = CreateDockedEqualizer(*session.musikcore, m_hWnd);
 
-            wtl::Frame::Opaque(equalizer);
             if (!equalizer) {
                 frameLayout.tree.Remove(DockItem::Equalizer);
             }

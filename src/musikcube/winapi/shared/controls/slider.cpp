@@ -20,7 +20,7 @@ namespace wtl {
             GetClientRect(bar, &r);
             const auto dpi = GetDpiForWindow(bar);
             const bool vertical = (GetWindowLongPtrW(bar, GWL_STYLE) & TBS_VERT) != 0;
-            const auto& style = vertical ? ControlStyle::Solid() : ControlStyle::For(bar);
+            const auto& style = ControlStyle::For(bar);
             const int thickness = MulDiv(style.trackHeight, dpi, USER_DEFAULT_SCREEN_DPI);
             // Both input and painting use the same endpoints, even in narrow panes.
             const int length = vertical ? r.bottom : r.right;

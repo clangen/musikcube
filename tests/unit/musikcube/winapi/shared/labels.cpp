@@ -493,9 +493,10 @@ namespace {
         // Inspect the actual premultiplied pixels even on a desktop with transparency disabled.
         assert(SetPropW(parent, wtl::BackdropProperty, parent));
         RECT bounds { 0, 0, 120, 32 };
+        RECT canvas { 0, 0, 120, 120 };
         HDC dc = nullptr;
         BP_PAINTPARAMS params { sizeof(params), BPPF_NOCLIP | BPPF_ERASE };
-        auto buffer = BeginBufferedPaint(target, &bounds, BPBF_TOPDOWNDIB, &params, &dc);
+        auto buffer = BeginBufferedPaint(target, &canvas, BPBF_TOPDOWNDIB, &params, &dc);
         RGBQUAD* pixels = nullptr;
         int stride = 0;
         assert(buffer && SUCCEEDED(GetBufferedPaintBits(buffer, &pixels, &stride)));
@@ -652,7 +653,56 @@ namespace {
             SendMessageW(slider, WM_LBUTTONUP, 0, MAKELPARAM(x, 16));
             assert(SendMessageW(slider, TBM_GETPOS, 0, 0) == (x ? 50 : -50));
         }
+
+        /* the docked equalizer shares the frame tint across the dialog, labels and bands. */
+        const auto horizontal = wtl::Slider::TrackBounds(slider);
         DestroyWindow(slider);
+        const auto pane = CreateWindowExW(0, L"#32770", L"", WS_CHILD | DS_CONTROL, 0, 0, 32, 120, parent, nullptr,
+            GetModuleHandleW(nullptr), nullptr);
+        assert(pane);
+        wtl::Theme::ApplyCaption(pane);
+        const auto label = Child(pane, WC_STATICW, SS_CENTER);
+        assert(wtl::Label::Attach(label));
+        RemovePropW(parent, wtl::BackdropProperty);
+        SendMessageW(pane, WM_CTLCOLORSTATIC, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(label));
+        assert(GetBkColor(dc) == wtl::Theme::Current().background);
+        assert(SetPropW(parent, wtl::BackdropProperty, parent));
+        const auto checkTint = [&](HWND child, UINT message) {
+            PatBlt(dc, 0, 0, 32, 32, BLACKNESS);
+            SendMessageW(child, message, reinterpret_cast<WPARAM>(dc), 0);
+            GdiFlush();
+            assert(alpha(0, 0) == base);
+        };
+        checkTint(pane, WM_ERASEBKGND);
+        checkTint(label, WM_PRINTCLIENT);
+        const auto enable = Child(pane, WC_BUTTONW, BS_AUTOCHECKBOX);
+        wtl::Theme::ApplyCaption(pane);
+        checkTint(enable, WM_PRINTCLIENT);
+        wtl::Theme::SetMode(wtl::Theme::Mode::Light);
+        checkTint(enable, WM_PRINTCLIENT);
+        wtl::Theme::SetMode(wtl::Theme::Mode::Dark);
+        const auto band = Child(pane, TRACKBAR_CLASSW, TBS_VERT | TBS_NOTICKS);
+        assert(wtl::Slider::Attach(band));
+        MoveWindow(band, 0, 0, 32, 120, FALSE);
+        const auto vertical = wtl::Slider::TrackBounds(band);
+        assert(vertical.top == horizontal.left && vertical.bottom == horizontal.right);
+        assert(vertical.right - vertical.left == horizontal.bottom - horizontal.top);
+        SendMessageW(band, TBM_SETRANGE, FALSE, MAKELONG(0, 400));
+        SendMessageW(band, TBM_SETPOS, TRUE, 100);
+        draw.hdr.hwndFrom = band;
+        assert(wtl::Slider::Draw(draw, true) == CDRF_SKIPDEFAULT);
+        GdiFlush();
+        assert(alpha(0, 0) == base);
+        const auto marker = vertical.top + MulDiv(vertical.bottom - vertical.top - 1, 100, 400);
+        assert(GetPixel(dc, 16, marker) == wtl::Theme::Current().foreground);
+        assert(GetPixel(dc, 16, 53) == wtl::Theme::Current().accent);
+        assert(GetPixel(dc, 16, 82) != wtl::Theme::Current().accent);
+        for (int y : { 0, 119 }) {
+            SendMessageW(band, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(16, y));
+            SendMessageW(band, WM_LBUTTONUP, 0, MAKELPARAM(16, y));
+            assert(SendMessageW(band, TBM_GETPOS, 0, 0) == (y ? 400 : 0));
+        }
+        DestroyWindow(pane);
         EndBufferedPaint(buffer, FALSE);
         RemovePropW(parent, wtl::BackdropProperty);
     }
