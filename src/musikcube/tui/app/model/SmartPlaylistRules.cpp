@@ -99,7 +99,7 @@ namespace smart {
             const api::TrackPredicateQuerySchema& schema;
             const Rule*& invalid;
 
-            const wchar_t* Write(const Rule& rule, api::Predicate& output) {
+            const char* Write(const Rule& rule, api::Predicate& output) {
                 this->invalid = &rule;
                 auto* node = &output;
                 for (unsigned i = 0; i < rule.negations; ++i) {
@@ -110,7 +110,7 @@ namespace smart {
 
                 if (rule.Group()) {
                     if (rule.children.empty()) {
-                        return L"smart_group_empty";
+                        return "smart_group_empty";
                     }
                     for (const auto& child : rule.children) {
                         if (auto error = this->Write(*child, node->children.emplace_back())) {
@@ -125,20 +125,20 @@ namespace smart {
 
                 auto test = this->schema.FindTest(rule.field, rule.op);
                 if (!test || test->operand > MC_OPERAND_DAYS) {
-                    return L"smart_unsupported";
+                    return "smart_unsupported";
                 }
 
                 node->field = rule.field;
                 if (test->operand == MC_OPERAND_TEXT) {
                     if (rule.value.empty()) {
-                        return L"smart_enter_value";
+                        return "smart_enter_value";
                     }
                     node->text = rule.value;
                 }
                 else if (test->operand != MC_OPERAND_NONE) {
                     auto value = Number(rule.value);
                     if (!value || *value < test->minimum || *value > test->maximum) {
-                        return L"smart_bad_number";
+                        return "smart_bad_number";
                     }
                     node->number = *value;
                 }
@@ -198,19 +198,19 @@ namespace smart {
         return this->root.get();
     }
 
-    const wchar_t* Draft::Build(
+    const char* Draft::Build(
         const api::TrackPredicateQuerySchema& schema, api::TrackPredicateQuery& query, const Rule*& invalid) const
     {
         invalid = nullptr;
         query = {};
         if (!this->root || std::find(schema.orders.begin(), schema.orders.end(), this->order) == schema.orders.end()) {
-            return L"smart_unsupported";
+            return "smart_unsupported";
         }
         query.order = this->order;
         if (this->limited) {
             auto value = Number(this->limit);
             if (!value || *value < 1 || *value > INT32_MAX) {
-                return L"smart_limit_error";
+                return "smart_limit_error";
             }
             query.maxTracks = static_cast<uint32_t>(*value);
         }

@@ -40,11 +40,6 @@ namespace {
             showSavedValues(*rule.children[i], node->children[i]);
         }
     }
-
-    std::string validationMessage(const wchar_t* key) {
-        std::wstring ascii(key);
-        return _TSTR(std::string(ascii.begin(), ascii.end()));
-    }
 }
 
 SmartPlaylistOverlay::SmartPlaylistOverlay(api::Context& context, api::Library library, int64_t id)
@@ -398,7 +393,7 @@ void SmartPlaylistOverlay::Validate(bool immediate) {
     query needs to wait for a pause between edits. */
     api::TrackPredicateQuery query;
     if (const auto* key = this->draft.Build(this->schema, query, this->invalid)) {
-        this->SetStatus(validationMessage(key));
+        this->SetStatus(_TSTR(key));
         return;
     }
     this->Debounce(CountMatches, 0, 0, immediate ? 0 : previewDelayMs);

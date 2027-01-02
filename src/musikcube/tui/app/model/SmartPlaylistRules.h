@@ -29,7 +29,7 @@ namespace smart {
         bool Unfiltered() const { return root && root->op == MC_PRED_MATCH_ALL && !root->negations; }
 
         /* return a message key and identify the first invalid rule without moving focus. */
-        const wchar_t* Build(
+        const char* Build(
             const api::TrackPredicateQuerySchema& schema, api::TrackPredicateQuery& query, const Rule*& invalid) const;
     };
 
