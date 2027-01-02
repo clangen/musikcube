@@ -221,7 +221,8 @@ foreach(stage IN ITEMS entry initialize shutdown)
   if(MSVC AND stage STREQUAL "entry")
     # this fixture deliberately throws from an extern "C" entry point.
     # disable MSVC's assumption that C functions cannot throw.
-    target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/EHsc->")
+    set_property(TARGET ${target} PROPERTY MUSIKCUBE_CUSTOM_EH ON)
+    target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/EHs>")
   endif()
   set_target_properties(${target} PROPERTIES
     ARCHIVE_OUTPUT_DIRECTORY "${provider_output_directory}"

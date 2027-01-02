@@ -43,3 +43,10 @@ function(musikcube_check_cxx20)
 endfunction()
 
 musikcube_check_cxx20()
+
+# Move CMake's default exception mode into the target options so targets
+# that need a different mode don't pass conflicting /EH switches to cl.
+if(MSVC AND CMAKE_CXX_FLAGS MATCHES "(^| )[-/]EHsc( |$)")
+  string(REGEX REPLACE "(^| )[-/]EHsc( |$)" " " CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+  add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<BOOL:$<TARGET_PROPERTY:MUSIKCUBE_CUSTOM_EH>>>>:/EHsc>")
+endif()
