@@ -92,7 +92,12 @@ namespace {
         runtime::Dispatcher loggerDispatcher{"logger"};
     };
 
+    // Older libc++ versions only support atomic operations on shared_ptr directly.
+#ifdef __cpp_lib_atomic_shared_ptr
+    std::atomic<std::shared_ptr<Logger>> logger;
+#else
     std::shared_ptr<Logger> logger;
+#endif
     std::mutex lifecycle;
 }
 
