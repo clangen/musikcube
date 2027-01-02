@@ -141,8 +141,6 @@
     "settings_degrade_256": "bajar a una paleta de 256 colores",
     "settings_enable_disable_plugins": "configurar plugins",
     "settings_enable_transparency": "fondo transparente",
-    "settings_first_run_dialog_body": "¡añade algunas carpetas que contengan música, y luego presiona '%s' para ver la librería y empezar a escuchar!\n\npara investigar problemas, pulsa '%s' para entrar a la consola.\n\notros atajos de teclado se pueden ver en la barra de comandos abajo de la pantalla. intercambia el modo comando presionando 'ESCAPE'.\n\nselecciona 'ok' para empezar.",
-    "settings_first_run_dialog_title": "¡bienvenido a musikcube!",
     "settings_hotkey_tester": "atajos de teclado",
     "settings_last_fm": "last.fm",
     "settings_last_fm_dialog_message_link_error": "hubo un problema al conseguir el token de last.fm.\n\npor favor, inténtalo de nuevo más tarde.",

@@ -26,7 +26,7 @@ function stageLocale(runtime) {
   const resource = JSON.parse(fs.readFileSync(join(locales, 'en_US.json'), 'utf8'));
   resource.integers.track_search_sort_order_width = SORT_OVERLAY_WIDTH;
   resource.strings.settings_configure_local_libraries = local;
-  resource.strings.settings_configure_local_library = 'configure this local music library';
+  resource.strings.settings_local_rename_title = 'rename this local music library';
   resource.strings.settings_local_default = 'local music library (default on this device)';
   resource.strings.settings_library_name = 'display name for this library:';
   resource.strings.settings_configure_remote_libraries = remote;
@@ -153,7 +153,7 @@ async function checkLocale(terminal) {
   const missing = 'Choose a directory containing musik.db.';
   await terminal.press('o', missing);
   await terminal.press('\r', selector, { absent: missing });
-  await terminal.press('a', ['display name for this library:', 'show this library in the tab bar']);
+  await terminal.press('a', 'display name for this library:');
   await terminal.press('Jazz', 'display name for this library: Jazz');
   await terminal.press(
     '\x1bs',
@@ -162,6 +162,11 @@ async function checkLocale(terminal) {
       absent: ['display name for this library:', 'local via daemon'],
     },
   );
+  await terminal.press('e', [
+    'rename this local music library',
+    'display name for this library: Jazz',
+  ]);
+  await terminal.press('\x1b', '> Jazz', { absent: 'rename this local music library' });
   await terminal.click(sync);
   await terminal.expect('[ ] ' + sync);
   await terminal.click(remove);
@@ -193,11 +198,10 @@ async function checkLocale(terminal) {
   await terminal.press('c', firstRow, { absent: 'Jazz' });
   await terminal.press('\r', selector, { absent: firstRow });
   const show = 'show this library in the tab bar';
-  await terminal.press('e', '[x] ' + show);
-  await terminal.press(' ', '[ ] ' + show);
-  await terminal.press('\x1bs', 'Show another tab before hiding');
-  await terminal.press('\r', '[ ] ' + show, { absent: 'Show another tab' });
-  await terminal.press('\x1b', selector, { absent: show });
+  await terminal.expect('[x] ' + show, { absent: 'e  rename' });
+  await terminal.click(show);
+  await terminal.expect('Show another tab before hiding');
+  await terminal.press('\r', '[x] ' + show, { absent: 'Show another tab' });
   await terminal.press('\x1b', '> ' + local, { absent: selector });
 }
 

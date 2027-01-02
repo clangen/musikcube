@@ -94,7 +94,6 @@ namespace musik {
                 bool IsLibraryConnected();
 
                 void RunUpdateCheck();
-                void SetInitialLayout();
                 LayoutPtr ResolveLibraryLayout();
                 void CloseLibraryLayout();
                 void SwitchToPlayQueue();

@@ -159,6 +159,12 @@ namespace musik { namespace cube {
                 [id](const auto& local) { return local.id == id; });
         }
 
+        bool NeedsDefaultLibrarySetup(const core::api::Context& context) const {
+            /* hidden libraries still count even when only the default tab is open. */
+            return this->locals.empty() && this->remotes.empty() &&
+                !context.GetDefaultLocalLibrary().GetStatus().configured;
+        }
+
         bool IsOpen(LibraryId id) const {
             return std::find(this->order.begin(), this->order.end(), id) != this->order.end();
         }

@@ -162,7 +162,8 @@ impl Browser {
         }
         let selected = library.settings().selected;
         if screen == Screen::Indexer
-            || (library.settings().tabs.len() == 1
+            || (library.settings().locals.is_empty()
+                && library.settings().servers.is_empty()
                 && library.local_state(selected).is_some()
                 && library.local_paths(selected)?.is_empty())
         {

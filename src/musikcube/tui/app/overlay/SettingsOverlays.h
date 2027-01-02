@@ -38,6 +38,5 @@
 
 namespace musik { namespace cube { namespace SettingsOverlays {
     void ShowLocaleOverlay(std::function<void()> callback);
-    void CheckShowFirstRunDialog();
     void CheckShowTlsWarningDialog();
 } } }

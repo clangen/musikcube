@@ -8,6 +8,46 @@ const { withRuntime } = require('../support/artifacts');
 const { stageTestRuntime } = require('../../scripts/test-runtime');
 const { SEARCH_INPUT, FIRST_TRACK } = require('../support/library');
 
+async function checkStartup(runtime, windowsHost, root) {
+  const hiddenLocal = { locals: [{ id: 1, name: 'Archive', directory: join(root, 'archive') }] };
+  const hiddenRemote = { servers: [{ id: 1, name: 'Home', host: 'localhost' }] };
+  for (const saved of [null, hiddenLocal, hiddenRemote]) {
+    const profile = fs.mkdtempSync(join(root, 'startup-'));
+    const settings = join(profile, 'musikcube');
+    fs.mkdirSync(settings);
+    fs.writeFileSync(join(settings, 'settings.json'), JSON.stringify({ AutoUpdateCheck: false }));
+    if (saved) {
+      fs.writeFileSync(
+        join(settings, 'libraries.json'),
+        JSON.stringify({ servers: [], ...saved, tabs: [0], selected: 0 }),
+      );
+    }
+    const terminal = new Terminal(
+      runtime,
+      { ...process.env, APPDATA: profile, USERPROFILE: profile },
+      26,
+      100,
+      { windowsHost },
+    );
+    try {
+      if (!saved) {
+        await terminal.expect(['> local library (default)', 'music paths', 'ESC  cancel']);
+        await terminal.press('\x1b', '^D  quit', { absent: 'music paths' });
+      } else {
+        await terminal.expect('^D  quit', { absent: 'music paths' });
+      }
+      await terminal.press('t', SEARCH_INPUT, { absent: 'music paths' });
+      terminal.send('\x04');
+      await terminal.expectExit();
+    } catch (error) {
+      terminal.saveArtifacts(root);
+      throw error;
+    } finally {
+      await terminal.close();
+    }
+  }
+}
+
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -26,6 +66,7 @@ async function main() {
     fs.cpSync(join(dirname(executable), 'resources', 'tui'), join(runtime, 'resources', 'tui'), {
       recursive: true,
     });
+    await checkStartup(runtime, windowsHost, root);
     const output = execFileSync(
       process.execPath,
       [
@@ -55,7 +96,6 @@ async function main() {
     fs.writeFileSync(
       join(profile, 'musikcube', 'settings.json'),
       JSON.stringify({
-        FirstRunSettingsDisplayed: true,
         AutoUpdateCheck: false,
       }),
     );

@@ -56,11 +56,13 @@ namespace {
     constexpr auto cancelKey = "ESC";
     constexpr auto addLibraryKey = "a";
     constexpr auto openLibraryKey = "o";
-    constexpr auto editLibraryKey = "e";
+    constexpr auto renameKey = "e";
     constexpr auto removeLibraryKey = "r";
     constexpr auto chooseLibraryKey = "c";
     constexpr auto addKey = "SPACE";
     constexpr auto removeKey = "KEY_DC";
+    /* the browser frame occupies the outermost column on either side. */
+    constexpr int horizontalMargin = 2;
 
     Color highlight(ScrollableWindow* window, size_t index, size_t, IScrollAdapter::EntryPtr) {
         if (window->GetScrollPosition().logicalIndex != index) {
@@ -69,29 +71,22 @@ namespace {
         return window->IsFocused() ? Color::ListItemHighlighted : Color::ListItemHighlightedUnfocused;
     }
 
-    class LocalLibraryEditor final : public OverlayBase {
+    class LibraryNameEditor final : public OverlayBase {
     public:
-        using Apply = std::function<bool(std::string, bool)>;
+        using Apply = std::function<bool(std::string)>;
 
-        LocalLibraryEditor(const std::string& title, bool primary, bool visible, Apply apply)
+        LibraryNameEditor(const std::string& title, const std::string& name, Apply apply)
         : apply(std::move(apply)) {
-            this->SetFrameTitle(primary ? _TSTR("settings_local_default") : _TSTR("settings_configure_local_library"));
-            if (!primary) {
-                this->label = std::make_shared<TextLabel>(_TSTR("settings_library_name"));
-                this->name = std::make_shared<TextInput>(TextInput::StyleLine);
-                style(*this->label);
-                style(*this->name);
-                this->name->SetEnterEnabled(false);
-                this->name->SetText(title);
-                this->name->SetFocusOrder(0);
-                this->AddWindow(this->label);
-                this->AddWindow(this->name);
-            }
-            style(*this->showTab);
-            this->showTab->SetText(_TSTR("settings_library_show_tab"));
-            this->showTab->SetChecked(visible);
-            this->showTab->SetFocusOrder(1);
-            this->AddWindow(this->showTab);
+            this->SetFrameTitle(title);
+            this->label = std::make_shared<TextLabel>(_TSTR("settings_library_name"));
+            this->name = std::make_shared<TextInput>(TextInput::StyleLine);
+            style(*this->label);
+            style(*this->name);
+            this->name->SetEnterEnabled(false);
+            this->name->SetText(name);
+            this->name->SetFocusOrder(0);
+            this->AddWindow(this->label);
+            this->AddWindow(this->name);
             this->buttons->SetAlignment(text::AlignRight);
             this->buttons->AddShortcut(cancelKey, _TSTR("button_cancel"));
             this->buttons->AddShortcut(saveKey, _TSTR("button_ok"));
@@ -102,21 +97,18 @@ namespace {
         }
 
         void Layout() override {
-            const int labelWidth = this->label ? bounded_int(this->label->Length()) : 0;
-            const int width = std::max({ 40, labelWidth + 25, bounded_int(this->showTab->Length()) + 4,
-                bounded_int(u8cols(this->GetFrameTitle())) + 6,
+            const int labelWidth = bounded_int(this->label->Length());
+            const int width = std::max({ 40, labelWidth + 25, bounded_int(u8cols(this->GetFrameTitle())) + 6,
                 bounded_int(ShortcutsWindow::ShortcutWidth(cancelKey, _TSTR("button_cancel")) +
-                    ShortcutsWindow::ShortcutWidth(saveKey, _TSTR("button_ok"))) + 4 });
-            const int w = std::min(width, Screen::GetWidth());
-            const int h = this->name ? 6 : 5;
+                    ShortcutsWindow::ShortcutWidth(saveKey, _TSTR("button_ok"))) +
+                    4 });
+            const int w = std::min(width, Screen::GetWidth() - 2 * horizontalMargin);
+            constexpr int h = 5;
             this->MoveAndResize((Screen::GetWidth() - w) / 2, (Screen::GetHeight() - h) / 2, w, h);
             const int cx = this->GetContentWidth();
-            if (this->name) {
-                const int label = std::min(labelWidth, cx - 11);
-                this->label->MoveAndResize(1, 0, label, 1);
-                this->name->MoveAndResize(label + 2, 0, cx - label - 3, 1);
-            }
-            this->showTab->MoveAndResize(1, this->name ? 1 : 0, cx - 2, 1);
+            const int label = std::min(labelWidth, cx - 11);
+            this->label->MoveAndResize(1, 0, label, 1);
+            this->name->MoveAndResize(label + 2, 0, cx - label - 3, 1);
             this->buttons->MoveAndResize(0, h - 3, cx, 1);
         }
 
@@ -126,7 +118,7 @@ namespace {
                 return true;
             }
             if (key == saveKey || key == "KEY_ENTER") {
-                if (this->apply(this->name ? this->name->GetText() : "", this->showTab->IsChecked())) {
+                if (this->apply(this->name->GetText())) {
                     this->Dismiss();
                 }
                 return true;
@@ -138,7 +130,6 @@ namespace {
         Apply apply;
         std::shared_ptr<TextLabel> label;
         std::shared_ptr<TextInput> name;
-        std::shared_ptr<Checkbox> showTab = std::make_shared<Checkbox>();
         std::shared_ptr<ShortcutsWindow> buttons = std::make_shared<ShortcutsWindow>();
     };
 }
@@ -168,7 +159,9 @@ LocalLibrarySettingsLayout::LocalLibrarySettingsLayout(
     this->actions = std::make_shared<ShortcutsWindow>();
     for (const auto& shortcuts : { this->choose, this->actions }) {
         shortcuts->SetAlignment(text::AlignRight);
-        shortcuts->SetChangedCallback([this](const auto& key) { this->KeyPress(key); });
+        shortcuts->SetChangedCallback([this](const auto& key) {
+            this->KeyPress(key);
+        });
         this->AddWindow(shortcuts);
     }
 
@@ -208,6 +201,8 @@ LocalLibrarySettingsLayout::LocalLibrarySettingsLayout(
 
     this->dotfiles = checkbox("settings_show_dotfiles", showDotfiles);
     this->dotfiles->CheckChanged.connect(this, &LocalLibrarySettingsLayout::OnDotfilesChanged);
+    this->showTab = checkbox("settings_library_show_tab");
+    this->showTab->CheckChanged.connect(this, &LocalLibrarySettingsLayout::OnShowTabChanged);
     this->sync = checkbox("settings_sync_on_startup");
     this->removeMissing = checkbox("settings_remove_missing");
     this->sync->CheckChanged.connect(this, &LocalLibrarySettingsLayout::OnScanOptionsChanged);
@@ -256,13 +251,16 @@ void LocalLibrarySettingsLayout::Layout() {
     const int pathsWidth = bounded_int(u8cols(this->pathsList->GetFrameTitle())) + 6;
     const bool primary = this->id == DefaultLocalLibrary;
     const bool managed = primary && this->daemon;
-    const int chooseWidth = bounded_int(ShortcutsWindow::ShortcutWidth(chooseLibraryKey, _TSTR("settings_local_choose")));
-    const int editWidth = bounded_int(ShortcutsWindow::ShortcutWidth(addLibraryKey, _TSTR("settings_library_add")) +
-        ShortcutsWindow::ShortcutWidth(editLibraryKey, _TSTR("settings_library_edit")) +
-        (primary ? 0 : ShortcutsWindow::ShortcutWidth(removeLibraryKey, _TSTR("settings_library_remove"))));
+    const int chooseWidth =
+        bounded_int(ShortcutsWindow::ShortcutWidth(chooseLibraryKey, _TSTR("settings_local_choose")));
+    int editWidth = bounded_int(ShortcutsWindow::ShortcutWidth(addLibraryKey, _TSTR("settings_library_add")));
+    if (!primary) {
+        editWidth += bounded_int(ShortcutsWindow::ShortcutWidth(renameKey, _TSTR("settings_local_rename")) +
+            ShortcutsWindow::ShortcutWidth(removeLibraryKey, _TSTR("settings_library_remove")));
+    }
     const int commands = chooseWidth + editWidth;
     const bool unavailable = !this->paths.contains(this->id);
-    const auto controls = { unavailable ? nullptr : this->dotfiles, managed ? nullptr : this->sync,
+    const auto controls = { unavailable ? nullptr : this->dotfiles, this->showTab, managed ? nullptr : this->sync,
         managed ? nullptr : this->removeMissing, primary ? this->viaDaemon : nullptr };
     int options = 0;
     int labelWidth = unavailable ? bounded_int(this->notice->Length()) : 0;
@@ -273,12 +271,9 @@ void LocalLibrarySettingsLayout::Layout() {
         }
     }
 
-    /* use the outer margins for longer translations on narrow screens. */
     const int selectorWidth = bounded_int(this->selector->Length());
     const int daemonWidth = primary && this->viaDaemon ? bounded_int(this->viaDaemon->Length()) + 2 : 0;
-    const int minimum = std::max({ buttonsWidth + daemonWidth, actionsWidth, commands, browseWidth + pathsWidth,
-        labelWidth, selectorWidth + 1, bounded_int(u8cols(this->GetFrameTitle())) + 4 });
-    const int margin = minimum + 4 <= Screen::GetWidth() ? 1 : 0;
+    const int margin = labelWidth + 2 <= Screen::GetWidth() - 2 * horizontalMargin ? horizontalMargin : 1;
     const int width = Screen::GetWidth() - 2 * margin;
     const int height = std::min(Screen::GetHeight(), unavailable ? 7 + options : 18);
     this->MoveAndResize(margin, (Screen::GetHeight() - height) / 2, width, height);
@@ -297,9 +292,10 @@ void LocalLibrarySettingsLayout::Layout() {
     this->actions->MoveAndResize(std::max(0, cx - editWidth), top - 1, std::min(cx, editWidth), 1);
     const int footer = this->GetContentHeight() - (wrap ? 2 : 1);
     const int available = footer - top - options;
-    /* keep one directory row when both command bars wrap. the shortcuts
-    tighten their spacing to share the last line with the daemon checkbox. */
-    const bool shareFooter = !unavailable && daemonWidth && available < 3;
+    /* keep a directory row when both command bars wrap. pair Show tab
+    with another checkbox before moving the daemon option into the footer. */
+    const bool pairOptions = !unavailable && available < 3;
+    const bool shareFooter = pairOptions && daemonWidth && available < 2;
     int y = top;
     if (unavailable) {
         this->notice->MoveAndResize(inset, y++, cx - 2 * inset, 1);
@@ -312,8 +308,19 @@ void LocalLibrarySettingsLayout::Layout() {
         this->pathActions->MoveAndResize(0, footer, wrap ? cx : actionsWidth, 1);
         y += listHeight;
     }
+    const int tabWidth = std::min(bounded_int(this->showTab->Length()), cx / 2);
+    const int remaining = cx - 2 * inset - tabWidth - 2;
+    const auto paired = bounded_int(this->sync->Length()) <= remaining ? this->sync : this->dotfiles;
     for (const auto& control : controls) {
-        if (shareFooter && control == this->viaDaemon) {
+        if (pairOptions && control == this->showTab) {
+            continue;
+        }
+        if (pairOptions && control == paired) {
+            const bool tabFirst = paired == this->sync;
+            this->showTab->MoveAndResize(tabFirst ? inset : cx - inset - tabWidth, y, tabWidth, 1);
+            control->MoveAndResize(tabFirst ? inset + tabWidth + 2 : inset, y++, remaining, 1);
+        }
+        else if (shareFooter && control == this->viaDaemon) {
             control->MoveAndResize(1, this->GetContentHeight() - 1, daemonWidth - 1, 1);
         }
         else if (control) {
@@ -375,8 +382,8 @@ void LocalLibrarySettingsLayout::Select(LibraryId id) {
     this->selector->SetText("> " + title);
     this->actions->RemoveAll();
     this->actions->AddShortcut(addLibraryKey, _TSTR("settings_library_add"));
-    this->actions->AddShortcut(editLibraryKey, _TSTR("settings_library_edit"));
     if (!primary) {
+        this->actions->AddShortcut(renameKey, _TSTR("settings_local_rename"));
         this->actions->AddShortcut(removeLibraryKey, _TSTR("settings_library_remove"));
     }
 
@@ -398,6 +405,7 @@ void LocalLibrarySettingsLayout::Select(LibraryId id) {
     show(this->viaDaemon, primary);
     show(this->sync, !managed);
     show(this->removeMissing, !managed);
+    this->showTab->SetChecked(this->draft.IsOpen(id));
     const auto& options = primary ? this->draft.defaultLocal : row->options;
     this->sync->SetChecked(options.scan_on_startup);
     this->removeMissing->SetChecked(options.remove_missing_files);
@@ -416,31 +424,16 @@ void LocalLibrarySettingsLayout::Select(LibraryId id) {
     this->Redraw();
 }
 
-void LocalLibrarySettingsLayout::Edit(std::optional<SavedLocalLibrary> addition) {
-    const bool primary = !addition && this->id == DefaultLocalLibrary;
-    const auto row = std::ranges::find(this->draft.locals, this->id, &SavedLocalLibrary::id);
-    const bool visible = addition || this->draft.IsOpen(this->id);
-    const auto name = primary || addition ? "" : row->name;
-    App::Overlays().Push(std::make_shared<LocalLibraryEditor>(
-        name, primary, visible, [this, addition = std::move(addition)](std::string title, bool showTab) mutable {
-            return this->ApplyEdit(addition, std::move(title), showTab);
+void LocalLibrarySettingsLayout::EditName(std::optional<SavedLocalLibrary> addition) {
+    const auto title = _TSTR(addition ? "settings_library_new" : "settings_local_rename_title");
+    const auto name = addition ? "" : std::ranges::find(this->draft.locals, this->id, &SavedLocalLibrary::id)->name;
+    App::Overlays().Push(std::make_shared<LibraryNameEditor>(
+        title, name, [this, addition = std::move(addition)](std::string value) mutable {
+            return this->ApplyName(addition, std::move(value));
         }));
 }
 
-bool LocalLibrarySettingsLayout::ApplyEdit(std::optional<SavedLocalLibrary>& addition, std::string name, bool visible) {
-    if (!addition && this->id == DefaultLocalLibrary) {
-        if (!visible && (this->daemon || (this->viaDaemon && this->viaDaemon->IsChecked()))) {
-            windowutil::ShowMessage(_TSTR("settings_local_stop_daemon"));
-            return false;
-        }
-        if (!visible && this->draft.IsOpen(this->id) && this->draft.order.size() == 1) {
-            windowutil::ShowMessage(_TSTR("settings_local_last_tab"));
-            return false;
-        }
-        this->draft.SetOpen(this->id, visible);
-        return true;
-    }
-
+bool LocalLibrarySettingsLayout::ApplyName(std::optional<SavedLocalLibrary>& addition, std::string name) {
     const auto first = name.find_first_not_of(" \t\r\n");
     if (first != std::string::npos) {
         name = name.substr(first, name.find_last_not_of(" \t\r\n") - first + 1);
@@ -461,13 +454,13 @@ bool LocalLibrarySettingsLayout::ApplyEdit(std::optional<SavedLocalLibrary>& add
             this->paths.try_emplace(edited);
         }
         this->draft.locals.push_back(std::move(*addition));
+        this->draft.SetOpen(edited, true);
     }
     else {
         auto local = std::ranges::find(this->draft.locals, edited, &SavedLocalLibrary::id);
         local->name = std::move(name);
     }
 
-    this->draft.SetOpen(edited, visible);
     this->librariesEdited = true;
     this->Select(edited);
     return true;
@@ -482,7 +475,9 @@ void LocalLibrarySettingsLayout::Remove() {
             this->draft.SetOpen(this->id, false);
             this->librariesEdited = true;
             this->paths.erase(this->id);
-            std::erase_if(this->draft.locals, [this](const auto& local) { return local.id == this->id; });
+            std::erase_if(this->draft.locals, [this](const auto& local) {
+                return local.id == this->id;
+            });
             this->Select(DefaultLocalLibrary);
         });
     App::Overlays().Push(dialog);
@@ -541,6 +536,19 @@ void LocalLibrarySettingsLayout::Apply() {
     this->Dismiss();
 }
 
+void LocalLibrarySettingsLayout::OnShowTabChanged(Checkbox* control, bool visible) {
+    if (!visible && this->id == DefaultLocalLibrary) {
+        const bool managed = this->daemon || (this->viaDaemon && this->viaDaemon->IsChecked());
+        if (managed || this->draft.order.size() == 1) {
+            control->SetChecked(true);
+            windowutil::ShowMessage(_TSTR(managed ? "settings_local_stop_daemon" : "settings_local_last_tab"));
+            return;
+        }
+    }
+    this->draft.SetOpen(this->id, visible);
+    this->librariesEdited = true;
+}
+
 void LocalLibrarySettingsLayout::OnScanOptionsChanged(Checkbox*, bool) {
     this->librariesEdited = true;
     const auto row = std::ranges::find(this->draft.locals, this->id, &SavedLocalLibrary::id);
@@ -582,7 +590,7 @@ void LocalLibrarySettingsLayout::OpenSelectedDirectory() {
             .AddButton("^[", "ESC", _TSTR("button_cancel"))
             .AddButton(
                 "KEY_ENTER", "ENTER", _TSTR("button_continue"), [this, local = std::move(local)](std::string) mutable {
-                    this->Edit(std::move(local));
+                    this->EditName(std::move(local));
                 });
         App::Overlays().Push(dialog);
     }
@@ -591,9 +599,8 @@ void LocalLibrarySettingsLayout::OpenSelectedDirectory() {
             windowutil::ShowMessage(u8fmt(_TSTR("settings_local_open_failed"), path.c_str()));
         }
         else {
-            windowutil::ShowMessage(error.Result() == MC_ERROR_NOT_FOUND
-                ? _TSTR("settings_local_missing")
-                : _TSTR("settings_local_duplicate"));
+            windowutil::ShowMessage(error.Result() == MC_ERROR_NOT_FOUND ? _TSTR("settings_local_missing")
+                                                                         : _TSTR("settings_local_duplicate"));
         }
     }
 }
@@ -645,15 +652,15 @@ bool LocalLibrarySettingsLayout::KeyPress(const std::string& key) {
     }
     if (key == addLibraryKey) {
         try {
-            this->Edit(this->draft.NewLocal({}));
+            this->EditName(this->draft.NewLocal({}));
         }
         catch (const api::Error&) {
             windowutil::ShowMessage(_TSTR("settings_library_save_failed"));
         }
         return true;
     }
-    if (key == editLibraryKey) {
-        this->Edit();
+    if (key == renameKey && this->id != DefaultLocalLibrary) {
+        this->EditName();
         return true;
     }
     if (key == removeLibraryKey && this->id != DefaultLocalLibrary) {

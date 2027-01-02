@@ -271,9 +271,14 @@ void MainLayout::Start() {
         }
     }, { MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_CHANGED_TARGET });
     const auto result = this->connections.Restore();
-    this->SetInitialLayout();
+    this->SetLayout(this->ResolveLibraryLayout());
     this->UpdateLibraryHeader();
-    if (result != MC_OK && (this->connections.Ready() || this->connections.Connecting())) {
+    if (result == MC_OK && GetLibraryMode(this->connections, this->prefs) == LibraryMode::Local &&
+        this->connections.NeedsDefaultLibrarySetup())
+    {
+        this->Post(message::ConfigureLocalLibrary);
+    }
+    else if (result != MC_OK && (this->connections.Ready() || this->connections.Connecting())) {
         windowutil::ShowMessage(_TSTR("settings_library_read_failed"));
     }
     else if (result != MC_OK && !this->connections.FindLocal(this->connections.Active())) {
@@ -450,15 +455,6 @@ void MainLayout::SetDaemonMode(bool enabled) {
 
 bool MainLayout::IsLibraryConnected() {
     return this->connections.Ready() && this->musikcore.GetLibraryStatus().state == MC_LIBRARY_CONNECTED;
-}
-
-void MainLayout::SetInitialLayout() {
-    if (this->connections.Active() != DefaultLocalLibrary || this->musikcore.GetLibraryStatus().configured) {
-        this->SetLayout(this->ResolveLibraryLayout());
-    }
-    else {
-        this->SetLayout(this->settingsLayout);
-    }
 }
 
 void MainLayout::SwitchToPlayQueue() {

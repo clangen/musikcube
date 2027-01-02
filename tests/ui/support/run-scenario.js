@@ -151,7 +151,6 @@ async function checkWorkflow(
     selected: 0,
   };
   settings.ShowDotfiles = false;
-  settings.FirstRunSettingsDisplayed = true;
   settings.AutoUpdateCheck = false;
   if (scenario === 'visualizer') {
     settings.AutoHideCommandBar = true;

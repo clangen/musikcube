@@ -172,10 +172,10 @@ async function checkLocalLibrary(terminal) {
     const add = rows.findIndex(row => row.includes('SPACE  add'));
     const save = rows.findIndex(row => row.includes('M-s  save'));
     return (
-      title?.[1] === '┌' &&
-      title[columns - 2] === '┐' &&
+      title?.[2] === '┌' &&
+      title[columns - 3] === '┐' &&
       add > 0 &&
-      (wrapped || rows[add - 1].slice(1, columns - 1) === '│' + ' '.repeat(columns - 4) + '│') &&
+      (wrapped || rows[add - 1].slice(2, columns - 2) === '│' + ' '.repeat(columns - 6) + '│') &&
       save === add + (wrapped ? 1 : 0) &&
       pathRow()
     );

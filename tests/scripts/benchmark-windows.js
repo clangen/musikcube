@@ -59,7 +59,6 @@ async function main() {
       fs.writeFileSync(
         join(profile, 'musikcube', 'settings.json'),
         JSON.stringify({
-          FirstRunSettingsDisplayed: true,
           AutoUpdateCheck: false,
         }),
       );

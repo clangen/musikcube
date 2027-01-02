@@ -187,10 +187,19 @@ async function checkLocalTabs(terminal, restart, dataDir, unfocusedSelection) {
   );
 
   await terminal.click('> configure local libraries');
-  await terminal.expect('local library (default)', { absent: ['r  remove', 'SPACE  hide tab'] });
-  await terminal.press('a', ['name:', '[x] show tab']);
+  await terminal.expect(['local library (default)', '[x] show tab'], {
+    absent: ['e  rename', 'r  remove', 'SPACE  hide tab'],
+  });
+  /* The default library has no rename action. The next key must still open Add. */
+  await terminal.press('ea', ['new library', 'name:']);
   await terminal.press('Jazz', 'name: Jazz');
-  await terminal.press('\x1bs', ['> Jazz', 'music paths', '│JazzFiles'], { absent: 'name:' });
+  await terminal.press(
+    '\x1bs',
+    ['> Jazz', 'music paths', '│JazzFiles', 'e  rename', '[x] show tab'],
+    {
+      absent: 'name:',
+    },
+  );
   await terminal.waitFor(() => {
     const { cells, styles } = terminal.screen;
     const y = cells.findIndex(row => row.join('').includes('─ browse '));
@@ -293,24 +302,23 @@ async function checkLocalTabs(terminal, restart, dataDir, unfocusedSelection) {
   await terminal.expect('local library (default)');
   await terminal.press(UP + '\r', '> local library (default)', { absent: 'r  remove' });
   await terminal.expect(['[ ] ' + startup, '[x] ' + cleanup]);
-  await terminal.press('e', '[x] show tab');
-  await terminal.press(' ', '[ ] show tab');
-  await terminal.press('\x1bs', ['> local library (default)', 'M-s  save'], { absent: 'show tab' });
+  await terminal.expect('[x] show tab', { absent: 'e  rename' });
+  await terminal.click('show tab');
+  await terminal.expect('[ ] show tab');
   await terminal.press('\x1bs', '> configure local libraries', { absent: 'M-s  save' });
   await expectLibraryTab(terminal, 'Jazz');
   assert.equal(terminal.screen.cells[0].filter(cell => cell === '●').length, 2);
   await terminal.press('\r', ['> Jazz', 'music paths']);
-  await terminal.press('a', ['name:', '[x] show tab']);
+  await terminal.press('a', ['new library', 'name:']);
   await terminal.press('jazz\x1bs', 'Enter a unique library name.');
   await terminal.press('\r', 'name:', { absent: 'Enter a unique library name.' });
   await terminal.press('\x1b', '> Jazz', { absent: 'name:' });
-  await terminal.press('e', 'name: Jazz');
+  await terminal.press('e', ['rename local library', 'name: Jazz']);
   await terminal.press(END + ' Archive\x1bs', '> Jazz Archive', { absent: 'name:' });
   await terminal.press('r', 'Remove this library');
   await terminal.press('\r', '> local library (default)', { absent: 'Remove this library' });
-  await terminal.press('e', '[ ] show tab');
-  await terminal.press(' ', '[x] show tab');
-  await terminal.press('\x1bs', ['> local library (default)', 'M-s  save'], { absent: 'show tab' });
+  await terminal.expect('[ ] show tab', { absent: 'e  rename' });
+  await terminal.press('\t\t\t ', '[x] show tab');
   await terminal.press('\x1bs', '> configure local libraries', { absent: 'M-s  save' });
   await terminal.press('a', FILTERED_FIRST, { absent: FIRST_TRACK });
   assert(fs.existsSync(join(root, '01.wav')));
@@ -332,7 +340,7 @@ async function checkLocalTabs(terminal, restart, dataDir, unfocusedSelection) {
     return x > 0 && styles[y][x]?.[1] !== styles[y][x - 1]?.[1];
   }, 'highlight the existing library directory');
   await terminal.press('o', ['Open this library in place?', 'Older versions', 'Archive']);
-  await terminal.press('\r', ['name:', '[x] show tab']);
+  await terminal.press('\r', 'name:');
   await terminal.press('Archive\x1bs', 'Save to open this library');
   await terminal.press('\x1bs', '> configure local libraries', { absent: 'M-s  save' });
   await terminal.click('● Archive');

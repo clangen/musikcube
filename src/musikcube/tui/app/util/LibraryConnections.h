@@ -89,6 +89,7 @@ namespace musik { namespace cube {
         bool TabVisible(LibraryId id) const { return this->settings->IsOpen(id); }
         bool IsIndexing(LibraryId id) const;
         bool HasMultipleTabs() const;
+        bool NeedsDefaultLibrarySetup() const { return this->settings->NeedsDefaultLibrarySetup(this->context); }
 
         /* return the selected library id or `DefaultLocalLibrary`, even while the selection is offline. */
         LibraryId Active() const { return this->active; }

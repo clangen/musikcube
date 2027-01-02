@@ -141,8 +141,6 @@
     "settings_degrade_256": "limitation à une palette de 256 couleurs",
     "settings_enable_disable_plugins": "activer/désactiver les plugins",
     "settings_enable_transparency": "_TSTR_transparent background",
-    "settings_first_run_dialog_body": "ajoutez quelques dossiers contenant des fichiers musicaux, puis appuyez sur '%s' pour afficher le mode de vue bibliothèque et commencez à écouter !\n\npour des informations de dépannage, appuyez sur '%s' pour entrer dans la vue console.\n\nles autres raccourcis clavier sont affichés dans la barre de commande en bas de l'écran. vous pouvez activer le mode commande en appuyant sur 'ESC'.\n\nsélectionnez 'ok' pour commencer.",
-    "settings_first_run_dialog_title": "bienvenue sur musikcube !",
     "settings_hotkey_tester": "testeur de raccourci clavier",
     "settings_last_fm": "_TSTR_last.fm",
     "settings_last_fm_dialog_message_link_error": "_TSTR_failed to get an account link token from last.fm.\n\nplease try again later.",

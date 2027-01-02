@@ -141,8 +141,6 @@
     "settings_degrade_256": "degrada alla palette a 256 colori",
     "settings_enable_disable_plugins": "configura plugins",
     "settings_enable_transparency": "_TSTR_transparent background",
-    "settings_first_run_dialog_body": "aggiungere alcune directory che contengono file musicali, quindi premere '%s' per mostrare le librerie e inzia ad ascolatere!\n\nfor troubleshooting, press '%s' to enter the console view.\n\nother keyboard shortcuts are displayed in the command bar at the bottom of the screen. toggle command mode by pressing 'ESC'.\n\nselect 'ok' to get started.",
-    "settings_first_run_dialog_title": "Benvenuti su musikcube!",
     "settings_hotkey_tester": "hotkey tester",
     "settings_last_fm": "_TSTR_last.fm",
     "settings_last_fm_dialog_message_link_error": "_TSTR_failed to get an account link token from last.fm.\n\nplease try again later.",

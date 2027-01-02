@@ -147,9 +147,12 @@ LRESULT MainWindow::OnLibraryChoice(int, LPNMHDR, BOOL&) {
     return 0;
 }
 
-void MainWindow::RestoreLibrarySelection(const std::wstring& remoteHost) {
+void MainWindow::RestoreLibrarySelection(const std::wstring& remoteHost, bool indexer) {
     try {
         connections->Restore(remoteHost);
+        if (indexer || connections->Settings().NeedsDefaultLibrarySetup(*session.musikcore)) {
+            PostMessage(WM_COMMAND, Folders);
+        }
     }
     catch (const std::exception& error) {
         ConnectionError(DefaultLocalLibrary, wtl::Wide(error.what()));

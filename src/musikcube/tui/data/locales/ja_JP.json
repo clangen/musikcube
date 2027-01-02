@@ -141,8 +141,6 @@
     "settings_degrade_256": "カラー パレットを 256 色に制限",
     "settings_enable_disable_plugins": "プラグインの構成",
     "settings_enable_transparency": "透明化サポートの有効化",
-    "settings_first_run_dialog_body": "曲のファイルが入っているディレクトリーをいくつか追加してから '%s' を押してライブラリー ビューを表示し、再生を開始してください！\n\nトラブルシューティングをするには、'%s' を押してコンソール ビューに移動します。\n\nその他のキーボード ショートカットは、画面下部のコマンド バーへ表示されます。'Esc' を押してコマンド モードを開始/終了します。\n\n'OK' を押して始めてください。",
-    "settings_first_run_dialog_title": "musikcube へようこそ！",
     "settings_hotkey_tester": "キー バインディング",
     "settings_last_fm": "last.fm",
     "settings_last_fm_dialog_message_link_error": "last.fm からアカウントのリンク トークンを取得できませんでした。\n\nあとでもう一度お試しください。",

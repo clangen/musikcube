@@ -141,8 +141,6 @@
     "settings_degrade_256": "降级至 256 色",
     "settings_enable_disable_plugins": "配置插件",
     "settings_enable_transparency": "透明背景",
-    "settings_first_run_dialog_body": "添加一些包含音乐文件的目录，然后按 %s 打开音乐库并开始聆听！\n\n如需调试错误，按 %s 打开控制台。\n\n其它快捷键已在屏幕底部的命令栏列出。按 ESC 开关命令模式。\n\n选择“OK”开始使用。",
-    "settings_first_run_dialog_title": "欢迎使用 musikcube！",
     "settings_hotkey_tester": "快捷键",
     "settings_last_fm": "Last.fm",
     "settings_last_fm_dialog_message_link_error": "未能从 Last.fm 获取账户关联令牌。\n\n请稍候再试。",

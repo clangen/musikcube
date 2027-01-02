@@ -135,6 +135,7 @@ id TrackRow::Value(NSString *column) const {
     [self buildMenus];
     [self buildWindow];
     [self configureDragging];
+    bool setupDefaultLibrary = false;
     try {
         categoryStates[0].field = MC_TRACK_FIELD_GENRE;
         categoryStates[1].field = MC_TRACK_FIELD_ARTIST;
@@ -220,6 +221,7 @@ id TrackRow::Value(NSString *column) const {
         [self updateTransport];
         [self updateArt];
         [self restoreLibraryTabs];
+        setupDefaultLibrary = !daemonTab && appkit::SavedLibraries().NeedsDefaultLibrarySetup(*core);
     } catch (const std::exception &error) {
         [self presentError:Text(error.what())];
     }
@@ -231,6 +233,9 @@ id TrackRow::Value(NSString *column) const {
     [self setMenuBarEnabled:[appkit::Preferences()[appkit::closeToMenuBarKey] boolValue]];
     if (NSApp.activationPolicy == NSApplicationActivationPolicyRegular) {
         [NSApp activateIgnoringOtherApps:YES];
+    }
+    if (setupDefaultLibrary) {
+        [self librarySettings:nil];
     }
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app {

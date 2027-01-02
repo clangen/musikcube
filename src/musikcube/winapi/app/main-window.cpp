@@ -375,11 +375,7 @@ int RunMainWindow(PlayerInstance& player, int show, bool indexer, std::wstring r
 
     window.Show(show);
 
-    if (indexer) {
-        window.PostMessage(WM_COMMAND, MainWindow::Folders);
-    }
-
-    window.RestoreLibrarySelection(remoteHost);
+    window.RestoreLibrarySelection(remoteHost, indexer);
     if (!player.Publish(window)) {
         window.DestroyWindow();
         return 1;

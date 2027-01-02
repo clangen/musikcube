@@ -165,7 +165,9 @@ void RemoteLibrariesOverlay::Layout() {
         bounded_int(u8cols(_TSTR("settings_library_new"))) + 1 });
     const auto status = std::max(u8cols(_TSTR("settings_library_unsaved")), u8cols(_TSTR("settings_library_editing")));
     const int minimum = std::max(formWidth + listWidth + 7, bounded_int(u8cols(this->GetFrameTitle()) + status) + 10);
-    const int width = std::min(Screen::GetWidth() - 2, std::max(96, minimum));
+    /* leave a cell between frames unless the form needs it to fit. */
+    const int margin = Screen::GetWidth() >= minimum + 4 ? 2 : 1;
+    const int width = std::min(Screen::GetWidth() - 2 * margin, std::max(96, minimum));
     const bool small = Screen::GetHeight() < dialogHeight || width < minimum;
     const int cy = small ? 3 : dialogHeight;
     this->MoveAndResize((Screen::GetWidth() - width) / 2, (Screen::GetHeight() - cy) / 2, width, cy);

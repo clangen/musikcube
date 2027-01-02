@@ -519,7 +519,6 @@ void SettingsLayout::OnVisibilityChanged(bool visible) {
 
     if (visible) {
         this->LoadSettings();
-        SettingsOverlays::CheckShowFirstRunDialog();
     }
 }
 

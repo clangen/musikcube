@@ -179,7 +179,7 @@ public:
     bool TranslateMini(MSG& msg) { return this->mini.Translate(msg); }
     void Zoom(int delta);
     bool CancelDrag();
-    void RestoreLibrarySelection(const std::wstring& remoteHost);
+    void RestoreLibrarySelection(const std::wstring& remoteHost, bool indexer);
     void RevealPlayingTrack();
     void CancelStartupReveal();
     bool SelectAll(HWND target);

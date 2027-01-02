@@ -141,8 +141,6 @@
     "settings_degrade_256": "degrade to 256 color palette",
     "settings_enable_disable_plugins": "nastavení rozšíření",
     "settings_enable_transparency": "průhledné pozadí",
-    "settings_first_run_dialog_body": "přidejte adresáře s hudebními soubory, poté stiskněte '%s' pro zobrazení knihovny a můžete začít poslouchat!\n\npro řešení problémů stiskněte '%s' pro zobrazení konzole.\n\ndalší klávesové zkratky jsou zobrazeny v příkazovém panelu ve spodní části okna. do příkazového režimu přepnete pomocí 'ESC'.\n\npro pokračování vyberte 'ok'.",
-    "settings_first_run_dialog_title": "vítá vás musikcube!",
     "settings_hotkey_tester": "klávesové zkratky",
     "settings_last_fm": "last.fm",
     "settings_last_fm_dialog_message_link_error": "nepodařilo se získat token uživatelského účtu last.fm.\n\nzkuste to znovu později.",

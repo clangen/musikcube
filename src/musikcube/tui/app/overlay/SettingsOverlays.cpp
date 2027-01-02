@@ -41,9 +41,7 @@
 #include <musikcore/settings.hpp>
 #include <musikcore/common/String.h>
 
-#include <app/util/SettingKeys.h>
 #include <shared/SettingKeys.h>
-#include <app/util/Hotkeys.h>
 
 #include <cursespp/App.h>
 #include <cursespp/SimpleScrollAdapter.h>
@@ -115,32 +113,6 @@ void musik::cube::SettingsOverlays::ShowLocaleOverlay(std::function<void()> call
             });
 
     cursespp::App::Overlays().Push(dialog);
-}
-
-void musik::cube::SettingsOverlays::CheckShowFirstRunDialog() {
-    auto prefs = api::Settings { MC_SETTINGS_APPLICATION };
-
-    if (!prefs.GetBool(cube::prefs::keys::FirstRunSettingsDisplayed)) {
-        auto dialog = std::make_shared<DialogOverlay>();
-
-        std::string message = u8fmt(
-            _TSTR("settings_first_run_dialog_body"),
-            Hotkeys::Get(Hotkeys::NavigateLibrary).c_str(),
-            Hotkeys::Get(Hotkeys::NavigateConsole).c_str());
-
-        (*dialog)
-            .SetTitle(_TSTR("settings_first_run_dialog_title"))
-            .SetMessage(message)
-            .AddButton(
-                "KEY_ENTER",
-                "ENTER",
-                _TSTR("button_ok"),
-                [prefs](std::string key) mutable {
-                    prefs.SetBool(cube::prefs::keys::FirstRunSettingsDisplayed, true);
-                });
-
-        App::Overlays().Push(dialog);
-    }
 }
 
 void musik::cube::SettingsOverlays::CheckShowTlsWarningDialog() {

@@ -141,8 +141,6 @@
     "settings_degrade_256": "auf 256 farben beschränken",
     "settings_enable_disable_plugins": "plugins konfigurieren",
     "settings_enable_transparency": "transparenter hintergrund",
-    "settings_first_run_dialog_body": "fügen sie verzeichnisse hinzu, die musikdateien enthalten, drücken sie anschließend auf '%s', um die bibliothek anzuzeigen und mit dem hören zu beginnen!\n\nzur problemlösung drücken sie auf '%s', um die konsolenansicht aufzurufen.\n\nweitere tastenkürzel werden in der befehlszeile am unteren bildschirmrand angezeigt. starten oder beenden sie den befehlsmodus mit einem druck auf 'ESC'.\n\nbetätigen sie das 'ok'-feld, um anzufangen.",
-    "settings_first_run_dialog_title": "willkommen bei musikcube!",
     "settings_hotkey_tester": "tastenkürzel",
     "settings_last_fm": "last.fm",
     "settings_last_fm_dialog_message_link_error": "konnte kein kontoverknüpfungstoken von last.fm abrufen.\n\nbitte versuchen sie es später erneut.",

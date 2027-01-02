@@ -141,8 +141,6 @@
     "settings_degrade_256": "упрощать до 256 цветов",
     "settings_enable_disable_plugins": "выбор плагинов",
     "settings_enable_transparency": "прозрачный фон",
-    "settings_first_run_dialog_body": "добавьте папки с музыкальными файлами, затем нажмите '%s' для показа фонотеки и начните прослушивание!\n\nв случае проблем нажмите '%s' для входа в консольный вид.\n\nдругие горячие клавиши показаны на командной панели внизу экрана. переключитесь на командную панель нажатием 'ESC'.\n\nвыберите 'ок' для начала.",
-    "settings_first_run_dialog_title": "добро пожаловать в musikcube!",
     "settings_hotkey_tester": "привязки клавиш",
     "settings_last_fm": "last.fm",
     "settings_last_fm_dialog_message_link_error": "не удалось получить ключ привязки аккаунта с last.fm.\n\nпожалуйста, попробуй позже.",

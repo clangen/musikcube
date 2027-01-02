@@ -57,11 +57,12 @@ namespace musik { namespace cube {
 
         void OnSelectorActivated(cursespp::TextLabel*);
         void Select(LibraryId id);
-        void Edit(std::optional<SavedLocalLibrary> addition = {});
-        bool ApplyEdit(std::optional<SavedLocalLibrary>& addition, std::string name, bool visible);
+        void EditName(std::optional<SavedLocalLibrary> addition = {});
+        bool ApplyName(std::optional<SavedLocalLibrary>& addition, std::string name);
         void Remove();
         void Save();
         void Apply();
+        void OnShowTabChanged(cursespp::Checkbox* control, bool visible);
         void OnScanOptionsChanged(cursespp::Checkbox*, bool);
         void OnDotfilesChanged(cursespp::Checkbox*, bool checked);
         void OnDirectoryActivated(cursespp::ListWindow*, size_t index);
@@ -84,7 +85,7 @@ namespace musik { namespace cube {
         std::shared_ptr<DirectoryAdapter> browseAdapter;
         std::shared_ptr<cursespp::SimpleScrollAdapter> pathsAdapter;
         std::shared_ptr<cursespp::ListWindow> browseList, pathsList;
-        std::shared_ptr<cursespp::Checkbox> dotfiles, sync, removeMissing, viaDaemon;
+        std::shared_ptr<cursespp::Checkbox> dotfiles, showTab, sync, removeMissing, viaDaemon;
         std::shared_ptr<cursespp::TextLabel> notice;
         std::shared_ptr<cursespp::ShortcutsWindow> pathActions, buttons;
     };
