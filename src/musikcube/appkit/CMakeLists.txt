@@ -10,6 +10,7 @@ set(themes "${CMAKE_CURRENT_SOURCE_DIR}/../shared/themes")
 # the root build supplies musikcore. only a standalone configure needs an installed SDK.
 if(PROJECT_IS_TOP_LEVEL)
     include(CTest)
+    option(ENABLE_PCH "Precompile Objective-C++ headers for AppKit" ON)
     set(MUSIKCORE_SDK "${root}/build/sdk" CACHE PATH "Installed macOS SDK")
     set(runtime "${MUSIKCORE_SDK}/share/musikcube")
 
@@ -97,6 +98,13 @@ function(configure_appkit_player target)
     add_dependencies(${target} appkit-icon)
     target_compile_options(${target} PRIVATE -fobjc-arc)
     target_include_directories(${target} PRIVATE "${root}/src/musikcube")
+
+    if(ENABLE_PCH)
+        target_precompile_headers(${target} PRIVATE
+            <AppKit/AppKit.h>
+            <musikcore/musikcore.hpp>
+        )
+    endif()
 
     target_link_libraries(${target} PRIVATE
         musikcore::musikcore
