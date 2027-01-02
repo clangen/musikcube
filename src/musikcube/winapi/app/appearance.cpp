@@ -284,7 +284,7 @@ LRESULT MainWindow::OnDrawItem(UINT, WPARAM id, LPARAM value, BOOL& handled) {
     if ((id >= IDC_SETTINGS && id <= IDC_VISUALIZERS) || (id >= Previous && id <= Next) || id == Shuffle ||
         id == Repeat || id == Mute)
     {
-        const bool highlighted = (id == PlayPause && transport.hasActiveTrack) ||
+        const bool highlighted = (id == IDC_EQUALIZER && equalizer) || (id == PlayPause && transport.hasActiveTrack) ||
             (id == Shuffle && transport.shuffleActive) || (id == Repeat && transport.repeatActive) ||
             (id == Mute && transport.muteActive);
         wtl::IconButton::Draw(*item, transport.toolIcons.Size(item->hwndItem), highlighted);

@@ -111,7 +111,7 @@ impl Browser {
                     ui,
                     Icon::Equalizer,
                     "Equalizer",
-                    self.eq_enabled,
+                    matches!(self.dialogs.open, Some(Editor::Equalizer { .. })),
                     vec2(TOOL, TOOL),
                 )
                 .clicked()

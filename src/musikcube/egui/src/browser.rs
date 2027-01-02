@@ -100,7 +100,6 @@ pub struct Browser {
     player_at: Instant,
     visualizer_active: bool,
     visualizer_at: Instant,
-    eq_enabled: bool,
     reduced_motion: bool,
     tabs: tabs::TabStrip,
     source_revision: u64,
@@ -169,7 +168,6 @@ impl Browser {
         {
             dialogs.local_libraries(&mut library, selected);
         }
-        let eq_enabled = library.core().equalizer().state().is_ok_and(|eq| eq.enabled);
         let app = Self {
             appearance,
             blurred,
@@ -207,7 +205,6 @@ impl Browser {
             player_at: Instant::now(),
             visualizer_active: false,
             visualizer_at: Instant::now(),
-            eq_enabled,
             reduced_motion,
             tabs: Default::default(),
             source_revision: 0,
@@ -492,9 +489,6 @@ impl Browser {
             self.visualizer_active =
                 self.library.core().visualizers().is_visible().unwrap_or(false);
             self.visualizer_at = now;
-            if let Ok(eq) = self.library.core().equalizer().state() {
-                self.eq_enabled = eq.enabled;
-            }
         }
         if self.visualizer_active {
             ui.ctx().request_repaint_after(Duration::from_millis(400));

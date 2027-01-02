@@ -244,6 +244,7 @@ LRESULT MainWindow::OnDockCommand(WORD, WORD id, HWND, BOOL&) {
 
 void MainWindow::CommitDocking() {
     Relayout();
+    eqButton.Invalidate(FALSE);
     SaveDocking();
 }
 

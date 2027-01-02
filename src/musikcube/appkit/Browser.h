@@ -320,7 +320,7 @@ struct TrackRow {
 
     NSPanel *settingsPanel;
     NSStackView *equalizer;
-    NSButton *eqEnabled;
+    NSButton *equalizerTool, *eqEnabled;
     NSPopUpButton *eqPreset, *appearanceChoice, *visualizerChoice;
     NSArray<NSSlider *> *eqSliders;
     NSArray<NSTextField *> *eqReadouts;

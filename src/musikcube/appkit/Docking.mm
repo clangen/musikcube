@@ -525,6 +525,7 @@ class Layout : public Tree {
     return [NSString stringWithFormat:@"%@ (%zu visible)", name, category.count];
 }
 - (void)updateEqualizerPane {
+    equalizerTool.state = equalizer ? NSControlStateValueOn : NSControlStateValueOff;
     if (!equalizer) {
         [self detachPanel:@"equalizer"];
         [dockView setEqualizerPane:nil];

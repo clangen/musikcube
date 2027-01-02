@@ -4472,8 +4472,8 @@ static void checkTerminalArguments() {
         [toolbarButton(app, @"equalizerButton") performClick:nil];
         check(app->equalizer.window == app->window && app->eqSliders.count == MC_EQUALIZER_BAND_COUNT,
               "equalizer pane opens");
-        check(!toolbarButton(app, @"equalizerButton").state,
-              "the Equalizer toolbar button releases while the pane is open");
+        check(toolbarButton(app, @"equalizerButton").state == NSControlStateValueOn,
+              "the Equalizer toolbar button stays on while the pane is open");
         NSView *eqHeading = findView(app->dockView, @"equalizerHeading");
         check(eqHeading && NSMaxY(app->summaryPanel.superview.frame) < NSMinY(eqHeading.superview.frame),
               "the equalizer starts below Tracks");
@@ -4481,6 +4481,8 @@ static void checkTerminalArguments() {
               "equalizer bands span the available width");
         dragPane(app, eqHeading, NSMakePoint(-40, 160));
         check(app->equalizer.window == app->floating[@"equalizer"], "the equalizer floats with its controls");
+        check(toolbarButton(app, @"equalizerButton").state == NSControlStateValueOn,
+              "the Equalizer toolbar button stays on while floating");
         [app->floating[@"equalizer"] close];
         check(app->equalizer.window == app->window, "closing the equalizer panel returns its controls");
         [app->eqPreset selectItemAtIndex:2];
@@ -4488,6 +4490,8 @@ static void checkTerminalArguments() {
         check(api::ReadEqualizer(*app->core)->bands[0].gain > 4, "preset updates DSP");
         [toolbarButton(app, @"equalizerButton") performClick:nil];
         check(!app->equalizer, "equalizer pane closes");
+        check(toolbarButton(app, @"equalizerButton").state == NSControlStateValueOff,
+              "closing the equalizer releases its toolbar button");
         check(app->core && app->library, "local library opens");
         check(app->library->SetIndexerPaths(*app->core, { fixture }) == MC_OK, "schedule initial scan");
         waitFor(app, "150 indexed tracks", ^{

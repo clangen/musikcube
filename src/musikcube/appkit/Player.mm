@@ -379,7 +379,7 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     [display setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
 }
 - (LibraryBar *)buildLibraryBar {
-    NSButton *equalizerTool = button(self, @"equalizer", @"Equalizer", @selector(showEqualizer:));
+    equalizerTool = button(self, @"equalizer", @"Equalizer", @selector(showEqualizer:));
     equalizerTool.identifier = @"equalizerButton";
     return [[LibraryBar alloc]
         initWithTarget:self
