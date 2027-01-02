@@ -5,6 +5,7 @@ get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 
 if(PROJECT_IS_TOP_LEVEL)
     include("${root}/.cmake/StaticMsvcRuntime.cmake")
+    option(ENABLE_PCH "Precompile C++ headers for WTL" ON)
 endif()
 
 option(MUSIKCUBE_WTL_TESTS "Build WTL tests" OFF)
@@ -23,6 +24,17 @@ endif()
 if(NOT EXISTS "${WTL_ROOT}/Include/atlapp.h")
     message(FATAL_ERROR "Set WTL_ROOT to a WTL checkout")
 endif()
+
+# Keep the controls independent of the player SDK. Each target builds its
+# own PCH using its own include paths and compile definitions.
+function(wtl_configure_compilation target)
+    if(ENABLE_PCH)
+        target_precompile_headers(${target} PRIVATE ${ARGN})
+    endif()
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/MP>")
+    endif()
+endfunction()
 
 add_subdirectory(shared)
 
@@ -139,10 +151,21 @@ add_executable(musikcube-winapi WIN32
 )
 
 target_include_directories(musikcube-winapi PRIVATE . .. resources)
+wtl_configure_compilation(musikcube-winapi
+    shared/wtl-controls.h
+    <atlgdi.h>
+    <atlimage.h>
+    <musikcore/musikcore.hpp>
+    <algorithm>
+    <memory>
+    <string>
+    <vector>
+)
 
 if(MSVC)
     # C++/WinRT uses the experimental coroutine header in C++17.
     set_source_files_properties(app/playback/mini-backdrop.cpp PROPERTIES
+        SKIP_PRECOMPILE_HEADERS ON
         COMPILE_DEFINITIONS _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
 endif()
 

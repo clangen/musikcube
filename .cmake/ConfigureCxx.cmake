@@ -1,5 +1,5 @@
 # configure C++ support before adding targets, including the ABI-only build.
-option(ENABLE_PCH "Precompile C++ headers for musikcore and the TUI" ON)
+option(ENABLE_PCH "Precompile C++ headers for musikcore, the TUI and WTL" ON)
 
 function(musikcube_precompile_headers target header)
   if(ENABLE_PCH)
