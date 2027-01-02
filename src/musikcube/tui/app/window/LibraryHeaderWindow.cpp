@@ -4,9 +4,16 @@
 #include <app/util/Locale.h>
 #include <cursespp/ToastOverlay.h>
 #include <cursespp/Text.h>
+#include <array>
 
 using namespace cursespp;
 using namespace musik::cube;
+
+namespace {
+    constexpr int spinnerIntervalMs = 85;
+    const std::string dot = "●";
+    const auto spinner = std::to_array<std::string>({ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" });
+}
 
 LibraryHeaderWindow::LibraryHeaderWindow(LibraryConnections& connections, std::function<void(LibraryId)> select)
 : connections(connections)
@@ -45,10 +52,7 @@ void LibraryHeaderWindow::Update(LocalState state, int tracksProcessed) {
 void LibraryHeaderWindow::UpdateTabs(LocalState state) {
     const auto local = _TSTR("settings_library_type_local");
     auto localLabel = local;
-    if (state == LocalState::Syncing) {
-        localLabel = u8fmt(_TSTR("library_tab_syncing"), local.c_str());
-    }
-    else if (state == LocalState::DaemonConnected || state == LocalState::DaemonOffline) {
+    if (state == LocalState::DaemonConnected || state == LocalState::DaemonOffline) {
         localLabel = u8fmt(_TSTR("library_tab_daemon"), local.c_str());
     }
     this->selected = 0;
@@ -59,10 +63,9 @@ void LibraryHeaderWindow::UpdateTabs(LocalState state) {
         const auto& remotes = this->connections.Remotes();
         const auto remote = std::ranges::find(remotes, id, &SavedRemoteLibrary::id);
         auto label = localLabel;
-        if (const auto* named = this->connections.FindLocal(id)) {
-            label = this->connections.IsIndexing(id)
-                ? u8fmt(_TSTR("library_tab_syncing"), named->name.c_str())
-                : named->name;
+        const auto* named = this->connections.FindLocal(id);
+        if (named) {
+            label = named->name;
         }
         else if (remote != remotes.end()) {
             label = remote->Title();
@@ -70,16 +73,34 @@ void LibraryHeaderWindow::UpdateTabs(LocalState state) {
                 label += " (" + remote->host + ")";
             }
         }
+
+        const bool connected = id == DefaultLocalLibrary
+            ? state != LocalState::DaemonOffline
+            : this->connections.IsConnected(id);
+        auto status = connected ? TabStatus::Connected : TabStatus::Disconnected;
+        if ((id == DefaultLocalLibrary && state == LocalState::Syncing) ||
+            (named && this->connections.IsIndexing(id)))
+        {
+            status = TabStatus::Syncing;
+        }
         this->tabs.push_back({
             .id = id,
             .label = std::move(label),
-            .connected = id == DefaultLocalLibrary
-                ? state != LocalState::DaemonOffline
-                : this->connections.IsConnected(id),
+            .status = status,
         });
     }
     if (!this->IsFocused() || this->cursor >= this->tabs.size()) {
         this->cursor = this->selected;
+    }
+}
+
+void LibraryHeaderWindow::ProcessMessage(core::runtime::IMessage& message) {
+    if (message.Type() == AdvanceSpinner) {
+        this->spinnerFrame = (this->spinnerFrame + 1) % spinner.size();
+        this->Redraw();
+    }
+    else {
+        Window::ProcessMessage(message);
     }
 }
 
@@ -149,10 +170,10 @@ void LibraryHeaderWindow::OnRedraw() {
         return;
     }
 
-    const std::string indicator = "● ";
     const std::string previous = " < ";
     const std::string next = " > ";
-    const int indicatorWidth = bounded_int(u8cols(indicator));
+    /* reserve the same dot and gap for every frame so labels and click targets stay put. */
+    const int indicatorWidth = bounded_int(u8cols(dot)) + 1;
     const int arrowWidth = bounded_int(u8cols(previous));
     constexpr int arrowGap = 1;
     const int arrowSpace = arrowWidth + arrowGap;
@@ -204,13 +225,19 @@ void LibraryHeaderWindow::OnRedraw() {
         x += arrowSpace;
     }
     const auto highlightColor = this->IsFocused() ? Color::LibraryTabFocused : Color::LibraryTabSelected;
+    bool animate = false;
     for (size_t i = first; i <= last; ++i) {
         const auto& tab = this->tabs[i];
         const bool highlighted = i == this->cursor;
         const auto& label = highlighted ? active : tab.label;
 
-        draw(x, indicator, tab.connected ? Color::LibraryTabConnected : Color::LibraryTabDisconnected);
+        const bool syncing = tab.status == TabStatus::Syncing;
+        const auto color = tab.status == TabStatus::Disconnected
+            ? Color::LibraryTabDisconnected
+            : Color::LibraryTabConnected;
+        draw(x, syncing ? spinner[this->spinnerFrame] : dot, color);
         draw(x + indicatorWidth, label, highlighted ? highlightColor : Color::LibraryTab, highlighted);
+        animate = animate || syncing;
 
         const int right = x + indicatorWidth + bounded_int(u8cols(label));
         button(tab.id, i == first ? x : x - 1, i == last ? right : right + 1);
@@ -220,5 +247,16 @@ void LibraryHeaderWindow::OnRedraw() {
         x += arrowGap;
         draw(x, next, Color::ButtonDefault);
         button(this->tabs[last + 1].id, x, x + arrowWidth);
+    }
+
+    /* all visible scans share a tick. unrelated repaints must not postpone it. */
+    if (animate) {
+        if (!this->MessageQueue().Contains(this, AdvanceSpinner)) {
+            this->Post(AdvanceSpinner, 0, 0, spinnerIntervalMs);
+        }
+    }
+    else {
+        this->Remove(AdvanceSpinner);
+        this->spinnerFrame = 0;
     }
 }

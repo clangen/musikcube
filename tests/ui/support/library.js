@@ -53,14 +53,14 @@ function libraryTabSelected(terminal, name, focused = false) {
     ? ['#800000', '#f00', 'rgb(215,95,95)', 'rgb(220,82,86)']
     : ['#808000', '#ff0', 'rgb(215,215,95)', 'rgb(230,220,116)'];
   const start = cells[0].findIndex(
-    (cell, x) => cell === '●' && colors.includes(styles[0][x + 2]?.[0]),
+    (cell, x) => /^[●\p{Script=Braille}]$/u.test(cell) && colors.includes(styles[0][x + 2]?.[0]),
   );
   if (start < 0) return false;
   if (!name) return true;
   const label = cells[0]
     .slice(start + 2)
     .join('')
-    .split(/ +[●>]/, 1)[0]
+    .split(/   [●\p{Script=Braille}] |  > /u, 1)[0]
     .trimEnd();
   if (label !== name) return false;
   return (

@@ -95,7 +95,6 @@
     "library_tab_daemon": "%s (daemon)",
     "library_scan_failed": "Falha ao verificar %s.",
     "library_tab_order_save_failed": "Não foi possível salvar a ordem das abas.",
-    "library_tab_syncing": "%s · sincronizando",
     "locale_overlay_select_title": "selecione o idioma",
     "lyrics_list_title": "letra de '%s' por '%s'",
     "lyrics_loading": "buscando a letra...",

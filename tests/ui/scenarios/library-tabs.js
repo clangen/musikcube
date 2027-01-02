@@ -56,18 +56,19 @@ function expectCommandFocus(terminal) {
 function assertTabHighlight(terminal, name, focused = false) {
   const { cells, styles } = terminal.screen;
   const row = cells[0].join('');
-  const x = row.indexOf('● ' + name);
-  assert(x >= 0);
-  assert(!row.includes('> ● '), 'focus only changes the tab label style');
+  const x = row.indexOf(name);
+  assert(x >= 2);
+  assert(!row.includes('> '), 'focus only changes the tab label style');
+
   if (!terminal.isConpty) {
     const color = focused ? 'rgb(215,95,95)' : 'rgb(215,215,95)';
-    assert.equal(styles[0][x + 2][0], color);
+    assert.equal(styles[0][x][0], color);
   }
 }
 
 function assertCentered(terminal) {
   const cells = terminal.screen.cells[0];
-  const left = cells.indexOf('●');
+  const left = cells.findIndex(cell => cell !== ' ');
   /* the final glyph in the last tab occupies two cells. */
   const right = cells.length - cells.lastIndexOf('楽') - 2;
   assert(Math.abs(left - right) <= 1, 'center the tabs across the window');
@@ -247,8 +248,9 @@ async function checkLocalTabs(terminal, restart, dataDir, unfocusedSelection) {
   await terminal.press('\x1bs', '> configure local libraries', { absent: 'M-s  save' });
   await expectLibraryTab(terminal, 'local library');
 
-  /* the first scan can finish and recenter the tabs while a click is in flight. */
-  await selectLibraryTab(terminal, 'Jazz', LEFT);
+  /* the label stays clickable while the first scan changes the indicator. */
+  await terminal.click('Jazz');
+  await expectLibraryTab(terminal, 'Jazz');
   await terminal.press('a', FIRST_TRACK, { absent: [SECOND_TRACK, FILTERED_FIRST] });
 
   /* a scan on the secondary tab must leave the default library's saved search alone. */
@@ -528,10 +530,30 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
       await terminal.click('t  tracks');
       await expectLibraryTab(terminal, 'local library');
       await expectSearchFocus(terminal);
+      const idle = row();
+      const indicator = idle.indexOf('● local library');
+      assert(indicator >= 0);
+
       await terminal.press('\x12', 'scan for changes');
       terminal.send('\r');
-      await expectLibraryTab(terminal, 'local library · syncing');
-      await expectLibraryTab(terminal, 'local library');
+      await terminal.waitFor(() => {
+        const scanning = row();
+        if (scanning === idle) {
+          return false;
+        }
+
+        /* check the matching repaint even if the same read also completes the scan. */
+        assert.equal(
+          scanning.slice(0, indicator) + '●' + scanning.slice(indicator + 1),
+          idle,
+          'only the scanning library indicator can change',
+        );
+        assert.match(scanning[indicator], /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]$/);
+        assert(libraryTabSelected(terminal, 'local library'));
+
+        return true;
+      }, 'Braille spinner on the selected local library');
+      await terminal.waitFor(() => row() === idle, 'original library dots and tab positions');
     } else {
       terminal.send('t');
     }

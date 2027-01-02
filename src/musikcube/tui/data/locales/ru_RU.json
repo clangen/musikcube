@@ -91,7 +91,6 @@
     "library_not_connected_with_hostname": "не удалось подключиться к %s",
     "library_remote_connected_banner": "подключено к %s",
     "library_tab_daemon": "%s (демон)",
-    "library_tab_syncing": "%s · синхронизация",
     "locale_overlay_select_title": "выбор языка",
     "lyrics_list_title": "текст песни для '%s' от '%s'",
     "lyrics_loading": "поиск текста песни...",

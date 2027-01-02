@@ -18,16 +18,21 @@ namespace musik { namespace cube {
 
         bool KeyPress(const std::string& key);
         bool ProcessMouseEvent(const cursespp::IMouseHandler::Event& event) override;
+        void ProcessMessage(core::runtime::IMessage& message) override;
 
     protected:
         void OnFocusChanged(bool focused) override;
         void OnRedraw() override;
 
     private:
+        static constexpr int AdvanceSpinner = 1;
+
+        enum class TabStatus { Connected, Disconnected, Syncing };
+
         struct Tab {
             LibraryId id;
             std::string label;
-            bool connected;
+            TabStatus status;
         };
 
         struct Button {
@@ -45,5 +50,6 @@ namespace musik { namespace cube {
         std::vector<Button> buttons;
         size_t selected = 0;
         size_t cursor = 0;
+        size_t spinnerFrame = 0;
     };
 } }

@@ -91,7 +91,6 @@
     "library_not_connected_with_hostname": "неможливо під'єднатися до %s",
     "library_remote_connected_banner": "під'єднано до %s",
     "library_tab_daemon": "%s (демон)",
-    "library_tab_syncing": "%s · синхронізація",
     "locale_overlay_select_title": "вибрати льокалізацію",
     "lyrics_list_title": "лірика для '%s' від '%s'",
     "lyrics_loading": "шукаємо лірику...",

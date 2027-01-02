@@ -95,7 +95,6 @@
     "library_scan_failed": "Scan failed for %s.",
     "library_tab_order_save_failed": "Could not save the tab order.",
     "library_tab_daemon": "%s (daemon)",
-    "library_tab_syncing": "%s · syncing",
     "locale_overlay_select_title": "select locale",
     "lyrics_list_title": "lyrics for '%s' by '%s'",
     "lyrics_loading": "looking up lyrics...",

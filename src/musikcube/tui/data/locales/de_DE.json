@@ -91,7 +91,6 @@
     "library_not_connected_with_hostname": "konnte keine verbindung mit %s herstellen",
     "library_remote_connected_banner": "verbunden mit %s",
     "library_tab_daemon": "%s (Daemon)",
-    "library_tab_syncing": "%s · synchronisiert…",
     "locale_overlay_select_title": "sprache auswählen",
     "lyrics_list_title": "liedtext für '%s' von '%s'",
     "lyrics_loading": "suche nach liedtext...",

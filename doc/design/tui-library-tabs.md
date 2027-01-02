@@ -36,7 +36,9 @@ use the theme's active text color. Other servers use its error color until
 they connect, including after a manual disconnect or a failed login.
 The indicators keep updating in the background. A server can still be
 connecting or retrying while its circle shows the error color.
-Each local tab shows scan activity even while browsing another library.
+During a local scan, a Braille spinner replaces the circle, even while you
+browse another library. The name and click target stay fixed. The solid
+circle returns when the scan ends.
 On the offline screen, press **F5** to retry or **e** to edit the selected
 library's connection. You can also click either shortcut below the error.
 
