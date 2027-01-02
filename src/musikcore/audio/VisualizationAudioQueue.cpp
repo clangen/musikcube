@@ -133,10 +133,8 @@ namespace musik { namespace core { namespace audio {
                     const auto frames = pending.samples.size() / channels;
                     const auto end = std::min<uint64_t>(frames, *audibleFrame - pending.firstFrame);
                     const auto outputEnd = pending.firstFrame + end;
-                    if (end >= std::min(WindowFrames, frames) &&
-                        (!this->deliveredThrough || outputEnd > *this->deliveredThrough))
-                    {
-                        const auto count = std::min<uint64_t>(WindowFrames, end);
+                    const auto count = std::min(WindowFrames, frames);
+                    if (end >= count && (!this->deliveredThrough || outputEnd > *this->deliveredThrough)) {
                         const mc_pcm_view pcm {
                             .data = pending.samples.data() + (end - count) * channels,
                             .frame_count = count,

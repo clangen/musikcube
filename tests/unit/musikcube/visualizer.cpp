@@ -93,7 +93,9 @@ int main() {
             Renderer quiet, hit;
             Spectrum tone {};
             tone[bin] = 22;
-            responsive &= TEST_CHECK(frame(quiet, mode, 1, bins) != frame(hit, mode, 1, tone));
+            if (!TEST_CHECK(frame(quiet, mode, 1, bins) != frame(hit, mode, 1, tone))) {
+                responsive = false;
+            }
         }
     }
     if (!responsive) {
