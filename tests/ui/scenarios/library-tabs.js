@@ -246,8 +246,9 @@ async function checkLocalTabs(terminal, restart, dataDir, unfocusedSelection) {
   await terminal.press('\r', ['> Jazz', 'M-s  save'], { absent: failure });
   await terminal.press('\x1bs', '> configure local libraries', { absent: 'M-s  save' });
   await expectLibraryTab(terminal, 'local library');
-  await terminal.click('● Jazz');
-  await expectLibraryTab(terminal, 'Jazz');
+
+  /* the first scan can finish and recenter the tabs while a click is in flight. */
+  await selectLibraryTab(terminal, 'Jazz', LEFT);
   await terminal.press('a', FIRST_TRACK, { absent: [SECOND_TRACK, FILTERED_FIRST] });
 
   /* a scan on the secondary tab must leave the default library's saved search alone. */
