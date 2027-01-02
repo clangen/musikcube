@@ -7,32 +7,29 @@ on:
 permissions:
   contents: read
 
+env:
+  VENDOR_BUILD_OPTION: --no-debug-info
+
 jobs:
-  windows:
-    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/clangen/4.0.0'
+  release:
+    if: github.ref == 'refs/heads/master'
     runs-on: windows-2025-vs2026
     timeout-minutes: 180
-    env:
-      VENDOR_BUILD_OPTION: --no-debug-info
-
     steps:
-      - name: Check out musikcube
+      - &checkout
+        name: Check out musikcube
         uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
+      - &node
+        name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '24'
 
-      - name: Set up runner-local ccache
-        run: |
-          choco install ccache --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "CCACHE_DIR=$env:RUNNER_TEMP/ccache" >> $env:GITHUB_ENV
-
-      - name: Check Windows build tools
+      - &build-tools
+        name: Check Windows build tools
         shell: pwsh
         run: |
           cmake --version
@@ -51,22 +48,26 @@ jobs:
           }
           "LIBCLANG_PATH=$clang" >> $env:GITHUB_ENV
 
-      - name: Compute vendor cache key
+      - &vendor-key
+        name: Compute vendor cache key
         id: vendor-key
         shell: pwsh
         run: node script/ci/vendor-cache-key.js windows msvc $env:VENDOR_BUILD_OPTION >> $env:GITHUB_OUTPUT
 
-      - name: Restore vendor libraries
+      - &restore-vendor
+        name: Restore vendor libraries
         id: vendor-cache
         uses: actions/cache/restore@v6
         with:
           key: ${{ steps.vendor-key.outputs.key }}
           path: ${{ steps.vendor-key.outputs.paths }}
 
-      - name: Build native dependencies
+      - &build-vendor
+        name: Build native dependencies
         if: steps.vendor-cache.outputs.cache-hit != 'true'
         run: node script/build-vendor-libraries.js $env:VENDOR_BUILD_OPTION
 
+      # Both jobs can build on a cold cache. Only one should save the shared key.
       - name: Archive and save vendor libraries
         if: steps.vendor-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
@@ -84,10 +85,54 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build/sdk-windows --config Release --parallel 3
 
-      - name: Set up the x64 MSVC environment for Ninja
+      - &msvc
+        name: Set up the x64 MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+
+      - name: Check bindings against the Windows SDK
+        uses: ./.github/actions/test-bindings
+
+      - name: Configure the standalone WinAPI SDK tests
+        run: cmake -S src/musikcube/winapi -B build/winapi -A x64 -DMUSIKCUBE_WTL_TESTS=ON
+
+      - name: Build the WinAPI player and tests
+        run: cmake --build build/winapi --config Release --parallel 3
+
+      - name: Run WinAPI tests
+        run: ctest --verbose --test-dir build/winapi -C Release --output-on-failure --no-tests=error
+
+      - name: Stage Windows packaging inputs
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-package-inputs
+          path: |
+            build/sdk/bin
+            bin/release/musikcube*.exe
+            bin/release/resources
+          if-no-files-found: error
+          retention-days: 1
+
+  tests:
+    if: github.ref == 'refs/heads/master'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 180
+    steps:
+      - *checkout
+      - *node
+
+      - name: Set up runner-local ccache
+        run: |
+          choco install ccache --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "CCACHE_DIR=$env:RUNNER_TEMP/ccache" >> $env:GITHUB_ENV
+
+      - *build-tools
+      - *vendor-key
+      - *restore-vendor
+      - *build-vendor
+      - *msvc
 
       - name: Configure musikcube tests
         run: |
@@ -115,17 +160,18 @@ jobs:
             build/tests-windows-ninja/tests/bin/tui-*/failure/screen.svg
             build/tests-windows-ninja/tests/bin/tui-*/failure/terminal.log
 
-      - name: Check bindings against the Windows SDK
-        uses: ./.github/actions/test-bindings
+  package:
+    needs: [release, tests]
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
 
-      - name: Configure the standalone WinAPI SDK tests
-        run: cmake -S src/musikcube/winapi -B build/winapi -A x64 -DMUSIKCUBE_WTL_TESTS=ON
-
-      - name: Build the WinAPI player and tests
-        run: cmake --build build/winapi --config Release --parallel 3
-
-      - name: Run WinAPI tests
-        run: ctest --verbose --test-dir build/winapi -C Release --output-on-failure --no-tests=error
+      - name: Restore Windows packaging inputs
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-package-inputs
 
       - name: Package the applications
         run: node script/windows/package-clients.js build/sdk/bin bin/release build/windows-archives
