@@ -15,6 +15,9 @@ use crate::{
 use eframe::egui::{self, RichText, vec2};
 
 pub enum Editor {
+    Appearance {
+        blur_available: bool,
+    },
     Advanced(Vec<Setting>),
     Connections(Box<connections::Manager>),
     LocalServer(server::LocalServer),
@@ -131,7 +134,12 @@ impl Dialogs {
         });
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, library: &mut Library) {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        library: &mut Library,
+        appearance: &mut crate::appearance::Appearance,
+    ) {
         library.activity.show(ctx);
         let colors = palette(ctx);
         if self.source_revision != library.source_revision() {
@@ -152,6 +160,9 @@ impl Dialogs {
             return;
         };
         let title = match &editor {
+            Editor::Appearance {
+                ..
+            } => "Appearance",
             Editor::Connections(_) => "Remote Libraries",
             Editor::CloseTab(_) => "Close tab?",
             Editor::LocalServer(_) => "Local server",
@@ -170,6 +181,9 @@ impl Dialogs {
             Editor::Settings(_) => "Settings",
         };
         let width: f32 = match editor {
+            Editor::Appearance {
+                ..
+            } => 300.,
             Editor::Settings(_) => 500.0,
             Editor::LocalLibraries(_) => 676.0,
             Editor::Equalizer {
@@ -196,6 +210,7 @@ impl Dialogs {
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         match &mut editor {
+                            Editor::Appearance { blur_available } => appearance.show(ui, *blur_available),
                             Editor::Connections(manager) => manager.show(ui, library.settings()),
                             Editor::LocalServer(server) => server.show(ui),
                             Editor::Advanced(fields) => preferences::fields(ui, fields),
@@ -531,6 +546,84 @@ impl Dialogs {
 fn apply_eq(musikcore: &::musikcore::Context, state: &::musikcore::EqualizerState) -> Result<()> {
     let gains = state.bands.map(|b| b.gain_db);
     musikcore.equalizer().set_gains(&gains).map_err(|e| e.to_string())
+}
+
+fn list_panel(ui: &mut egui::Ui, id: &str, height: f32, rows: impl FnOnce(&mut egui::Ui)) {
+    let colors = palette(ui.ctx());
+    egui::Frame::new()
+        .fill(colors.panel)
+        .stroke(egui::Stroke::new(1., colors.line))
+        .inner_margin(4)
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(id)
+                .max_height(height)
+                .auto_shrink([false, false])
+                .show(ui, rows);
+        });
+}
+
+fn library_row(
+    ui: &mut egui::Ui,
+    id: u64,
+    title: &str,
+    selected: bool,
+    enabled: bool,
+    open: &mut bool,
+) -> egui::Response {
+    let colors = palette(ui.ctx());
+    ui.push_id(id, |ui| {
+        ui.horizontal(|ui| {
+            let row = ui.available_rect_before_wrap();
+            let background = ui.painter().add(egui::Shape::Noop);
+            // An unlabeled checkbox gets a square allocation based on the interaction height.
+            ui.spacing_mut().interact_size.y = ui.spacing().icon_width + 4.;
+            ui.spacing_mut().item_spacing.x = 2.;
+            ui.add_space(2.);
+            let toggle = ui
+                .add_enabled(enabled, egui::Checkbox::without_text(open))
+                .on_hover_text(format!("Show the {title} tab"));
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 28.), egui::Sense::click());
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, selected, title)
+            });
+            if selected
+                || toggle.hovered()
+                || response.hovered()
+                || toggle.has_focus()
+                || response.has_focus()
+            {
+                let fill = if selected {
+                    colors.selected
+                } else {
+                    colors.tile
+                };
+                ui.painter().set(
+                    background,
+                    egui::Shape::rect_filled(rect.with_min_x(row.left()), 4, fill),
+                );
+            }
+            let text = if selected {
+                colors.selection_text
+            } else {
+                colors.text
+            };
+            if clipped_text_font(
+                ui.painter(),
+                rect.shrink2(vec2(2., 0.)),
+                title,
+                text,
+                egui::FontId::proportional(13.),
+                false,
+            ) {
+                response.clone().on_hover_text(title);
+            }
+            response.union(toggle)
+        })
+        .inner
+    })
+    .inner
 }
 
 fn editor_modal(ctx: &egui::Context, id: &'static str) -> egui::Modal {

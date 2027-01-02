@@ -9,6 +9,7 @@ chrono = { version = "0.4.42", default-features = false, features = ["clock", "s
 musikcore = { path = "../../../bindings/rust" }
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "clipboard", "accesskit"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "ico"] }
+rfd = "0.15"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 
@@ -24,7 +25,6 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 winit = { version = "0.30.13", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-rfd = { version = "0.15", default-features = false }
 winit = { version = "0.30.13", default-features = false }
 
 [features]

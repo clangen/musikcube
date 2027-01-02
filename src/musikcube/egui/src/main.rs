@@ -290,23 +290,13 @@ fn main() -> Result<()> {
             disable_window_animation(cc);
             cc.egui_ctx.set_zoom_factor(0.9);
             if browse {
-                #[cfg(target_os = "linux")]
-                let blurred = false;
+                let blurred = cfg!(not(any(target_os = "linux", windows)));
                 #[cfg(target_os = "linux")]
                 if let Some(window) = cc.winit_window() {
                     window.set_transparent(false);
                 }
-                #[cfg(not(target_os = "linux"))]
-                let blurred = true;
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(not(any(target_os = "linux", windows)))]
                 if let Some(window) = cc.winit_window() {
-                    #[cfg(windows)]
-                    {
-                        use winit::platform::windows::{BackdropType, WindowExtWindows};
-                        // On Windows set_blur is a no-op. Ask DWM for the same acrylic as WTL.
-                        window.set_system_backdrop(BackdropType::TransientWindow);
-                    }
-                    #[cfg(not(windows))]
                     window.set_blur(true);
                 }
                 let app = browser::Browser::new(

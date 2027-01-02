@@ -45,90 +45,24 @@ impl Manager {
     }
 
     fn list(&mut self, ui: &mut Ui) {
-        let colors = palette(ui.ctx());
         ui.spacing_mut().interact_size.y = 28.;
-        egui::Frame::new()
-            .fill(colors.panel)
-            .stroke(egui::Stroke::new(1., colors.line))
-            .inner_margin(4)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("connections-list")
-                    .max_height(220.)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        for i in 0..self.settings.servers.len() {
-                            let id = self.settings.servers[i].id;
-                            let mut checked = self.settings.tabs.contains(&id);
-                            ui.push_id(id, |ui| {
-                                ui.horizontal(|ui| {
-                                    let title = self.settings.title(id);
-                                    let row = ui.available_rect_before_wrap();
-                                    let background = ui.painter().add(egui::Shape::Noop);
-                                    ui.add_space(6.);
-                                    let toggle = ui
-                                        .checkbox(&mut checked, "")
-                                        .on_hover_text(format!("Show the {title} tab"));
-                                    let (rect, response) = ui.allocate_exact_size(
-                                        vec2(ui.available_width(), 28.),
-                                        egui::Sense::click(),
-                                    );
-                                    response.widget_info(|| {
-                                        egui::WidgetInfo::selected(
-                                            egui::Role::ListBoxOption,
-                                            true,
-                                            self.row == i,
-                                            title,
-                                        )
-                                    });
-                                    let selected = self.row == i;
-                                    if selected
-                                        || toggle.hovered()
-                                        || response.hovered()
-                                        || toggle.has_focus()
-                                        || response.has_focus()
-                                    {
-                                        ui.painter().set(
-                                            background,
-                                            egui::Shape::rect_filled(
-                                                rect.with_min_x(row.left()),
-                                                4,
-                                                if selected {
-                                                    colors.selected
-                                                } else {
-                                                    colors.tile
-                                                },
-                                            ),
-                                        );
-                                    }
-                                    if clipped_text_font(
-                                        ui.painter(),
-                                        rect.shrink2(vec2(3., 0.)),
-                                        title,
-                                        if selected {
-                                            colors.selection_text
-                                        } else {
-                                            colors.text
-                                        },
-                                        egui::FontId::proportional(13.),
-                                        false,
-                                    ) {
-                                        response.clone().on_hover_text(title);
-                                    }
-                                    if response.clicked() || toggle.changed() {
-                                        self.row = i;
-                                    }
-                                    if self.focus_name && i == self.row {
-                                        response.scroll_to_me(None);
-                                    }
-                                    if toggle.changed() {
-                                        self.settings.set_open(id, checked);
-                                    }
-                                })
-                            });
-                        }
-                    });
-            });
+        list_panel(ui, "connections-list", 220., |ui| {
+            for i in 0..self.settings.servers.len() {
+                let id = self.settings.servers[i].id;
+                let mut checked = self.settings.tabs.contains(&id);
+                let response =
+                    library_row(ui, id, self.settings.title(id), self.row == i, true, &mut checked);
+                if response.clicked() || response.changed() {
+                    self.row = i;
+                }
+                if self.focus_name && i == self.row {
+                    response.scroll_to_me(None);
+                }
+                if response.changed() {
+                    self.settings.set_open(id, checked);
+                }
+            }
+        });
         ui.add_space(6.);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.;
@@ -166,7 +100,7 @@ impl Manager {
                 } else {
                     ui.add_space(108.);
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new("No connections").strong());
+                        ui.label(RichText::new("No connections").font(bold(14.)));
                         ui.colored_label(colors.muted, "Choose New to add a server.");
                     });
                 }

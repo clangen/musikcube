@@ -5,7 +5,7 @@ use std::hash::{BuildHasher, RandomState};
 
 const WIDTH: f32 = 144.0;
 const HEIGHT: f32 = 32.0;
-pub(super) const INSET: f32 = 6.;
+const INSET: f32 = 6.;
 pub(super) const TRACK_HEIGHT: f32 = HEIGHT + INSET;
 pub(super) const BAR_HEIGHT: f32 = TRACK_HEIGHT + INSET;
 const FOOT: f32 = 4.0;
@@ -64,11 +64,11 @@ fn surface(p: &Painter, rect: Rect, selected: bool, hot: bool) {
         }
     }
     let color = if selected {
-        colors.tile
+        colors.base
     } else if hot {
         colors.line
     } else {
-        colors.panel
+        colors.panel.lerp_to_gamma(colors.base, 1. / 3.)
     };
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(pos2(rect.center().x, base), color);
@@ -83,7 +83,7 @@ fn surface(p: &Painter, rect: Rect, selected: bool, hot: bool) {
         p.rect_filled(
             Rect::from_min_max(pos2(left - FOOT, base - 0.5), pos2(right + FOOT, base + 0.5)),
             0,
-            colors.tile,
+            colors.base,
         );
     }
     p.add(Shape::line(
@@ -91,7 +91,7 @@ fn surface(p: &Painter, rect: Rect, selected: bool, hot: bool) {
         Stroke::new(
             1.0,
             if selected {
-                colors.outline
+                colors.line
             } else {
                 color
             },
@@ -212,7 +212,6 @@ impl TabStrip {
         library: &Library,
         reduced: bool,
         width: f32,
-        bar: Rect,
     ) -> Option<Action> {
         let colors = palette(ui.ctx());
         let settings = library.settings();
@@ -287,7 +286,6 @@ impl TabStrip {
         if offset != self.first as f32 {
             ui.ctx().request_repaint();
         }
-        let bar_painter = ui.painter().clone();
         let mut child = ui.new_child(UiBuilder::new().max_rect(viewport));
         child.set_clip_rect(ui.clip_rect().intersect(viewport.expand2(vec2(0.0, 1.0))));
         let ui = &child;
@@ -443,19 +441,6 @@ impl TabStrip {
                     format!("{label} — Offline. {action}\n{error}")
                 },
             ));
-        }
-        /* paint the divider last so no inactive tab can cover it. leave
-        only the selected tab open, even halfway through a slide. */
-        let y = strip.bottom() - 0.5;
-        let stroke = Stroke::new(1., colors.outline);
-        if (first..end).contains(&active) {
-            let tab = rect(active);
-            let left = (tab.left() + SIDE - FOOT).max(viewport.left());
-            let right = (tab.right() - SIDE + FOOT).min(viewport.right());
-            bar_painter.hline(bar.left()..=left, y, stroke);
-            bar_painter.hline(right..=bar.right(), y, stroke);
-        } else {
-            bar_painter.hline(bar.x_range(), y, stroke);
         }
         if let Some((from, next)) = self.drag {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);

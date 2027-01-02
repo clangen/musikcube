@@ -392,6 +392,18 @@ impl eframe::App for Browser {
         if crate::hide_if_closing(ctx) {
             return;
         }
+        #[cfg(windows)]
+        if self.blurred != self.appearance.acrylic_panels
+            && let Some(window) = _frame.winit_window()
+        {
+            use winit::platform::windows::{BackdropType, WindowExtWindows};
+            self.blurred = self.appearance.acrylic_panels;
+            window.set_system_backdrop(if self.blurred {
+                BackdropType::TransientWindow
+            } else {
+                BackdropType::None
+            });
+        }
         #[cfg(target_os = "linux")]
         if let Some(backdrop) = &mut self.backdrop {
             backdrop.refresh();
@@ -511,11 +523,12 @@ impl Browser {
             .show(ui, |ui| self.transport(ui));
         egui::Panel::top("library-tabs")
             .exact_size(tabs::BAR_HEIGHT)
+            .show_separator_line(false)
             .frame(surface(colors.base))
             .show(ui, |ui| self.top_bar(ui));
         let selected = self.library.settings().selected;
         if !self.library.ready(selected) {
-            egui::CentralPanel::default().frame(Frame::new().fill(colors.base)).show(ui, |ui| {
+            egui::CentralPanel::default().frame(surface(colors.base)).show(ui, |ui| {
                 let title = self.library.settings().title(selected).to_owned();
                 let error = self.library.offline_reason(selected).map(str::to_owned);
                 ui.style_mut().interaction.selectable_labels = false;
@@ -547,7 +560,7 @@ impl Browser {
                     },
                 );
             });
-            self.dialogs.show(ui.ctx(), &mut self.library);
+            self.dialogs.show(ui.ctx(), &mut self.library, &mut self.appearance);
             self.library.save_changes();
             #[cfg(feature = "ui-tests")]
             self.capture.tick(ui.ctx());
@@ -565,7 +578,7 @@ impl Browser {
             .default_size(self.sidebar_width)
             .size_range(144.0..=420.0_f32.min(available.width() - 360.0))
             .resizable(true)
-            .frame(surface(colors.panel).inner_margin(egui::Margin::symmetric(8, 12)))
+            .frame(surface(colors.base).inner_margin(egui::Margin::symmetric(8, 12)))
             .show(ui, |ui| self.sidebar(ui));
         let new_width = panel.response.rect.width();
         if (new_width - self.sidebar_width).abs() > 2.0 {
@@ -573,7 +586,7 @@ impl Browser {
             self.sidebar_width = new_width;
         }
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(colors.base).inner_margin(egui::Margin {
+            .frame(surface(colors.base).inner_margin(egui::Margin {
                 left: 12,
                 right: 12,
                 top: 12,
@@ -595,9 +608,12 @@ impl Browser {
                 }
                 self.summary_bar(ui);
                 ui.add_space(5.0);
+                if blurred {
+                    ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, colors.base);
+                }
                 self.tracks(ui, loading);
             });
-        self.dialogs.show(ui.ctx(), &mut self.library);
+        self.dialogs.show(ui.ctx(), &mut self.library, &mut self.appearance);
         self.library.save_changes();
         #[cfg(feature = "ui-tests")]
         self.capture.tick(ui.ctx());

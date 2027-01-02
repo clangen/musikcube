@@ -77,9 +77,9 @@ impl Browser {
                 let distance = (center - rect.center().x).abs() - caption.size().x / 2.0;
                 let strength = egui::remap_clamp(distance, 4.0..=36.0, 0.32..=1.0);
                 for (row, y) in rows.iter().enumerate() {
-                    let color = match row {
-                        7 => colors.red,
-                        5..=6 => colors.amber,
+                    let color = match (self.appearance.peak_meter_colors, row) {
+                        (true, 7) => colors.red,
+                        (true, 5..=6) => colors.amber,
                         _ => colors.accent,
                     };
                     ui.painter().rect_filled(

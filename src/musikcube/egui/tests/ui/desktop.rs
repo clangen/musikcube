@@ -265,11 +265,12 @@ fn fill_at(driver: &Driver, point: Pos2, color: Color32) -> Option<Rect> {
             Shape::Rect(shape) if shape.fill == color && shape.rect.contains(point) => {
                 Some(shape.rect)
             }
-            Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, point, color)),
+            Shape::Vec(shapes) => shapes.iter().rev().find_map(|shape| find(shape, point, color)),
             _ => None,
         }
     }
-    driver.output.shapes.iter().find_map(|shape| find(&shape.shape, point, color))
+    // A modal can share a fill color with the sidebar behind it.
+    driver.output.shapes.iter().rev().find_map(|shape| find(&shape.shape, point, color))
 }
 fn sidebar_pill(d: &Driver, point: Pos2) -> Option<(Rect, egui::CornerRadius, Color32)> {
     d.output.shapes.iter().find_map(|shape| match &shape.shape {
@@ -1165,14 +1166,30 @@ fn sidebar_checks(d: &mut Driver) -> Result<()> {
     assert_eq!(rect.height(), all_tracks.height());
     let choose_appearance = |d: &mut Driver, name: &str| -> Result<()> {
         d.click_icon(crate::icons::Icon::Settings)?;
-        d.until("appearance menu", |d| d.text("Appearance").is_some())?;
-        d.click("Appearance")?;
-        d.until("palette choices", |d| d.text("Gruvbox").is_some())?;
+        d.until("appearance menu item", |d| d.text("Appearance…").is_some())?;
+        d.click("Appearance…")?;
+        d.until("appearance dialog", |d| d.centered_dialog("Appearance", "Close"))?;
         assert!(d.text("Glass").is_none());
         assert!(d.text("Blur background").is_none());
+        if matches!(name, "Gruvbox" | "System") {
+            d.click(d.app.appearance.mode.label())?;
+            d.until("palette choices", |d| d.text(name).is_some())?;
+        }
         d.click(name)?;
-        d.until("closed settings menu", |d| d.text("Appearance").is_none())
+        d.click("Close")?;
+        d.until("closed appearance dialog", |d| d.app.dialogs.open.is_none())
     };
+    #[cfg(windows)]
+    {
+        choose_appearance(d, "Acrylic panels")?;
+        assert!(!crate::appearance::Appearance::load()?.acrylic_panels);
+        choose_appearance(d, "Acrylic panels")?;
+        assert!(crate::appearance::Appearance::load()?.acrylic_panels);
+    }
+    choose_appearance(d, "Peak meter colors")?;
+    assert!(!crate::appearance::Appearance::load()?.peak_meter_colors);
+    choose_appearance(d, "Peak meter colors")?;
+    assert!(crate::appearance::Appearance::load()?.peak_meter_colors);
     assert!(d.icon_center(crate::icons::Icon::Next)?.x < d.point("vol:")?.x);
     choose_appearance(d, "Flip transport controls")?;
     assert!(d.icon_center(crate::icons::Icon::Previous)?.x > d.point("vol:")?.x);
@@ -1719,13 +1736,46 @@ fn check_local_tabs(d: &mut Driver) -> Result<()> {
     d.click_at(add, PointerButton::Primary);
     d.until("add library menu", |d| d.text("New local library…").is_some())?;
     d.click("New local library…")?;
-    d.until("inline library name", |d| editor(d) && d.text("Library name").is_some())?;
+    d.until("library name field", |d| editor(d) && d.text("Library name").is_some())?;
+    let panel = |label| -> Result<Rect> {
+        let point = d.point(label)?;
+        fill_at(d, point, crate::appearance::palette(&d.ctx).panel)
+            .ok_or_else(|| format!("Missing panel around {label}"))
+    };
+    let libraries = panel("Default local library")?;
+    let directories = panel("No music directories added.")?;
+    assert!(libraries.top() < directories.top() && libraries.bottom() > directories.bottom());
+    assert!(d.point("Library name")?.x > libraries.right());
+    assert!(d.point("Scan on startup")?.x > libraries.right());
+    assert!((directories.width() - 2. * libraries.width()).abs() < 3.);
     d.frame(vec![Event::Text("B-Sides".into())]);
     d.until("named draft", |d| d.text("B-Sides").is_some())?;
     d.click("Scan on startup")?;
-    d.click("Absolute directory path")?;
-    d.frame(vec![Event::Text(path.into())]);
-    d.click("Add")?;
+    assert!(d.text("Absolute directory path").is_none() && d.text("Browse…").is_none());
+    // Exercise the real picker handoff without opening a system dialog in CI.
+    let pick = |d: &mut Driver, button: &str, folder: Option<&str>| {
+        let Some(crate::dialogs::Editor::LocalLibraries(manager)) = &mut d.app.dialogs.open else {
+            return Err("Missing local library editor".into());
+        };
+        manager.next_folder = Some(folder.map(Into::into));
+        d.click(button)?;
+        assert!(
+            matches!(&d.app.dialogs.open, Some(crate::dialogs::Editor::LocalLibraries(m)) if m.picking())
+        );
+        d.until("folder picker result", |d| {
+            matches!(&d.app.dialogs.open, Some(crate::dialogs::Editor::LocalLibraries(m)) if !m.picking())
+        })
+    };
+    pick(d, "Add…", None)?;
+    assert!(d.text("No music directories added.").is_some());
+    pick(d, "Open…", Some(path))?;
+    assert!(d.text("Choose a directory containing musik.db.").is_some());
+    pick(d, "Add…", Some(path))?;
+    assert!(d.text(path).is_some());
+    pick(d, "Add…", Some(path))?;
+    d.click("Remove directory")?;
+    d.until("removed directory", |d| d.text("No music directories added.").is_some())?;
+    pick(d, "Add…", Some(path))?;
     d.click("Apply")?;
     d.until("named tab", |d| d.app.dialogs.open.is_none() && d.text("B-Sides").is_some())?;
     let (saved, _) = ::musikcore::LibrarySettings::load().map_err(|e| e.to_string())?;
@@ -1761,11 +1811,7 @@ fn check_local_tabs(d: &mut Driver) -> Result<()> {
     assert!(Path::new(&entry.directory).join("musik.db").is_file());
 
     edit(d)?;
-    d.click("Open…")?;
-    d.until("existing library path", |d| d.centered_dialog("Local Libraries", "Open"))?;
-    d.click("Library directory")?;
-    d.frame(vec![Event::Text(entry.directory.clone())]);
-    d.click("Open")?;
+    pick(d, "Open…", Some(&entry.directory))?;
     d.until("pending library", editor)?;
     d.command(egui::Key::A);
     d.frame(vec![Event::Text("Archive".into())]);

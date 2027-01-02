@@ -86,14 +86,42 @@ pub enum ThemeMode {
     Gruvbox,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+impl ThemeMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+            Self::Gruvbox => "Gruvbox",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Appearance {
     pub mode: ThemeMode,
-    #[serde(default)]
     pub flip_transport_controls: bool,
+    pub peak_meter_colors: bool,
+    #[cfg(windows)]
+    pub acrylic_panels: bool,
     #[cfg(target_os = "linux")]
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub blur_background: bool,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            mode: ThemeMode::System,
+            flip_transport_controls: false,
+            peak_meter_colors: true,
+            #[cfg(windows)]
+            acrylic_panels: true,
+            #[cfg(target_os = "linux")]
+            blur_background: false,
+        }
+    }
 }
 
 pub fn palette(ctx: &egui::Context) -> &'static Palette {
@@ -124,23 +152,29 @@ impl Appearance {
             .map_err(|e| e.to_string())
     }
 
-    pub fn menu(&mut self, ui: &mut egui::Ui, _blur_available: bool) {
-        ui.menu_button("Appearance", |ui| {
-            for (mode, label) in [
-                (ThemeMode::System, "System"),
-                (ThemeMode::Light, "Light"),
-                (ThemeMode::Dark, "Dark"),
-                (ThemeMode::Gruvbox, "Gruvbox"),
-            ] {
-                ui.radio_value(&mut self.mode, mode, label);
-            }
-            ui.separator();
-            ui.checkbox(&mut self.flip_transport_controls, "Flip transport controls");
-            #[cfg(target_os = "linux")]
-            if _blur_available {
-                ui.checkbox(&mut self.blur_background, "Blur background");
-            }
+    pub fn show(&mut self, ui: &mut egui::Ui, _blur_available: bool) {
+        use ThemeMode::{Dark, Gruvbox, Light, System};
+        ui.spacing_mut().item_spacing.y = 8.;
+        ui.horizontal(|ui| {
+            ui.label("Theme");
+            ui.add_space(8.);
+            egui::ComboBox::from_id_salt("theme")
+                .width(ui.available_width())
+                .selected_text(self.mode.label())
+                .show_ui(ui, |ui| {
+                    for mode in [System, Light, Dark, Gruvbox] {
+                        ui.selectable_value(&mut self.mode, mode, mode.label());
+                    }
+                });
         });
+        #[cfg(windows)]
+        ui.checkbox(&mut self.acrylic_panels, "Acrylic panels");
+        #[cfg(target_os = "linux")]
+        if _blur_available {
+            ui.checkbox(&mut self.blur_background, "Blur background");
+        }
+        ui.checkbox(&mut self.flip_transport_controls, "Flip transport controls");
+        ui.checkbox(&mut self.peak_meter_colors, "Peak meter colors");
     }
 
     pub fn apply(self, ctx: &egui::Context) {

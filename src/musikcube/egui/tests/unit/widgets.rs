@@ -138,10 +138,13 @@ fn older_appearance_files_keep_the_palette_and_leave_transport_controls_on_the_l
     assert!(!Appearance::default().flip_transport_controls);
     for saved in [r#"{"mode":"Gruvbox"}"#, r#"{"mode":"Gruvbox","glass":false}"#] {
         let appearance: Appearance = serde_json::from_str(saved).unwrap();
-        assert_eq!(
-            serde_json::to_value(appearance).unwrap(),
-            serde_json::json!({"mode":"Gruvbox","flip_transport_controls":false})
-        );
+        let saved = serde_json::to_value(appearance).unwrap();
+        assert_eq!(saved["mode"], "Gruvbox");
+        assert_eq!(saved["flip_transport_controls"], false);
+        assert_eq!(saved["peak_meter_colors"], true);
+        assert!(saved.get("glass").is_none());
+        #[cfg(windows)]
+        assert_eq!(saved["acrylic_panels"], true);
     }
 }
 

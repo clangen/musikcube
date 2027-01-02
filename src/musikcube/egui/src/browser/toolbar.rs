@@ -20,21 +20,15 @@ impl Browser {
     }
 
     pub(super) fn top_bar(&mut self, ui: &mut Ui) {
-        let colors = palette(ui.ctx());
-        let strip = ui.available_rect_before_wrap();
         const TOOL: f32 = 26.;
         const GAP: f32 = 5.;
         const MARGIN: f32 = 8.;
-        let p = ui.painter();
-        p.rect_filled(strip.with_min_y(strip.bottom() - tabs::INSET), 0, colors.tile);
         ui.spacing_mut().interact_size.y = tabs::TRACK_HEIGHT;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
             ui.add_space(MARGIN);
             let width = ui.available_width() - 2. * (TOOL + GAP) - MARGIN;
-            if let Some(action) =
-                self.tabs.show(ui, &self.library, self.reduced_motion, width, strip)
-            {
+            if let Some(action) = self.tabs.show(ui, &self.library, self.reduced_motion, width) {
                 self.tab_action(action);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -49,7 +43,11 @@ impl Browser {
                         self.backdrop.as_ref().is_some_and(crate::backdrop::Backdrop::available);
                     #[cfg(not(target_os = "linux"))]
                     let blur_available = false;
-                    self.appearance.menu(ui, blur_available);
+                    if ui.button("Appearance…").clicked() {
+                        self.dialogs.open(Editor::Appearance {
+                            blur_available,
+                        });
+                    }
                     if ui.button("Audio settings…").clicked() {
                         let result = self.dialogs.settings(self.library.core());
                         self.library.action(result);

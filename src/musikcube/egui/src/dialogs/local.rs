@@ -4,16 +4,19 @@ use ::musikcore::{IndexerState, SavedLocalLibrary};
 use egui::{TextEdit, Ui};
 use std::{
     collections::{HashMap, HashSet},
-    path::Path,
+    path::{Path, PathBuf},
     sync::mpsc,
 };
 
-type DirectoryPicker = mpsc::Receiver<Result<Option<String>>>;
+#[derive(Clone, Copy)]
+enum Folder {
+    Music,
+    Library,
+}
 
 #[derive(PartialEq, Eq)]
 enum Page {
     Edit,
-    Open,
     Remove,
     Confirm,
 }
@@ -27,8 +30,9 @@ pub struct Manager {
     edits: HashMap<u64, Vec<String>>,
     imports: HashSet<u64>,
     selected_path: Option<usize>,
-    input: String,
-    picker: Option<DirectoryPicker>,
+    #[cfg(feature = "checks")]
+    pub(crate) next_folder: Option<Option<PathBuf>>,
+    picker: Option<(Folder, mpsc::Receiver<Option<PathBuf>>)>,
     page: Page,
     error: Option<String>,
 }
@@ -45,7 +49,8 @@ impl Manager {
             edits: HashMap::new(),
             imports: HashSet::new(),
             selected_path: None,
-            input: String::new(),
+            #[cfg(feature = "checks")]
+            next_folder: None,
             picker: None,
             page: Page::Edit,
             error: None,
@@ -61,7 +66,6 @@ impl Manager {
 
     fn select(&mut self, library: &mut Library, id: u64) {
         self.id = id;
-        self.input.clear();
         self.error = None;
         self.selected_path = None;
         self.saved_paths = if id == LOCAL && library.daemon_mode() {
@@ -94,63 +98,111 @@ impl Manager {
         self.focus_name = true;
     }
 
-    fn row(&mut self, ui: &mut Ui, library: &mut Library, row: usize, id: u64) {
+    pub(crate) fn picking(&self) -> bool {
+        self.picker.is_some()
+    }
+
+    fn browse(&mut self, ctx: &egui::Context, folder: Folder) {
+        let title = match folder {
+            Folder::Music => "Add music directory",
+            Folder::Library => "Open library directory containing musik.db",
+        };
+        self.error = None;
+        let (tx, rx) = mpsc::channel();
+        self.picker = Some((folder, rx));
+        let ctx = ctx.clone();
+        let pick = move || rfd::FileDialog::new().set_title(title).pick_folder();
+        #[cfg(feature = "checks")]
+        let pick = {
+            let result = self.next_folder.take();
+            move || result.unwrap_or_else(pick)
+        };
+        std::thread::spawn(move || {
+            let _ = tx.send(pick());
+            ctx.request_repaint();
+        });
+    }
+
+    fn picked(&mut self, library: &mut Library, folder: Folder, path: PathBuf) -> Result<()> {
+        let directory = path.to_str().ok_or("The directory name is not valid UTF-8.")?;
+        match folder {
+            Folder::Library => {
+                if !path.join("musik.db").is_file() {
+                    return Err("Choose a directory containing musik.db.".into());
+                }
+                self.add(library, directory.to_owned());
+            }
+            Folder::Music => {
+                let saved = self.saved_paths.as_ref().map_err(Clone::clone)?;
+                let paths = self.edits.entry(self.id).or_insert_with(|| saved.clone());
+                self.selected_path =
+                    Some(paths.iter().position(|p| Path::new(p) == path).unwrap_or_else(|| {
+                        paths.push(directory.to_owned());
+                        paths.len() - 1
+                    }));
+            }
+        }
+        Ok(())
+    }
+
+    fn row(&mut self, ui: &mut Ui, library: &mut Library, id: u64) {
         let mut open = self.draft.tabs.contains(&id);
         let enabled =
             id != LOCAL || (!library.daemon_mode() && (!open || self.draft.tabs.len() > 1));
-        let toggle = ui
-            .add_enabled(enabled, egui::Checkbox::without_text(&mut open))
-            .on_hover_text(format!("Show the {} tab", self.draft.title(id)));
-        if toggle.changed() {
+        let title = match self.draft.title(id) {
+            _ if id == LOCAL => "Default local library",
+            "" => "New library",
+            name => name,
+        };
+        let response = library_row(ui, id, title, self.id == id, enabled, &mut open);
+        if response.changed() {
             self.draft.set_open(id, open);
         }
-        if self.id == id && id != LOCAL {
-            let input = TextEdit::singleline(&mut self.draft.locals[row - 1].name)
-                .hint_text("Library name")
-                .desired_width(f32::INFINITY);
-            let response = ui.add(input);
-            if std::mem::take(&mut self.focus_name) {
-                response.request_focus();
-                response.scroll_to_me(None);
-            }
-        } else {
-            let title = if id == LOCAL {
-                "Default local library"
-            } else {
-                self.draft.title(id)
-            };
-            let response = list_row(ui, title, id == self.id);
-            if id != self.id && (toggle.changed() || response.clicked()) {
-                self.select(library, id);
-                self.focus_name = id != LOCAL;
-            }
+        if self.id != id && (response.clicked() || response.changed()) {
+            self.select(library, id);
+        }
+        if self.id == id && self.focus_name {
+            response.scroll_to_me(None);
         }
     }
 
-    fn list(&mut self, ui: &mut Ui, library: &mut Library) {
-        ui.strong("Open library tabs");
-        egui::ScrollArea::vertical()
-            .id_salt("local-list")
-            .max_height(175.)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for row in 0..=self.draft.locals.len() {
-                    let id = if row == 0 {
-                        LOCAL
-                    } else {
-                        self.draft.locals[row - 1].id
-                    };
-                    ui.push_id(id, |ui| ui.horizontal(|ui| self.row(ui, library, row, id)));
+    fn name(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Name");
+            if let Some(local) = self.draft.locals.iter_mut().find(|l| l.id == self.id) {
+                let input = TextEdit::singleline(&mut local.name)
+                    .id_salt(("local-name", self.id))
+                    .hint_text("Library name")
+                    .desired_width(f32::INFINITY);
+                let response = ui.add(input);
+                if std::mem::take(&mut self.focus_name) {
+                    response.request_focus();
                 }
-            });
+            } else {
+                let mut name = self.draft.title(self.id);
+                ui.add_enabled(false, TextEdit::singleline(&mut name).desired_width(f32::INFINITY));
+            }
+        });
+    }
+
+    fn list(&mut self, ui: &mut Ui, library: &mut Library) {
+        ui.label(RichText::new("Open library tabs").font(bold(14.)));
+        list_panel(ui, "local-list", 220., |ui| {
+            for row in 0..=self.draft.locals.len() {
+                let id = if row == 0 {
+                    LOCAL
+                } else {
+                    self.draft.locals[row - 1].id
+                };
+                self.row(ui, library, id);
+            }
+        });
         ui.horizontal_wrapped(|ui| {
             if ui.button("New").clicked() {
                 self.add(library, String::new());
             }
             if ui.button("Open…").clicked() {
-                self.input.clear();
-                self.error = None;
-                self.page = Page::Open;
+                self.browse(ui.ctx(), Folder::Library);
             }
             if ui.add_enabled(self.id != LOCAL, egui::Button::new("Remove…")).clicked() {
                 self.page = Page::Remove;
@@ -159,7 +211,7 @@ impl Manager {
     }
 
     fn directories(&mut self, ui: &mut Ui, library: &mut Library) {
-        ui.strong("Music directories");
+        ui.label(RichText::new("Music directories").font(bold(14.)));
         let saved = match &self.saved_paths {
             Ok(paths) => paths,
             Err(reason) => {
@@ -168,94 +220,95 @@ impl Manager {
             }
         };
         let paths = self.edits.get(&self.id).unwrap_or(saved);
-        egui::ScrollArea::vertical()
-            .id_salt("music-paths")
-            .max_height(145.)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for (i, path) in paths.iter().enumerate() {
-                    if list_row(ui, path, self.selected_path == Some(i)).clicked() {
-                        self.selected_path = Some(i);
-                    }
-                }
-            });
-        directory_input(ui, &mut self.input, &mut self.picker, "Absolute directory path");
-        ui.horizontal_wrapped(|ui| {
-            if ui.add_enabled(!self.input.is_empty(), egui::Button::new("Add")).clicked() {
-                if !Path::new(&self.input).is_absolute() {
-                    self.error = Some("Enter an absolute directory path.".into());
-                } else {
-                    let paths = self.edits.entry(self.id).or_insert_with(|| saved.clone());
-                    let path = std::mem::take(&mut self.input);
-                    if !paths.iter().any(|saved| Path::new(saved) == Path::new(&path)) {
-                        paths.push(path);
-                    }
-                    self.error = None;
-                }
+        list_panel(ui, "music-paths", 124., |ui| {
+            if paths.is_empty() {
+                ui.colored_label(palette(ui.ctx()).muted, "No music directories added.");
             }
-            if ui
-                .add_enabled(self.selected_path.is_some(), egui::Button::new("Remove directory"))
-                .clicked()
-                && let Some(index) = self.selected_path.take()
-            {
-                self.edits.entry(self.id).or_insert_with(|| saved.clone()).remove(index);
-            }
-            if self.edits.get(&self.id) == Some(saved) {
-                self.edits.remove(&self.id);
-            }
-            let state = library.local_state(self.id);
-            let scanning = state == Some(IndexerState::Indexing);
-            let ready = state == Some(IndexerState::Idle) && !self.edits.contains_key(&self.id);
-            let label = match state {
-                Some(IndexerState::Indexing) => "Stop scan",
-                Some(IndexerState::Stopping) => "Stopping…",
-                _ => "Scan now",
-            };
-            if ui.add_enabled(scanning || ready, egui::Button::new(label)).clicked() {
-                self.error = if scanning {
-                    library.cancel_local_scan(self.id)
-                } else {
-                    library.scan_local(self.id)
+            for (i, path) in paths.iter().enumerate() {
+                if list_row(ui, path, self.selected_path == Some(i)).clicked() {
+                    self.selected_path = Some(i);
                 }
-                .err();
             }
         });
+        let add = ui
+            .horizontal_wrapped(|ui| {
+                let add = ui.button("Add…").clicked();
+                if ui
+                    .add_enabled(
+                        self.selected_path.is_some(),
+                        egui::Button::new("Remove directory"),
+                    )
+                    .clicked()
+                    && let Some(index) = self.selected_path.take()
+                {
+                    self.edits.entry(self.id).or_insert_with(|| saved.clone()).remove(index);
+                }
+                if self.edits.get(&self.id) == Some(saved) {
+                    self.edits.remove(&self.id);
+                }
+                let state = library.local_state(self.id);
+                let scanning = state == Some(IndexerState::Indexing);
+                let ready = state == Some(IndexerState::Idle) && !self.edits.contains_key(&self.id);
+                let label = match state {
+                    Some(IndexerState::Indexing) => "Stop scan",
+                    Some(IndexerState::Stopping) => "Stopping…",
+                    _ => "Scan now",
+                };
+                if ui.add_enabled(scanning || ready, egui::Button::new(label)).clicked() {
+                    self.error = if scanning {
+                        library.cancel_local_scan(self.id)
+                    } else {
+                        library.scan_local(self.id)
+                    }
+                    .err();
+                }
+                add
+            })
+            .inner;
+        if add {
+            self.browse(ui.ctx(), Folder::Music);
+        }
     }
 
     pub fn show(&mut self, ui: &mut Ui, library: &mut Library) {
-        if let Some(rx) = &self.picker
-            && let Ok(result) = rx.try_recv()
-        {
-            self.picker = None;
-            match result {
-                Ok(Some(path)) => self.input = path,
+        if let Some((folder, rx)) = self.picker.take() {
+            match rx.try_recv() {
+                Ok(Some(path)) => self.error = self.picked(library, folder, path).err(),
                 Ok(None) => (),
-                Err(message) => self.error = Some(message),
+                Err(mpsc::TryRecvError::Empty) => self.picker = Some((folder, rx)),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.error = Some("Could not open the folder picker.".into())
+                }
             }
         }
-        ui.add_enabled_ui(self.picker.is_none(), |ui| match self.page {
+        ui.add_enabled_ui(!self.picking(), |ui| match self.page {
             Page::Edit => {
-                ui.columns_const(|[left, right]| {
-                    self.list(left, library);
-                    self.directories(right, library);
+                ui.spacing_mut().item_spacing = vec2(8., 7.);
+                ui.horizontal_top(|ui| {
+                    let gap = 16.;
+                    let width = (ui.available_width() - gap) / 3.;
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        self.list(ui, library);
+                    });
+                    ui.add_space(gap - ui.spacing().item_spacing.x);
+                    ui.vertical(|ui| {
+                        self.name(ui);
+                        self.directories(ui, library);
+                        let options = self.draft.locals.iter_mut().find(|l| l.id == self.id)
+                            .map_or(&mut self.draft.default_local, |entry| &mut entry.options);
+                        ui.spacing_mut().interact_size.y = 22.;
+                        ui.checkbox(&mut options.scan_on_startup, "Scan on startup");
+                        ui.checkbox(&mut options.remove_missing_files, "Remove missing files from the library");
+                    });
                 });
-                let options = self.draft.locals.iter_mut().find(|l| l.id == self.id)
-                    .map_or(&mut self.draft.default_local, |entry| &mut entry.options);
-                ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut options.scan_on_startup, "Scan on startup");
-                    ui.checkbox(&mut options.remove_missing_files, "Remove missing files from the library");
-                });
-            }
-            Page::Open => {
-                ui.label("Choose the library directory containing musik.db.");
-                directory_input(ui, &mut self.input, &mut self.picker, "Library directory");
             }
             Page::Remove => {
-                ui.strong(format!("Remove “{}”?", self.draft.title(self.id)));
+                ui.label(RichText::new(format!("Remove “{}”?", self.draft.title(self.id))).font(bold(14.)));
                 ui.label("Apply to forget this library. The database and music files will stay on disk.");
             }
             Page::Confirm => {
-                ui.strong("Open in place?");
+                ui.label(RichText::new("Open in place?").font(bold(14.)));
                 ui.label("musikcube may permanently upgrade the database. Older versions may no longer open it. Back up your data before continuing.");
                 for local in self.pending(library) {
                     ui.label(Path::new(&local.directory).join("musik.db").display().to_string());
@@ -274,12 +327,13 @@ impl Manager {
     }
 
     pub fn cancel(&mut self) -> bool {
+        if self.picking() {
+            return false;
+        }
         if self.page == Page::Edit {
             return true;
         }
         self.error = None;
-        self.input.clear();
-        self.picker = None;
         self.page = Page::Edit;
         false
     }
@@ -287,14 +341,13 @@ impl Manager {
     pub fn footer(&mut self, ui: &mut Ui, library: &mut Library) -> bool {
         let label = match self.page {
             Page::Edit => "Apply",
-            Page::Open => "Open",
             Page::Confirm => "Open in Place",
             Page::Remove => "Remove",
         };
         let w = ((ui.available_width() - 8.) / 2.).min(118.);
         ui.add_space((ui.available_width() - 2. * w - 8.).max(0.));
-        let submit = action(ui, label, true, self.picker.is_none(), w);
-        if action(ui, "Cancel", false, true, w) {
+        let submit = action(ui, label, true, !self.picking(), w);
+        if action(ui, "Cancel", false, !self.picking(), w) {
             return self.cancel();
         }
         if !submit {
@@ -302,16 +355,6 @@ impl Manager {
         }
         self.error = None;
         match self.page {
-            Page::Open => {
-                let path = Path::new(&self.input);
-                if !path.is_absolute() || !path.join("musik.db").is_file() {
-                    self.error = Some("Choose an absolute directory containing musik.db.".into());
-                    return false;
-                }
-                let directory = std::mem::take(&mut self.input);
-                self.add(library, directory);
-                self.page = Page::Edit;
-            }
             Page::Remove => {
                 self.draft.locals.retain(|entry| entry.id != self.id);
                 self.draft.set_open(self.id, false);
@@ -344,51 +387,4 @@ impl Manager {
 fn list_row(ui: &mut Ui, title: &str, selected: bool) -> egui::Response {
     let button = egui::Button::new("").left_text(title).selected(selected).truncate();
     ui.add_sized([ui.available_width(), 26.], button).on_hover_text(title)
-}
-
-fn directory_input(
-    ui: &mut Ui,
-    input: &mut String,
-    picker: &mut Option<DirectoryPicker>,
-    hint: &'static str,
-) {
-    ui.horizontal(|ui| {
-        #[cfg(any(target_os = "macos", windows))]
-        if ui.button("Browse…").clicked() {
-            let (tx, rx) = mpsc::channel();
-            *picker = Some(rx);
-            let ctx = ui.ctx().clone();
-            std::thread::spawn(move || {
-                let _ = tx.send(choose_directory(hint));
-                ctx.request_repaint();
-            });
-        }
-        #[cfg(not(any(target_os = "macos", windows)))]
-        let _ = picker;
-        ui.add(TextEdit::singleline(input).desired_width(f32::INFINITY).hint_text(hint));
-    });
-}
-
-#[cfg(windows)]
-fn choose_directory(title: &str) -> Result<Option<String>> {
-    Ok(rfd::FileDialog::new()
-        .set_title(title)
-        .pick_folder()
-        .map(|p| p.to_string_lossy().into_owned()))
-}
-
-#[cfg(target_os = "macos")]
-fn choose_directory(title: &str) -> Result<Option<String>> {
-    let script = format!(r#"POSIX path of (choose folder with prompt "{title}")"#);
-    let out = std::process::Command::new("/usr/bin/osascript")
-        .args(["-e", &script])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(Some(String::from_utf8_lossy(&out.stdout).trim_end().to_owned()))
-    } else if String::from_utf8_lossy(&out.stderr).contains("-128") {
-        Ok(None)
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).into_owned())
-    }
 }
